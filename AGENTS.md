@@ -13,11 +13,24 @@ Pass `-R Capheuss/llama-accelerator` to every `gh` command.
 
 ## 1. Branches and pull requests
 
-- One issue, one branch. Branch from an up-to-date `master` and name it `issue-<N>-<short-slug>`.
-  Never commit to `master` directly.
-- All work reaches `master` through a pull request. The PR must pass the lint check (section 2).
-- A PR needs a review from another teammate before merge when it touches anything that another
-  issue also uses or changes. This always includes:
+There are two long-lived branches:
+
+- `dev` is the default branch. All development lands here.
+- `master` is the release branch. A push to `master` is a graded submission: the `Submit`
+  workflow validates `submission.json` and pushes the commit to `main` of the Classroom 50
+  repository (`ECE382M-20/ece382m-20-fa26-project-group-2`).
+
+The repository is private on a plan without branch protection, so GitHub does not enforce these
+rules. The team does. Follow them exactly.
+
+Working on an issue:
+
+- One issue, one branch. Branch from an up-to-date `dev` and name it `issue-<N>-<short-slug>`.
+- Never commit or push to `dev` or `master` directly. All work reaches `dev` through a pull
+  request that passes the lint check (section 2).
+- A PR into `dev` needs a review from another teammate before merge when it touches anything
+  that another issue also uses or changes. Request the review; do not merge without it. This
+  always includes:
   - `ggml/` and any other upstream llama.cpp source
   - `soc/docs/INTERFACE.md`, `soc/golden/`, register headers
   - `soc/vivado/build.tcl`, `soc/overlay/`, `submission.json`
@@ -30,12 +43,28 @@ Pass `-R Capheuss/llama-accelerator` to every `gh` command.
 - Keep PRs small and scoped to their issue. Do not mix in unrelated cleanup.
 - Reference the issue in the PR body: `Closes #N` only if every acceptance criterion is met
   (section 3), otherwise `Refs #N`.
-- Bring `master` into your branch before asking for review. Resolve conflicts on the branch.
+- Bring `dev` into your branch before asking for review. Resolve conflicts on the branch.
+
+Making a submission:
+
+- `master` changes only by a pull request from `dev`. No other branch may target `master`, and
+  nobody pushes to it. The `release checks` job fails a PR into `master` from any other branch.
+- A PR into `master` always needs a review from another teammate and the team's agreement that
+  this is the build to submit, whatever files it touches.
+- Before opening it: `scripts/submit.sh --check` passes on `dev`, and the build has been
+  verified on the board as its issue requires.
+- After merging, watch the `Submit` run and confirm the commit arrived on Classroom 50 `main`.
+- Do not push to the Classroom 50 repository by hand, and do not run `gh student submit` in it.
+  Either would make its history diverge from `master`.
+
+For everyone:
+
 - Commits and PRs carry only the human author's name. Do not add AI attribution of any kind:
   no `Co-authored-by`, no `Assisted-by`, no "Generated with" line. This applies to everyone
   on the team and to every tool.
-- Agents: commit, push and open PRs only when the person you are working for asks. Write the
-  PR description for the reviewer: what changed, why, and how it was verified.
+- Agents: commit, push and open PRs only when the person you are working for asks. Never merge
+  a PR into `master`, and never open one, unless that person asks for a submission in so many
+  words. Write the PR description for the reviewer: what changed, why, and how it was verified.
 
 ## 2. Lint before every commit
 
@@ -49,8 +78,9 @@ Pass `-R Capheuss/llama-accelerator` to every `gh` command.
   - the llama.cpp model naming check
 - Do not silence a check to get a commit through. If a rule is wrong for a file, change the
   configuration in its own reviewed PR and say why.
-- The `Lint` workflow (`.github/workflows/lint.yml`) runs on every PR to `master` and is a
-  required status check. Branch protection on `master` blocks merging until it passes.
+- The `Lint` workflow (`.github/workflows/lint.yml`) runs on every PR to `dev` and `master`.
+  Nothing on GitHub blocks a merge when it fails, so treat a red or pending check as a hard
+  stop: do not merge until it is green.
 - After a formatter or lint fix, re-run tests if code changed. Comment or whitespace-only fixes
   do not need a re-run.
 - Do not add workflows that build or test on GitHub without team agreement. This is a private

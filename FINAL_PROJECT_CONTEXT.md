@@ -62,11 +62,13 @@ and don't guess what it would contain.
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
     branch to skip grading. Every benchmark must finish within **30 minutes**. Scores are
     published daily.
-  - **Decided:** all development happens here (`Capheuss/llama-accelerator`, branch `master`).
-    When development is done, the result is copied into the Classroom 50 repo on `main`.
-    Don't plan around the branch or remote mismatch. Make sure the tree stays
-    self-contained enough to copy over (submission.json paths, bitstream and hwh included).
-    Broken links and paths left over from the reorganization will be fixed later. Don't treat them as tasks.
+  - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
+    `master` is the release branch: a reviewed pull request from `dev` into `master` is a
+    submission. The `Submit` workflow then validates `submission.json` and pushes that commit,
+    with full history, to `main` of the Classroom 50 repo
+    (`ECE382M-20/ece382m-20-fa26-project-group-2`). Nobody pushes to Classroom 50 by hand.
+    `gh student submit` (from `foundation50/gh-student`) only commits and pushes to the default
+    branch, so the workflow's push replaces it. Rules are in [AGENTS.md](AGENTS.md) section 1.
 
 ## Lab repo layout (paths relative to this repo, i.e. `../`)
 
