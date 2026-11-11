@@ -8,9 +8,8 @@ so `../` from here is the lab repo root.
 
 Last updated: 2026-11-10.
 
-> Upstream's `AGENTS.md` / `CONTRIBUTING.md` govern contributions to
-> ggml-org/llama.cpp and say themselves that they don't apply to private forks or other repos.
-> They don't apply to this project. Follow this file and the course spec instead.
+> Team rules for branches, pull requests, lint and verification are in [AGENTS.md](AGENTS.md).
+> Upstream's `CONTRIBUTING.md` governs contributions to ggml-org/llama.cpp and does not apply here.
 
 ## Source documents (read these first)
 
@@ -22,7 +21,8 @@ Last updated: 2026-11-10.
 | `../Lab2/docs/` | `SoC_Lab2_Reqs.pdf` (handout), `Lab 2 SoC_team2.pdf` (our report), `results/` | Present |
 | `../Lab3/docs/` | `SoC_Lab3_Reqs.pdf` (handout), `SoC_Lab3Report_Team2.pdf` (our report), `LLAMA_QEMU_SIMULATION.md`, `results/` | Present |
 | `../Ultra96_tutorial.pdf` | Course "Ultra96 development board tutorial" the spec refers to (board flow, HW/SW communication) | Present |
-| `submission.json` schema | Course submission format (`/home/projects/gerstl/ece382m/project/` is permission-denied) | Later; not blocking |
+| `submission.json`, `submission.schema.json`, `scripts/make_submission.py` | Course submission format, schema and generator | Present |
+| `project-documents/PLAN.md` | Team design plan, milestones and decisions | Present |
 
 The lab reports record measured results, design rationale and grader-facing
 claims, and the lab READMEs only partly cover them. If a report and a README
@@ -220,8 +220,8 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
   builds, models, logs, venvs, caches and downloads. If a tool defaults to `~`, point it
   at scratch.
 
-- Commit or push only when the user asks. Commits and PRs carry only the user's name:
-  **no Claude attribution lines**.
+- Commit or push only when the user asks. Commits and PRs carry only the human author's name:
+  **no AI attribution lines**, for anyone on the team (see AGENTS.md).
 - Run long jobs (HLS, Vivado implementation, co-simulation, cross-builds) in the background with
   a log file the user can tail.
 - Separate verified results from claims. C simulation, HLS synthesis, co-simulation,
