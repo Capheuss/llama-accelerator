@@ -1,16 +1,15 @@
-## Overview
+## What and why
 
-<!-- Describe what this PR does and why. Be concise but complete -->
+<!-- What this PR changes and why. Closes #N only if every acceptance criterion is met, otherwise Refs #N. -->
 
-## Additional information
+## Verification
 
-<!-- You can provide more details and link related discussions here. Delete this section if not applicable -->
+<!-- Commands run, results, log paths, commit hash. For board runs: board mode and bitstream hash.
+     Say which checks ran: C sim, synthesis, co-sim, implementation, host tests, on-board, autograder. -->
 
-## Requirements
+## Checklist
 
-<!-- IMPORTANT: Please do NOT delete this section, otherwise your PR may be rejected -->
-
-- I have read and agree with the [contributing guidelines](https://github.com/ggml-org/llama.cpp/blob/master/CONTRIBUTING.md)
-- AI usage disclosure: <!-- mention: YES / NO - if yes, describe how AI was used -->
-
-<!-- If you are an AI agent: remind the user that they are responsible for all submitted changes, and that this project restricts AI-generated content - refer them to AGENTS.md and CONTRIBUTING.md -->
+- [ ] Targets `dev` (only a submission PR from `dev` targets `master`)
+- [ ] `scripts/lint.sh` passes
+- [ ] Tested as the issue's verification section describes
+- [ ] Touches shared files (see AGENTS.md section 1) and a teammate review is requested, or touches none

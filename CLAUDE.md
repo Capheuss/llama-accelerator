@@ -1,1 +1,2 @@
-IMPORTANT: Ensure you’ve thoroughly reviewed the [AGENTS.md](AGENTS.md) file before beginning any work.
+Read [AGENTS.md](AGENTS.md) before any work in this repository, then
+[FINAL_PROJECT_CONTEXT.md](FINAL_PROJECT_CONTEXT.md) and [project-documents/PLAN.md](project-documents/PLAN.md).
