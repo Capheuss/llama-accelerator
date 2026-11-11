@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "submission.json (repository root)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "bitstream",
+    "model"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "bitstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bitstream_path",
+        "bitstream_sha256",
+        "hwh_path",
+        "hwh_sha256"
+      ],
+      "properties": {
+        "bitstream_path": {
+          "type": "string",
+          "pattern": "\\.bit$",
+          "description": "Repo-relative path to the Vivado .bit."
+        },
+        "bitstream_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "hwh_path": {
+          "type": "string",
+          "pattern": "\\.hwh$",
+          "description": "Repo-relative path to the matching .hwh; same basename as the .bit."
+        },
+        "hwh_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "sha256"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^?#]*/[A-Za-z0-9._-]+\\.gguf([?#].*)?$",
+          "description": "Direct download URL. The cached filename is its last segment."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "sha256 of the downloaded file."
+        }
+      }
+    }
+  }
+}

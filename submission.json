@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "bitstream": {
+    "bitstream_path": "your_design.bit",
+    "bitstream_sha256": "abababababababababababababababababababababababababababababababab",
+    "hwh_path": "your_design.hwh",
+    "hwh_sha256": "abababababababababababababababababababababababababababababababab"
+  },
+  "model": {
+    "url": "https://huggingface.co/org/repo/resolve/main/your_model.gguf",
+    "sha256": "abababababababababababababababababababababababababababababababab",
+  }
+}
