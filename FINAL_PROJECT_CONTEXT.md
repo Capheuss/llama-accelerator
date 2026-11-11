@@ -17,9 +17,12 @@ Last updated: 2026-11-10.
 | Path (relative to this repo) | Contents | Status |
 | --- | --- | --- |
 | `project-documents/SoC_FinalProject_Reqs.pdf` | Final project spec (summarized below; the PDF is authoritative) | Present |
-| `../Lab1/docs/` | Lab 1 instructions + submitted report (+ benchmark scripts if supplied) | To be added — **`../Lab1/` has no code yet** |
-| `../Lab2/docs/` | Lab 2 instructions + submitted report | To be added |
-| `../Lab3/docs/` | Lab 3 instructions + submitted report | To be added |
+| `../Lab1/docs/` | `SoC_Lab1_Reqs.pdf` (handout), `Lab 1 SoC.pdf` (our report) | Present |
+| `../Lab1/llama-bench/` | Course benchmark harness (`benchmark.py`, `bench/`, datasets). See "Benchmark harness" below | Present |
+| `../Lab2/docs/` | `SoC_Lab2_Reqs.pdf` (handout), `Lab 2 SoC_team2.pdf` (our report), `results/` | Present |
+| `../Lab3/docs/` | `SoC_Lab3_Reqs.pdf` (handout), `SoC_Lab3Report_Team2.pdf` (our report), `LLAMA_QEMU_SIMULATION.md`, `results/` | Present |
+| `../Ultra96_tutorial.pdf` | Course "Ultra96 development board tutorial" the spec refers to (board flow, HW/SW communication) | Present |
+| `submission.json` schema | Course submission format (`/home/projects/gerstl/ece382m/project/` is permission-denied) | Later; not blocking |
 
 The lab reports record measured results, design rationale and grader-facing
 claims, and the lab READMEs only partly cover them. If a report and a README
@@ -72,7 +75,7 @@ Lab2 and Lab3 are ordinary folders in the parent, and `FinalProj` (this repo) is
 
 | Path | What it is |
 | --- | --- |
-| `../Lab1/` | Lab 1 (LLM selection and profiling, benchmark scripts). Only `docs/` for now |
+| `../Lab1/` | Lab 1: `docs/` (handout + report) and `llama-bench/` (benchmark harness, extracted from `llama-bench.tar.gz`) |
 | `../Lab2/part3/` | Standalone scalar C extraction of `ggml_vec_dot_q8_0_q8_0` (`quants_modified.c`) plus testbenches. This is the golden reference. |
 | `../Lab2/part5/` | Vitis HLS float and fixed-point kernels |
 | `../Lab2/part6/` | HLS optimization variants V1/V2/V3 (pipeline / unroll / partition) |
@@ -118,8 +121,54 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
 - Extra credit claimed: 3(f) (HP0 load/store) and 4(c) (batching, reuse, coalescing, overlap).
   Measured CPU/PIO/DMA timings were still owed to the report.
 
-**Lab 1.** Per the spec: LLM selection, profiling and the benchmark scripts the autograder uses.
-No Lab 1 code is in either repo yet. Get the details from `../Lab1/docs/`.
+**Lab 1 (stock llama.cpp, CPU only, on the real Ultra96).** From `../Lab1/docs/Lab 1 SoC.pdf`:
+
+| Model (Qwen2.5-0.5B-Instruct) | Benchmark score | Decode tok/s |
+| --- | ---: | ---: |
+| Q8_0 | 51.4 | 5.40 |
+| Q3_K_M | 48.5 | 5.95 |
+| Q2_K | 48.1 | 5.57 |
+
+- The thread count isn't stated. The harness defaults to all 4 A53 cores, with NEON SIMD enabled.
+- Also tried, with no scores reported: LiquidAI LFM2.5-230M Q4_0 (149 MB; attention plus
+  conv1d layers) and Supra2-100M-Instruct F16 (203 MB).
+- gprof profile of Qwen2.5-0.5B Q8_0: **`ggml_vec_dot_q8_0_q8_0` takes 89.6% of runtime**
+  (27.2 M calls). Next are `ggml_compute_forward_mul_mat` at 1.3% and `flash_attn_ext` at 1.1%.
+  This is why Labs 2–3 accelerated that kernel.
+- Implications:
+  - The CPU baseline already beats the MRD targets (0.5 tok/s, score 20) on the
+    board. The project is competitive, so the accelerator has to beat 4-core NEON in practice,
+    not just exist.
+  - The MRD's "single A53 at 300 MHz" ASIC target differs from the board (4× A53
+    at about 1.2–1.5 GHz). The performance model has to bridge the two.
+  - Lab 3 validated with TinyStories, a base model with no chat template. Its benchmark
+    score would be poor, so the final model must be an instruct model.
+
+## Benchmark harness (`../Lab1/llama-bench/`; read the code, it is short)
+
+- `python3 benchmark.py --llama-server <bin> --model <gguf> [--threads N] [--server-args=...]`.
+  The harness **launches and kills `llama-server` itself** on 127.0.0.1:8080 with
+  `-t N -tb N --no-warmup`, so it runs **on the board** next to the server
+  (Python 3 required there). It uses `/proc` for process checks and peak RSS. `--threads` defaults to `os.cpu_count()`.
+- **The final deliverable must build `llama-server`, not just `llama-cli`.** The Lab 3 HAL
+  only built `llama-cli`. The course provides a prebuilt `bin/llama-server`, but we must
+  ship our accelerated build.
+- Quality suite: 50 items: 20 HellaSwag, 20 ARC-Easy (first-token letter probabilities,
+  rectified Brier skill) and 10 IFEval-style (generated text, fraction of constraints met). Total
+  out of 100. This is the "accuracy score" in the MRD.
+- A model with a chat template uses `/v1/chat/completions`. Otherwise the harness falls back to `/completion`
+  and warns. It also warns about reasoning models. Use a non-reasoning instruct model.
+- Speed: `decode_tok_s` = total generated tokens / total `predicted_ms` from the server's
+  `timings` block. Also reported: prefill tok/s, TTFT, load time and peak RSS (the board has 2 GB).
+- **Each item times out after 60 s and scores 0**, and the hard boot timeout is 300 s. IFEval items generate up to
+  256 tokens, so slow decode costs quality points as well as speed. The spec adds a
+  30-minute limit for the whole run.
+- Item selection uses a fixed seed (42) over `data/public/`. The autograder's `run.sh` uses a
+  `private` split and calls `benchmark.py` with `--chat/--url/--launch-cmd`, plus a per-team
+  `submissions/<team>/serve.sh` that starts llama-server on `$PORT`. **This `benchmark.py`
+  doesn't accept those flags**, so the autograder's version differs. Confirm with the course
+  staff what the grader actually runs, and how `submission.json` maps onto it.
+- `tools/mock_llama_server.py` is a mock server for testing the harness without a model.
 
 ## This repo's state
 
@@ -139,7 +188,18 @@ No Lab 1 code is in either repo yet. Get the details from `../Lab1/docs/`.
   SystemC 2.3.4, AArch64 cross-compiler, guest kernel tree for driver builds.
 - Lab 3 QEMU images go in `../Lab3/images/linux` and GGUF models in `../Lab3/part4/models` (both git-ignored).
 - There is no board flow yet (Vivado block design, bitstream, `.hwh`, real Linux driver on the Ultra96).
-  That is new work. The spec refers to the course "Ultra96 development board tutorial".
+  That is new work. Base it on the course tutorial, `../Ultra96_tutorial.pdf`.
+- **Team Ultra96 board** (hostname `pynq`, kernel `5.15.19-xilinx-v2022.1`): from
+  `koopa.ece.utexas.edu`, run `ssh ultra96`. That is an alias in `~/.ssh/config` for
+  `xilinx@100.122.238.112:33556`, with key login. Koopa has no system Tailscale, so the alias
+  goes through a user-space `tailscaled` (`--tun=userspace-networking`, socket
+  `/misc/scratch/crodolph/tailscale-run/tailscaled.sock`) via
+  `ProxyCommand tailscale nc %h %p`. The daemon stops when koopa reboots. If `pgrep tailscaled`
+  shows nothing, or the board doesn't answer, ask the user before restarting it.
+- Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
+  memory, installed packages, existing files) is fine. **Ask before** loading bitstreams or overlays,
+  inserting kernel modules, rebooting, installing packages, or deleting or overwriting files.
+  Use your own working directory on the board.
 
 ## Team and issue tracking
 
@@ -154,6 +214,11 @@ No Lab 1 code is in either repo yet. Get the details from `../Lab1/docs/`.
   can claim them. Don't @-mention people in issue bodies unless asked.
 
 ## Working conventions
+
+- **Save and reference all files under `/misc/scratch/crodolph`, never the home directory**
+  (`/home/ecelrc/students/crodolph`). Home has a 2 GB quota that is already full. This includes
+  builds, models, logs, venvs, caches and downloads. If a tool defaults to `~`, point it
+  at scratch.
 
 - Commit or push only when the user asks. Commits and PRs carry only the user's name:
   **no Claude attribution lines**.
