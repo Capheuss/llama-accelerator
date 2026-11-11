@@ -124,7 +124,7 @@ record size RB = SB + cols     where SB = round_up(2*nb, 16)
 - Padding bytes are written as 0 by software and ignored by hardware.
 - Macros: `SOC_ACCEL_SCALE_BYTES(cols)`, `SOC_ACCEL_RECORD_BYTES(cols)`.
 
-| Model shape (Qwen2.5-0.5B [E, from the published config; #10 confirms with a GGUF dump]) | cols | SB | RB | ggml bytes per row |
+| Model shape (Qwen2.5-0.5B [M: tensor list of `qwen2.5-0.5b-instruct-q8_0.gguf`, #10]) | cols | SB | RB | ggml bytes per row |
 | --- | ---: | ---: | ---: | ---: |
 | Q, K, V, O, FFN gate, FFN up, output | 896 | 64 | 960 | 952 |
 | FFN down | 4864 | 304 | 5168 | 5168 |
@@ -181,7 +181,7 @@ Memory has no reset value. "Before start" means the field must be in DDR (sectio
   gets from `/proc/self/pagemap` and refuses to accelerate otherwise.
 - The activation record and the result array must each be physically contiguous. Software puts
   both in one 2 MB huge page (the **I/O page**). The largest result array is 151,936 rows x 4 bytes =
-  608 KB [E], so one page holds both.
+  608 KB [M], so one page holds both.
 - The weight span is either physically contiguous (XLATE=0) or translated through the chunk table
   (XLATE=1).
 
@@ -200,8 +200,8 @@ The chunk table is an array of `CT_LEN` 32-bit entries at physical `CT_ADDR`:
 
 Translation of arena offset `o`: `phys = (entry[o >> 21] & ~0x1F_FFFF) | (o & 0x1F_FFFF)`.
 
-- `CT_LEN <= SOC_ACCEL_MAX_CHUNKS` = 1,024 (2 GB). Qwen2.5-0.5B Q8_0 needs about 265 entries [E: 494 M
-  weights x 960/896 bytes = 530 MB], about 1 KB.
+- `CT_LEN <= SOC_ACCEL_MAX_CHUNKS` = 1,024 (2 GB). Qwen2.5-0.5B Q8_0 needs about 265 entries [M: 494 M
+  weights in the accelerated matrices (all Q8_0 matrices except `token_embd`), about 530 MB as records], about 1 KB.
 - Hardware reads `entry[i]` from DDR the first time a job touches chunk `i` and keeps the current
   entry. It reads no other entries. There is no table storage on chip.
 - Software builds the table once and does not change it while a job runs.
@@ -227,7 +227,7 @@ arena layout:
   discontinuity is computed on the CPU. Results land at `RES_ADDR + 4*row0`, so each job's `row0`
   must be a multiple of 4 (keeps `RES_ADDR` 16-byte aligned).
 - **One contiguous region.** Put the arena in a CMA or reserved-memory buffer (128 MB today) and
-  offload only the matrices that fit. Qwen2.5-0.5B's output matrix alone needs 146 MB [E], so this
+  offload only the matrices that fit. Qwen2.5-0.5B's output matrix alone needs 146 MB [M: 151,936 rows x 960 bytes], so this
   is a partial offload (PLAN section 10.2 cut line).
 
 ## 5. Limits
@@ -236,7 +236,7 @@ arena layout:
 | --- | ---: | --- |
 | `SOC_ACCEL_BLOCK` | 32 | Q8_0 block size |
 | `SOC_ACCEL_MAX_COLS` | 5,120 (160 blocks) | Qwen2.5-0.5B needs 4,864. Rounded up to a multiple of 512 for buffer banking. Sets the local buffer size: 5,120 + 320 bytes. Synthesis parameter; G2 (#29) may raise it for a larger model, and `HW_CAPS.max_blocks` reports the built value |
-| `SOC_ACCEL_MAX_ROWS` | 16,777,215 (2^24 - 1) | Output matrix has 151,936 rows [E]. 24-bit row counter |
+| `SOC_ACCEL_MAX_ROWS` | 16,777,215 (2^24 - 1) | Output matrix has 151,936 rows [M]. 24-bit row counter |
 | `SOC_ACCEL_MAX_CHUNKS` | 1,024 | 2 GB of 2 MB chunks |
 | `SOC_ACCEL_CHUNK_SHIFT` | 21 | 2 MB chunks |
 | `SOC_ACCEL_ALIGN` | 16 | One 128-bit beat |
@@ -389,13 +389,35 @@ Expected agreement:
 | Comparison | Criterion |
 | --- | --- |
 | HLS C simulation and co-simulation against the golden model | Bit exact |
-| Golden model or hardware against the CPU (`ggml_vec_dot_q8_0_q8_0`, any ARM or x86 path) | `abs(hw - cpu) <= 2 x (nb + 2) x 2^-24 x S`, with `S = sum over b of abs(t_b)` |
+| Golden model or hardware against the CPU (`ggml_vec_dot_q8_0_q8_0`, any ARM or x86 path) | `abs(hw - cpu) <= 2 x (nb + 6) x 2^-24 x S` |
+| Golden model CPU orders against ggml built for the same target | Bit exact (see below) |
 
-The CPU sums in a different order (NEON uses two 4-lane accumulators, and the tiled and repack
-paths use others). The bound covers any summation order. Each result is within
-`(nb + 1) x 2^-24 x S` of the exact value. It is checked against `S`, not `abs(res)`, because
-rows whose terms cancel to almost zero would fail any relative test. A wrong block or a dropped scale
-errs by about `abs(t_b)`, far above the bound. Validate mode computes `S` alongside the CPU row.
+`S = sum over blocks b of abs(dw_b x da_b) x sum over j of abs(w_bj x a_bj)`: every elementwise product,
+in absolute value, times its block scale. The golden model (#10) implements this as
+`soc_gemv_row_abs_sum()` and `soc_gemv_close()` in `soc/golden/gemv_q8_0.h`; every later test uses them.
+
+- The CPU sums in a different order and in smaller pieces: NEON and AVX2 turn per-lane partial
+  integer sums into floats and scale each one, and the tiled and repack paths group differently again.
+  Partial lane sums inside one block can cancel, so a bound over whole-block terms `t_b` is not
+  enough (#10 hit this). `S` over elements bounds every partial sum of every grouping.
+- Each result is within `(nb + 6) x 2^-24 x S` of the exact value, for every order above.
+- It is checked against `S`, not `abs(res)`, because rows whose terms cancel to almost zero would
+  fail any relative test. A wrong block or a dropped scale errs by about `abs(t_b)`, far above the bound.
+  Validate mode computes `S` alongside the CPU row.
+
+CPU rounding also depends on whether the compiler fused multiply and add. The golden model (#10) has each
+case as a parameter, and its test measured which one ggml uses [M: golden test against ggml built from this
+repo, 3,895 rows each]:
+
+| ggml kernel, target | Golden function that is bit exact |
+| --- | --- |
+| `ggml_vec_dot_q8_0_q8_0_generic`, x86 host (`-march=native`) and AArch64 | `soc_gemv_row_cpu_generic(..., fused = 1)` (compiler emits FMA) |
+| `ggml_vec_dot_q8_0_q8_0` NEON, A53 (no dot-product extension) | `soc_gemv_row_cpu_neon(..., SOC_GEMV_FUSED_TAIL)`: lanes `fmul` + `fadd`, scalar tail fused |
+| Lab 2 part 3 `quants_modified.c` (`-ffp-contract=off`) | `soc_gemv_row_cpu_generic(..., fused = 0)` |
+
+Valid Q8_0 values are -127 .. 127, which is all ggml's quantizer produces. Hardware and the golden model
+compute -128 correctly anyway. ggml's x86 AVX2 kernel does not: it negates with `_mm_sign_epi8`, and
+`-(-128)` overflows. Tests leave rows with -128 out of comparisons against that one kernel.
 
 ## 9. v1 subset
 
