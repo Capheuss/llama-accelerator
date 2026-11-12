@@ -78,5 +78,5 @@ and bandwidth are not in these numbers; #16 measures those on the board.
 | 4,864 | 323 | 21,192 | 331.1 |
 
 The fixed cost is mainly the activation load (`RB / 16` beats) plus the pipeline fill, about 200
-to 535 cycles; at 64 columns it is most of a 64-row job. The row rate is one 128-bit beat per cycle
+to 520 cycles; at 64 columns it is most of a 64-row job. The row rate is one 128-bit beat per cycle
 at every shape, so the weight read sets the speed.
