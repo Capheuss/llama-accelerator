@@ -35,6 +35,17 @@ struct soc_dma_heap_alloc {
 static volatile sig_atomic_t g_stop;
 static int                   g_fail;
 
+/* SIGINT/SIGTERM only set g_stop. Every phase checks it, so an interrupted run frees the huge
+ * pages (and takes its sysctl raise off) within one chunk or one 64 MB copy. An interrupt during
+ * soc_pm_alloc itself is seen as soon as it returns. */
+#define STOP_POINT(phase)                                \
+    do {                                                 \
+        if (g_stop) {                                    \
+            printf("interrupted during %s\n", (phase)); \
+            goto out;                                    \
+        }                                                \
+    } while (0)
+
 static void on_signal(int sig) {
     (void) sig;
     g_stop = 1;
@@ -220,23 +231,28 @@ int main(int argc, char ** argv) {
     printf("granted %zu of %zu chunks (%zu MB) as %s in %.3f s, mlock %s, physical addresses %s\n", pm.n_chunks,
            pm.requested, pm.n_chunks * 2, kind, t1 - t0, pm.locked ? "ok" : "failed",
            pm.pa_known ? "known" : "unknown");
-    check(pm.n_chunks == pm.requested || (flags & SOC_PM_ALLOW_PARTIAL), "chunks granted");
     size_t bytes = pm.n_chunks * SOC_PM_CHUNK_BYTES;
+    /* soc_pm_alloc keeps exactly the chunks it maps: the alignment slack and any partial
+     * shortfall of the address reservation are given back. */
+    check(pm.n_chunks > 0 && (uint8_t *) pm.reserved == pm.base && pm.reserved_bytes == bytes,
+          "reservation trimmed to the granted chunks");
+    STOP_POINT("allocation");
 
     /* Fill by memcpy, as model load will: from an ordinary 64 MB buffer, repeatedly. */
     uint8_t * src = malloc(SRC_BYTES);
     if (!src) {
         printf("no memory for the 64 MB source buffer\n");
-        soc_pm_free(&pm);
-        return 1;
+        g_fail = 1;
+        goto out;
     }
     memset(src, 0x5A, SRC_BYTES);
     double t2 = now_s();
-    for (size_t off = 0; off < bytes; off += SRC_BYTES) {
+    for (size_t off = 0; off < bytes && !g_stop; off += SRC_BYTES) {
         memcpy(pm.base + off, src, bytes - off < SRC_BYTES ? bytes - off : SRC_BYTES);
     }
     double t3 = now_s();
     free(src);
+    STOP_POINT("the fill");
     printf("fill %zu MB by memcpy: %.3f s (%.0f MB/s)\n", bytes >> 20, t3 - t2, (double) (bytes >> 20) / (t3 - t2));
 
     if (pm.pa_known) {
@@ -283,12 +299,13 @@ int main(int argc, char ** argv) {
         /* Write a pattern, push it to DDR, then read DDR through an uncached /dev/mem mapping. */
         uint64_t seed = (uint64_t) time(NULL) * 0x100000001B3ull;
         double   t4   = now_s();
-        for (size_t c = 0; c < pm.n_chunks; c++) {
+        for (size_t c = 0; c < pm.n_chunks && !g_stop; c++) {
             uint64_t * w = (uint64_t *) pm.chunks[c].va;
             for (size_t i = 0; i < SOC_PM_CHUNK_BYTES / 8; i++) {
                 w[i] = pattern(pm.chunks[c].pa + 8 * i, seed);
             }
         }
+        STOP_POINT("the pattern write");
         soc_pm_clean(pm.base, bytes);
         double t5 = now_s();
         printf("pattern write and cache clean: %.3f s\n", t5 - t4);
@@ -300,13 +317,14 @@ int main(int argc, char ** argv) {
         } else {
             long   bad = 0, checked = 0;
             size_t full_idx[3] = { 0, pm.n_chunks / 2, pm.n_chunks - 1 };
-            for (size_t c = 0; c < pm.n_chunks; c++) {
+            for (size_t c = 0; c < pm.n_chunks && !g_stop; c++) {
                 int full = c == full_idx[0] || c == full_idx[1] || c == full_idx[2];
                 long r   = devmem_compare(fd, pm.chunks[c].pa, seed, full);
                 bad += r < 0 ? 1 : r;
                 checked++;
             }
             close(fd);
+            STOP_POINT("the /dev/mem read-back");
             printf("read-back: %ld chunks (3 in full, the rest 64 B of every 4 KB page) in %.3f s, %ld mismatches\n",
                    checked, now_s() - t5, bad);
             check(bad == 0, "read-back through /dev/mem matches");
@@ -315,8 +333,9 @@ int main(int argc, char ** argv) {
         printf("read-back through /dev/mem skipped: %s\n", pm.pa_known ? "--no-devmem" : "no physical addresses");
     }
 
-    for (long t = 0; t < hold && !g_stop; t += 10) {
+    for (long t = 0; t < hold; t += 10) {
         sleep(hold - t < 10 ? (unsigned) (hold - t) : 10u);
+        STOP_POINT("the hold");
         if (pm.pa_known) {
             int moved = soc_pm_recheck(&pm);
             printf("hold %lds: %d chunks moved\n", t + 10 < hold ? t + 10 : hold, moved);
@@ -326,10 +345,15 @@ int main(int argc, char ** argv) {
         }
     }
 
+out:;
     double t6 = now_s();
     soc_pm_free(&pm);
     printf("free: %.3f s\n", now_s() - t6);
     print_stats("after free");
+    if (g_stop) {
+        printf("RESULT: INTERRUPTED\n");
+        return 130;
+    }
 
     if (heap) {
         long m = dma_heap_max_mb(heap, 256);

@@ -3,15 +3,27 @@
 #
 #   sudo ./run_pinned_mem_board.sh [MB]        (default 800 MB = 400 huge pages)
 #
+# The test binary: $TEST if set, else ./test_pinned_mem next to this script (the copy step
+# in BRINGUP.md), else bin/arm/test_pinned_mem (make ARM=1, run in place from a checkout).
+#
 # Changes to the shared board while it runs (announce in the team channel first):
 #   - takes up to MB of RAM as huge pages, given back at the end of each run
 #   - runs 3 and 4 drop the clean page cache (files are re-read from SD later) and compact memory
 #   - probes /dev/dma_heap/{reserved,system}; buffers are freed at once
-# nr_hugepages and nr_overcommit_hugepages are put back to their starting values on exit.
+# The test raises nr_hugepages / nr_overcommit_hugepages by what it needs and takes exactly that
+# off again when it frees, also on Ctrl-C or kill. This script writes no sysctl itself, so it
+# cannot undo another process's change; it only reports the values before and after.
 set -u
 cd "$(dirname "$0")"
 MB=${1:-800}
-TEST=./test_pinned_mem
+if [ -z "${TEST:-}" ]; then
+    TEST=./test_pinned_mem
+    [ -x "$TEST" ] || TEST=./bin/arm/test_pinned_mem
+fi
+if [ ! -x "$TEST" ]; then
+    echo "no test binary: build with 'make ARM=1' (bin/arm/) or copy test_pinned_mem next to $0, or set TEST="
+    exit 2
+fi
 if [ "$(id -u)" -ne 0 ]; then
     echo "run as root: sudo $0 [MB]"
     exit 2
@@ -20,16 +32,31 @@ mkdir -p logs
 LOG=logs/pinned-$(date +%Y%m%d-%H%M%S).log
 NR0=$(cat /proc/sys/vm/nr_hugepages)
 OVER0=$(cat /proc/sys/vm/nr_overcommit_hugepages)
-restore() {
-    echo "$NR0" > /proc/sys/vm/nr_hugepages
-    echo "$OVER0" > /proc/sys/vm/nr_overcommit_hugepages
-}
-trap restore EXIT INT TERM
 
-# CMA region, e.g. "cma: Reserved 128 MiB at 0x0000000075800000"
-CMA=$(dmesg | sed -n 's/.*cma: Reserved \([0-9]*\) MiB at \(0x[0-9a-f]*\).*/\2:\1/p' | head -n 1)
+# CMA region as BASE:MB. The boot-time "cma: Reserved" line leaves the dmesg ring buffer after
+# a while, so debugfs comes first. CMA=BASE:MB or CMA=none overrides. Without it, stop: the
+# in-CMA chunk count is the point of the long-uptime run.
+cma_debugfs() {
+    for d in /sys/kernel/debug/cma/*/; do
+        [ -r "$d/base_pfn" ] && [ -r "$d/count" ] || continue
+        pfn=$(cat "$d/base_pfn")
+        cnt=$(cat "$d/count")
+        printf '0x%x:%d\n' $((pfn * 4096)) $((cnt * 4096 / 1048576))
+        return 0
+    done
+    return 1
+}
+if [ -z "${CMA:-}" ]; then
+    CMA=$(cma_debugfs) ||
+        CMA=$(dmesg | sed -n 's/.*cma: Reserved \([0-9]*\) MiB at \(0x[0-9a-f]*\).*/\2:\1/p' | head -n 1)
+fi
+if [ -z "$CMA" ]; then
+    echo "cannot find the CMA region (no /sys/kernel/debug/cma, no 'cma: Reserved' in dmesg)."
+    echo "Set CMA=BASE:MB (e.g. CMA=0x75800000:128) or CMA=none and run again."
+    exit 2
+fi
 CMA_ARG=""
-[ -n "$CMA" ] && CMA_ARG="--cma $CMA"
+[ "$CMA" != none ] && CMA_ARG="--cma $CMA"
 
 run() {
     echo "=== $* ($(date +%T))"
@@ -68,6 +95,13 @@ run() {
 
     echo "=== after"
     grep -E 'MemFree|MemAvailable|^Cached|CmaFree|HugePages_Total|HugePages_Surp' /proc/meminfo
+    NR1=$(cat /proc/sys/vm/nr_hugepages)
+    OVER1=$(cat /proc/sys/vm/nr_overcommit_hugepages)
+    echo "nr_hugepages $NR0 -> $NR1, nr_overcommit_hugepages $OVER0 -> $OVER1"
+    if [ "$NR1" != "$NR0" ] || [ "$OVER1" != "$OVER0" ]; then
+        echo "WARNING: the huge-page sysctls changed. Another process may have changed them, or a"
+        echo "test run was killed with SIGKILL before it could free. Check before resetting them."
+    fi
     echo "buddyinfo:"
     cat /proc/buddyinfo
 } 2>&1 | tee "$LOG"

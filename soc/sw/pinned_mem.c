@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -119,17 +120,13 @@ void soc_pm_read_stats(soc_pm_stats * st) {
     }
 }
 
-uint64_t soc_pm_virt_to_phys(const void * va) {
-    long page = sysconf(_SC_PAGESIZE);
-    int  fd   = open("/proc/self/pagemap", O_RDONLY);
-    if (fd < 0) {
-        return SOC_PM_PA_UNKNOWN;
-    }
+/* Physical address of va from an open /proc/self/pagemap. */
+static uint64_t pagemap_pa(int fd, const void * va) {
+    long      page  = sysconf(_SC_PAGESIZE);
     uint64_t  entry = 0;
     uintptr_t v     = (uintptr_t) va;
     off_t     off   = (off_t) (v / (uintptr_t) page) * (off_t) sizeof(entry);
     ssize_t   n     = pread(fd, &entry, sizeof(entry), off);
-    close(fd);
     /* Without CAP_SYS_ADMIN the kernel reports present pages with PFN 0. */
     if (n != (ssize_t) sizeof(entry) || !(entry & PAGEMAP_PRESENT) || (entry & PAGEMAP_PFN) == 0) {
         return SOC_PM_PA_UNKNOWN;
@@ -137,10 +134,24 @@ uint64_t soc_pm_virt_to_phys(const void * va) {
     return (entry & PAGEMAP_PFN) * (uint64_t) page + (v % (uintptr_t) page);
 }
 
-/* Physical address of a chunk, checking that its last 4 KB page follows on from the first. */
-static uint64_t chunk_pa(const uint8_t * va) {
-    uint64_t first = soc_pm_virt_to_phys(va);
-    uint64_t last  = soc_pm_virt_to_phys(va + SOC_PM_CHUNK_BYTES - 1);
+uint64_t soc_pm_virt_to_phys(const void * va) {
+    int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return SOC_PM_PA_UNKNOWN;
+    }
+    uint64_t pa = pagemap_pa(fd, va);
+    close(fd);
+    return pa;
+}
+
+/* Physical address of a chunk, checking that its last 4 KB page follows on from the first.
+ * fd is /proc/self/pagemap, opened once per pass over the chunks. */
+static uint64_t chunk_pa(int fd, const uint8_t * va) {
+    if (fd < 0) {
+        return SOC_PM_PA_UNKNOWN;
+    }
+    uint64_t first = pagemap_pa(fd, va);
+    uint64_t last  = pagemap_pa(fd, va + SOC_PM_CHUNK_BYTES - 1);
     if (first == SOC_PM_PA_UNKNOWN || last != first + SOC_PM_CHUNK_BYTES - 1) {
         return SOC_PM_PA_UNKNOWN;
     }
@@ -170,15 +181,59 @@ static void release_range(soc_pinned_mem * pm) {
     pm->n_chunks       = 0;
 }
 
+/* Serialize read-modify-write of the sysctls between users of this helper (two test runs, a
+ * test and llama-server). Returns the lock fd, or -1 if the lock file cannot be opened; the
+ * update then goes ahead unlocked. */
+static int lock_sysctls(void) {
+    int fd = open(SOC_PM_LOCK_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    if (fd >= 0) {
+        while (flock(fd, LOCK_EX) != 0 && errno == EINTR) {
+        }
+    }
+    return fd;
+}
+
+static void unlock_sysctls(int fd) {
+    if (fd >= 0) {
+        close(fd); /* drops the flock */
+    }
+}
+
+/* Take our raise off a sysctl. The value may have been raised by others since, so subtract
+ * rather than write back what we saw; never go below 0. */
+static void lower_by(const char * path, long by) {
+    long cur = read_long(path);
+    if (by > 0 && cur >= 0) {
+        write_long(path, cur > by ? cur - by : 0);
+    }
+}
+
 static void restore_sysctls(soc_pinned_mem * pm) {
-    if (pm->saved_nr_hugepages >= 0) {
-        write_long(SYSCTL_NR, pm->saved_nr_hugepages);
+    if (pm->raised_nr_hugepages == 0 && pm->raised_nr_overcommit == 0) {
+        return;
     }
-    if (pm->saved_nr_overcommit >= 0) {
-        write_long(SYSCTL_OVER, pm->saved_nr_overcommit);
+    int lk = lock_sysctls();
+    lower_by(SYSCTL_NR, pm->raised_nr_hugepages);
+    lower_by(SYSCTL_OVER, pm->raised_nr_overcommit);
+    unlock_sysctls(lk);
+    pm->raised_nr_hugepages  = 0;
+    pm->raised_nr_overcommit = 0;
+}
+
+/* After a successful map, give back the parts of the reservation outside the chunks: the
+ * alignment slack before base and anything after the last chunk. */
+static void trim_range(soc_pinned_mem * pm) {
+    uint8_t * head = pm->reserved;
+    uint8_t * end  = pm->base + pm->n_chunks * SOC_PM_CHUNK_BYTES;
+    uint8_t * rend = head + pm->reserved_bytes;
+    if (pm->base > head) {
+        munmap(head, (size_t) (pm->base - head));
     }
-    pm->saved_nr_hugepages  = -1;
-    pm->saved_nr_overcommit = -1;
+    if (rend > end) {
+        munmap(end, (size_t) (rend - end));
+    }
+    pm->reserved       = pm->base;
+    pm->reserved_bytes = pm->n_chunks * SOC_PM_CHUNK_BYTES;
 }
 
 /* Map up to n huge chunks one at a time, so a shortage shows as a count instead of a failure.
@@ -219,6 +274,7 @@ static int map_fallback(soc_pinned_mem * pm, size_t n_chunks) {
     pm->base     = base;
     pm->n_chunks = n_chunks;
     pm->kind     = SOC_PM_FALLBACK;
+    trim_range(pm);
     return 0;
 }
 
@@ -229,21 +285,23 @@ static int fill_chunks(soc_pinned_mem * pm) {
     }
     pm->locked   = mlock(pm->base, pm->n_chunks * SOC_PM_CHUNK_BYTES) == 0;
     pm->pa_known = pm->kind == SOC_PM_HUGE;
+    int fd       = pm->kind == SOC_PM_HUGE ? open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC) : -1;
     for (size_t i = 0; i < pm->n_chunks; i++) {
         pm->chunks[i].va = pm->base + i * SOC_PM_CHUNK_BYTES;
-        pm->chunks[i].pa = pm->kind == SOC_PM_HUGE ? chunk_pa(pm->chunks[i].va) : SOC_PM_PA_UNKNOWN;
+        pm->chunks[i].pa = chunk_pa(fd, pm->chunks[i].va);
         if (pm->chunks[i].pa == SOC_PM_PA_UNKNOWN) {
             pm->pa_known = 0;
         }
+    }
+    if (fd >= 0) {
+        close(fd);
     }
     return 0;
 }
 
 int soc_pm_alloc(soc_pinned_mem * pm, size_t n_chunks, unsigned flags) {
     memset(pm, 0, sizeof(*pm));
-    pm->saved_nr_hugepages  = -1;
-    pm->saved_nr_overcommit = -1;
-    pm->requested           = n_chunks;
+    pm->requested = n_chunks;
     if (n_chunks == 0) {
         set_error(pm, "no chunks asked for");
         return -EINVAL;
@@ -265,7 +323,9 @@ int soc_pm_alloc(soc_pinned_mem * pm, size_t n_chunks, unsigned flags) {
 
     /* Raise the limit by what the free pool cannot cover. Overcommit (surplus) pages go back to
      * the kernel as soon as they are unmapped, even if the process dies; pool pages stay
-     * reserved until nr_hugepages is lowered again. */
+     * reserved until nr_hugepages is lowered again. The raise is recorded as a delta, and the
+     * read and write happen under the lock, so concurrent users add up instead of clobbering. */
+    int          lk = lock_sysctls();
     soc_pm_stats st;
     soc_pm_read_stats(&st);
     long avail = st.free >= 0 && st.rsvd >= 0 ? st.free - st.rsvd : 0;
@@ -276,26 +336,21 @@ int soc_pm_alloc(soc_pinned_mem * pm, size_t n_chunks, unsigned flags) {
         int          rc   = cur >= 0 ? write_long(path, cur + need) : -ENOENT;
         if (rc == 0) {
             if (flags & SOC_PM_POOL) {
-                pm->saved_nr_hugepages = cur;
+                pm->raised_nr_hugepages = need;
             } else {
-                pm->saved_nr_overcommit = cur;
+                pm->raised_nr_overcommit = need;
             }
         } else {
             set_error(pm, "cannot raise %s: %s", path, strerror(-rc));
         }
     }
+    unlock_sysctls(lk);
 
     pm->kind  = SOC_PM_HUGE;
     size_t got = map_huge(pm, n_chunks);
     int    ok  = got > 0 && (got == n_chunks || (flags & SOC_PM_ALLOW_PARTIAL));
     if (ok) {
-        /* Give back any part of the reservation that is not used. */
-        if (got < n_chunks) {
-            uint8_t * end  = pm->base + got * SOC_PM_CHUNK_BYTES;
-            uint8_t * rend = (uint8_t *) pm->reserved + pm->reserved_bytes;
-            munmap(end, (size_t) (rend - end));
-            pm->reserved_bytes = (size_t) (end - (uint8_t *) pm->reserved);
-        }
+        trim_range(pm);
         int rc = fill_chunks(pm);
         if (rc != 0) {
             soc_pm_free(pm);
@@ -354,13 +409,18 @@ int soc_pm_recheck(soc_pinned_mem * pm) {
     if (pm->kind != SOC_PM_HUGE || !pm->pa_known) {
         return -EINVAL;
     }
+    int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return -errno;
+    }
     int changed = 0;
     for (size_t i = 0; i < pm->n_chunks; i++) {
-        uint64_t pa = chunk_pa(pm->chunks[i].va);
+        uint64_t pa = chunk_pa(fd, pm->chunks[i].va);
         if (pa != pm->chunks[i].pa) {
             changed++;
         }
     }
+    close(fd);
     return changed;
 }
 

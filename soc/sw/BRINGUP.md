@@ -20,7 +20,10 @@ own process at start, with physical addresses from `/proc/self/pagemap`.
 - By default it raises `nr_overcommit_hugepages` by the shortfall, not `nr_hugepages`. Surplus
   pages go back to the kernel when they are unmapped, even if the process crashes, so a crashed
   `llama-server` cannot leave 800 MB stuck on the shared board. `SOC_PM_POOL` uses
-  `nr_hugepages` instead. `soc_pm_free` unmaps the region and puts both sysctls back.
+  `nr_hugepages` instead. The raise is recorded as a delta: `soc_pm_free` unmaps the region and
+  takes exactly that delta off again (never below 0), so another process's raise in between is
+  kept. The read-modify-write is serialized between users of the helper with `flock` on
+  `/run/soc-pinned-mem.lock`.
 - Options: `SOC_PM_COMPACT` and `SOC_PM_DROP_CACHES` run before allocating.
   `SOC_PM_ALLOW_PARTIAL` keeps fewer pages than asked for. `SOC_PM_ALLOW_FALLBACK` gives ordinary
   memory with unknown addresses, so the code builds and runs on the host.
@@ -40,8 +43,18 @@ own process at start, with physical addresses from `/proc/self/pagemap`.
 - with `--dma-heap`, finds the largest buffer a dma-heap gives
 
 A self test checks the chunk-table logic on a made-up table, so it also runs on the host.
+Ctrl-C or `kill` is honoured in every phase (allocation, fill, pattern write, read-back, hold):
+the test frees the region and exits 130 within one chunk or one 64 MB copy.
 
-Build: `make check` (host, fallback, no root) or `make ARM=1` (Xilinx 2022.2 cross-compiler).
+Build: `make check` (host, fallback, no root) or `make ARM=1` (Xilinx 2022.2 cross-compiler,
+into `bin/arm/`).
+
+Board run: `sudo ./run_pinned_mem_board.sh [MB]`. It runs `./test_pinned_mem` if it was copied
+next to the script, else `bin/arm/test_pinned_mem` from a checkout, or `$TEST`. It finds CMA from
+`/sys/kernel/debug/cma` (if debugfs is mounted), then from `dmesg`. If neither has it, which
+happens on a long uptime once the boot line has left the ring buffer, it stops and asks for
+`CMA=BASE:MB` (e.g. `CMA=0x75800000:128`) or `CMA=none`. It writes no sysctl itself; it reports
+both values before and after and warns if they changed.
 
 ### 1.2 Board state before the root run
 

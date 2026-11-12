@@ -12,8 +12,10 @@ else
 BIN      ?= $(SW_DIR)/bin/host
 endif
 
-CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -pedantic
-CFLAGS += $(SYSROOT) -I$(SW_DIR)
+# CFLAGS may be overridden on the command line (make ARM=1 CFLAGS=-O0); the flags the build
+# needs are kept apart so an override cannot drop them.
+CFLAGS     ?= -std=c11 -O2 -Wall -Wextra -Werror -pedantic
+ALL_CFLAGS  = $(CFLAGS) $(SYSROOT) -I$(SW_DIR)
 
 .PHONY: all check clean
 all: $(BIN)/test_pinned_mem
@@ -22,7 +24,7 @@ $(BIN):
 	mkdir -p $@
 
 $(BIN)/%.o: $(SW_DIR)/%.c $(SW_DIR)/pinned_mem.h | $(BIN)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(ALL_CFLAGS) -c $< -o $@
 
 $(BIN)/test_pinned_mem: $(BIN)/pinned_mem.o $(BIN)/test_pinned_mem.o
 	$(CC) $(SYSROOT) $^ -o $@

@@ -24,6 +24,7 @@ extern "C" {
 #define SOC_PM_CHUNK_SHIFT 21u
 #define SOC_PM_CHUNK_BYTES ((size_t) 1 << SOC_PM_CHUNK_SHIFT)
 #define SOC_PM_PA_UNKNOWN  UINT64_MAX
+#define SOC_PM_LOCK_FILE   "/run/soc-pinned-mem.lock" /* root only, like the sysctls */
 
 /* soc_pm_alloc flags */
 #define SOC_PM_ALLOW_FALLBACK (1u << 0) /* ordinary memory if huge pages or root are missing */
@@ -51,10 +52,12 @@ typedef struct {
     size_t           requested; /* chunks asked for */
     uint8_t *        base;      /* n_chunks * SOC_PM_CHUNK_BYTES, 2 MB aligned */
     soc_pm_chunk *   chunks;
-    /* sysctl values to put back on free; -1 if untouched */
-    long             saved_nr_hugepages;
-    long             saved_nr_overcommit;
-    void *           reserved;       /* virtual range held for the mapping, base lies inside */
+    /* pages this allocation added to each sysctl, taken off again on free; 0 if untouched.
+     * Relative, so another process's raise in between is kept. */
+    long             raised_nr_hugepages;
+    long             raised_nr_overcommit;
+    void *           reserved;       /* virtual range held for the mapping; after a successful
+                                        alloc it is exactly base .. base + n_chunks chunks */
     size_t           reserved_bytes;
     char             error[256];     /* problems met, in order, e.g. why huge pages were not used */
 } soc_pinned_mem;
@@ -63,7 +66,9 @@ typedef struct {
  * Without SOC_PM_ALLOW_PARTIAL, getting fewer than n_chunks huge pages is a failure (or a
  * fallback, with SOC_PM_ALLOW_FALLBACK). */
 int  soc_pm_alloc(soc_pinned_mem * pm, size_t n_chunks, unsigned flags);
-/* Unmap, give the huge pages back to the kernel, and restore the sysctls. Safe to call twice. */
+/* Unmap, give the huge pages back to the kernel, and take this allocation's raise off the
+ * sysctls (never below 0). Safe to call twice. Users of this helper serialize their sysctl
+ * updates with flock on SOC_PM_LOCK_FILE. */
 void soc_pm_free(soc_pinned_mem * pm);
 
 /* Physical address of a byte in the region, from the chunk table. SOC_PM_PA_UNKNOWN if
