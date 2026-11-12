@@ -4,7 +4,8 @@ The committed hardware build that `submission.json` points at:
 
 - `llama_accel.bit`: the bitstream
 - `llama_accel.hwh`: its hardware handoff (same basename, required by the schema)
-- the register header generated from `../docs/INTERFACE.md`
+
+The register header is not here: it is `../golden/soc_accel_regs.h` (#9).
 
 **Now committed:** `hls_macc.bit` and `hls_macc.hwh`, the course tutorial's MAC demo (#5, #6),
 built by `../hls/hls_macc/run_hls.tcl` then `../vivado/hls_macc_bd.tcl`. It is the bitstream for
