@@ -342,10 +342,10 @@ not deadlock on the op barrier; `SOC_ACCEL=validate` reports zero out-of-toleran
 ```
 soc/
   hls/        accelerator C++ source, testbenches, run_hls.tcl
-  golden/     C golden models (GEMV), shared by HLS testbenches and the HAL software backend
+  golden/     C golden models (GEMV) and the register header, shared by HLS testbenches and the HAL
   vivado/     build.tcl (block design, synthesis, implementation, bitstream, hwh export), constraints
-  overlay/    committed outputs: llama_accel.bit, llama_accel.hwh, register header
-  sw/         load script, tutorial-style driver for bring-up, optional dtbo
+  overlay/    committed outputs: llama_accel.bit, llama_accel.hwh
+  sw/         load script, tutorial-style driver for bring-up, pinned memory helper, BRINGUP.md
   tests/      on-board unit tests, bandwidth test, scripts for MRD mode and full mode
   model/      performance, power and area model (Python), measurement logs as CSV
   asic/       DC scripts and reports
