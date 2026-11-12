@@ -24,7 +24,7 @@ $(BIN)/tb_soc_gemv: $(GEMV_DIR)/soc_gemv.cpp $(GEMV_DIR)/tb_soc_gemv.cpp $(GEMV_
 	$(CXX) $(CXXFLAGS) $(GEMV_DIR)/soc_gemv.cpp $(GEMV_DIR)/tb_soc_gemv.cpp $(BIN)/gemv_q8_0.o -o $@
 
 csim: $(BIN)/tb_soc_gemv
-	$(BIN)/tb_soc_gemv $(wildcard $(VECTORS)/*.bin)
+	$(BIN)/tb_soc_gemv $(if $(VECTORS),$(wildcard $(VECTORS)/*.bin))
 
 quick: $(BIN)/tb_soc_gemv
 	$(BIN)/tb_soc_gemv quick

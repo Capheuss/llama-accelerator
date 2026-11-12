@@ -18,7 +18,12 @@ proc env_or {name default} {
 }
 set part     [env_or HLS_PART xczu3eg-sbva484-1-e]
 set clock_ns [env_or HLS_CLOCK_NS 10]
-set out      [env_or HLS_OUT /misc/scratch/$::env(USER)/soc-design/hls-gemv]
+# USER may be unset (env -i, some batch launchers): only look it up when HLS_OUT is not given.
+if {[info exists ::env(HLS_OUT)] && $::env(HLS_OUT) ne ""} {
+    set out $::env(HLS_OUT)
+} else {
+    set out /misc/scratch/[env_or USER [exec id -un]]/soc-design/hls-gemv
+}
 set steps    [env_or HLS_STEPS "csim csynth cosim export"]
 set vectors  [env_or HLS_VECTORS ""]
 
@@ -29,7 +34,9 @@ cd $out
 
 open_project -reset soc_gemv
 set_top soc_gemv
-add_files [file join $src soc_gemv.cpp] -cflags "-I$src -I$golden"
+# -ffp-contract=off on the kernel too: C simulation must not fuse (part + d16) * s into old + t,
+# and this flow then builds the same thing as the Makefile.
+add_files [file join $src soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
 add_files -tb [file join $src tb_soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
 # The golden model is built with gcc and linked in: its CPU-order variants call fmaf, which the
 # Vitis HLS clang cannot compile. The HLS order (soc_gemv_hw) needs no FMA either way.
@@ -60,7 +67,7 @@ if {[lsearch $steps csynth] >= 0 || [lsearch $steps cosim] >= 0 || [lsearch $ste
     puts "register map: xsoc_gemv_hw.h matches soc_accel_regs.h"
 }
 if {[lsearch $steps cosim] >= 0} {
-    foreach mode {quick perf896 perf4864} {
+    foreach mode {quick perf64 perf896 perf4864} {
         cosim_design -rtl verilog -ldflags $golden_obj -argv $mode
         file copy -force [file join $out soc_gemv solution1 sim report soc_gemv_cosim.rpt] [file join $out cosim_$mode.rpt]
     }

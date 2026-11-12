@@ -1,10 +1,11 @@
 /* Testbench for soc_gemv(): every result bit exact against the golden model (soc_gemv_hw), every
  * error code, no memory touched outside the result array, HW_VERSION and HW_CAPS on every job.
  *
- *   tb_soc_gemv [quick | perf896 | perf4864] [vector files...]
+ *   tb_soc_gemv [quick | perf64 | perf896 | perf4864] [vector files...]
  *     (none)    full set: every model shape, edge cases, errors, and any vector files given
  *     quick     small set for co-simulation (scaled-down row counts)
- *     perf896 / perf4864   one 64-row job, to read cycles per row from the co-simulation report
+ *     perf<cols>   one 64-row job, to read cycles per row from the co-simulation report
+ * A first argument that is not one of these modes is a vector file (an unreadable one fails).
  * Exit status 0 only if every job passed.
  */
 #include <stdio.h>
@@ -150,6 +151,7 @@ static void run_job(const char * what, const job_t & j) {
     }
     put_bytes(mem, ACT_ADDR, j.a.data(), rb);
     put_bytes(mem, w_addr, j.w.data(), j.w.size());
+    const std::vector<soc_beat_t> before = mem; /* guard, activation and weights as written */
 
     std::vector<float> want(j.rows);
     soc_gemv_hw(j.rows, j.cols, j.w.data(), j.a.data(), want.data());
@@ -172,14 +174,25 @@ static void run_job(const char * what, const job_t & j) {
             }
         }
     }
-    /* nothing outside [res_addr, res_addr + res_len) may change */
-    uint64_t touched = 0;
-    for (uint64_t a = 0; a < (uint64_t) beats * 16; a++) {
-        const int in_res = a >= res_addr && a < (uint64_t) res_addr + res_len;
-        const int in_act = a >= ACT_ADDR && a < (uint64_t) ACT_ADDR + rb;
-        const int in_w   = a >= w_addr && a < (uint64_t) w_addr + j.w.size();
-        if (!in_res && !in_act && !in_w && get_byte(mem, a) != GUARD) {
-            touched++;
+    /* Nothing outside [res_addr, res_addr + res_len) may change: not the guard, and not the
+     * activation or weights either (e.g. a result address bug landing in w[] after it was read).
+     * Whole beats are compared; bytes only in the beats the result range touches. */
+    uint64_t       touched = 0;
+    const uint64_t res_end = (uint64_t) res_addr + res_len;
+    for (size_t i = 0; i < beats; i++) {
+        const uint64_t lo = 16ull * i, hi = lo + 16;
+        if (hi <= res_addr || lo >= res_end) {
+            if (mem[i] != before[i]) {
+                for (int b = 0; b < 16; b++) {
+                    touched += mem[i](8 * b + 7, 8 * b) != before[i](8 * b + 7, 8 * b);
+                }
+            }
+        } else if (lo < res_addr || hi > res_end) {
+            for (uint64_t a = lo; a < hi; a++) {
+                if ((a < res_addr || a >= res_end) && get_byte(mem, a) != get_byte(before, a)) {
+                    touched++;
+                }
+            }
         }
     }
     ok = ok && bad == 0 && touched == 0;
@@ -247,17 +260,49 @@ static void edge_cases(void) {
         edge_job(j, s);
         run_job("edge: scale pairs x extreme values", j);
     }
+    /* Every FP16 subnormal and zero, both signs, as a weight scale (one row each) and, through
+     * the activation, against scale 1.0: the subnormal decode is exhaustive. */
+    job_t          j;
+    const uint32_t cols = 32, rb = SOC_ACCEL_RECORD_BYTES(cols), sb = SOC_ACCEL_SCALE_BYTES(cols);
+    j.rows = 2048;
+    j.cols = cols;
+    j.w.assign((size_t) j.rows * rb, 0);
+    j.a.assign(rb, 0);
+    for (uint32_t r = 0; r <= j.rows; r++) {
+        uint8_t *      rec = r < j.rows ? &j.w[(size_t) r * rb] : &j.a[0];
+        const uint16_t d   = r < j.rows ? (uint16_t) (((r & 1024) << 5) | (r & 1023)) : 0x3c00;
+        rec[0]             = (uint8_t) d;
+        rec[1]             = (uint8_t) (d >> 8);
+        for (uint32_t c = 0; c < cols; c++) {
+            rec[sb + c] = (uint8_t) (int8_t) (r < j.rows ? 1 + (int) (c % 3) : -1 - (int) (c % 5));
+        }
+    }
+    run_job("edge: every subnormal weight scale", j);
 }
 
 int main(int argc, char ** argv) {
-    const char * mode = argc > 1 && strncmp(argv[1], "perf", 4) == 0 ? argv[1] : (argc > 1 && !strcmp(argv[1], "quick") ? "quick" : "full");
-    const int    first_file = strcmp(mode, "full") == 0 ? 1 : 2;
+    /* Exact names only: anything else is a vector file, so a typo such as perf869 fails to load
+     * instead of quietly running the full set. */
+    static const struct {
+        const char * name;
+        uint32_t     perf_cols; /* 0: not a perf mode */
+    } modes[] = { { "quick", 0 }, { "perf64", 64 }, { "perf896", 896 }, { "perf4864", 4864 } };
+    const char * mode      = "full";
+    uint32_t     perf_cols = 0;
+    int          first_file = 1;
+    for (const auto & m : modes) {
+        if (argc > 1 && !strcmp(argv[1], m.name)) {
+            mode       = m.name;
+            perf_cols  = m.perf_cols;
+            first_file = 2;
+        }
+    }
     printf("soc_gemv testbench: mode %s, SOC_ACCEL_NACC %u, SOC_ACCEL_MAX_COLS %u\n", mode, SOC_ACCEL_NACC,
            SOC_ACCEL_MAX_COLS);
     job_t j;
 
-    if (!strcmp(mode, "perf896") || !strcmp(mode, "perf4864")) {
-        random_job(j, 64, !strcmp(mode, "perf896") ? 896 : 4864, -127, 127);
+    if (perf_cols != 0) {
+        random_job(j, 64, perf_cols, -127, 127);
         run_job("perf", j);
     } else if (!strcmp(mode, "quick")) {
         static const uint32_t shapes[][2] = {

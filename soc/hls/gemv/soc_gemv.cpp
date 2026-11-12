@@ -21,6 +21,7 @@
 #define MAX_VBEATS  (SOC_ACCEL_MAX_COLS / BEAT_BYTES)                       /* value beats per record */
 #define MAX_SBEATS  (SOC_ACCEL_SCALE_BYTES(SOC_ACCEL_MAX_COLS) / BEAT_BYTES) /* scale beats per record */
 #define SCALES_PER_BEAT 8u
+#define SCALE_S_DEPTH   (MAX_SBEATS + 4)
 
 /* Distance, in mac loop iterations, between two updates of the same accumulator: NACC blocks of
  * 2 beats. Tells HLS the real dependence so the FP add can pipeline (INTERFACE.md section 8). */
@@ -37,11 +38,29 @@ static float fp16_to_fp32(ap_uint<16> h) {
     const ap_uint<1>  sign = h[15];
     const ap_uint<5>  exp  = h(14, 10);
     const ap_uint<10> man  = h(9, 0);
-    if (exp == 0) {
-        const float v = (float) (int) man * 5.9604644775390625e-8f; /* 2^-24 */
-        return (sign && man != 0) ? -v : v;
-    }
     fp_struct<float> f;
+    if (exp == 0) {
+        /* man x 2^-24 built directly: with the leading one at bit p, the value is
+         * 1.m x 2^(p - 24), so exponent field p + 103 and the bits below p as the fraction.
+         * Exact, like the golden (float) man * 2^-24, with no int-to-float or multiplier.
+         * Zero is +0 for either sign, as in the golden model. */
+        if (man == 0) {
+            return 0.0f;
+        }
+        int p = 0;
+        for (int i = 0; i < 10; i++) {
+#pragma HLS UNROLL
+            if (man[i]) {
+                p = i;
+            }
+        }
+        ap_uint<24> m = man;
+        m <<= 23 - p;
+        f.sign = sign;
+        f.exp  = ap_uint<8>(p + 103);
+        f.sig  = m(22, 0);
+        return f.to_ieee();
+    }
     f.sign = sign;
     f.exp  = exp == 31 ? ap_uint<8>(255) : ap_uint<8>(exp + 112);
     f.sig  = ap_uint<23>(man) << 13;
@@ -155,34 +174,45 @@ MAC:
     }
 }
 
+/* One lane per cycle, only the `used` lanes a row has: min(nb, NACC) cycles per row, never more
+ * than the row's sbeats + 2 * nb beats of weight stream, so this stage keeps up for every shape
+ * (at II = NACC per row it fell behind for rows under 8 beats, e.g. 64 columns). */
 static void combine(uint32_t rows, uint32_t nb, hls::stream<float> & lane_s, hls::stream<float> & res_s) {
     const uint32_t used  = nb < NACC ? nb : NACC;
     const uint32_t first = nb < NACC ? 0 : (nb - NACC) % NACC;
-COMBINE:
-    for (uint32_t r = 0; r < rows; r++) {
-#pragma HLS PIPELINE II = NACC
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 5000
-        float x[NACC];
+    const uint32_t total = rows * used;
+    float          x[NACC];
 #pragma HLS ARRAY_PARTITION variable = x complete
-        for (int k = 0; k < (int) NACC; k++) {
+    uint32_t k   = 0; /* lane within the row */
+    uint32_t pos = first;
+COMBINE:
+    for (uint32_t i = 0; i < total; i++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 1 max = 40000
+        const float v = lane_s.read();
+        float       y[NACC];
+#pragma HLS ARRAY_PARTITION variable = y complete
+        for (uint32_t j = 0; j < NACC; j++) {
 #pragma HLS UNROLL
-            x[k] = 0.0f;
+            /* a new row starts from all +0, so lanes a short row does not use stay 0 */
+            y[j] = j == pos ? v : (k == 0 ? 0.0f : x[j]);
+            x[j] = y[j];
         }
-        for (int k = 0; k < (int) NACC; k++) {
+        if (k + 1 == used) {
+            /* tree(): adjacent pairs, level by level (INTERFACE.md section 8) */
+            for (uint32_t n = NACC; n > 1; n /= 2) {
 #pragma HLS UNROLL
-            if ((uint32_t) k < used) {
-                x[(first + k) % NACC] = lane_s.read();
+                for (uint32_t t = 0; t < n / 2; t++) {
+#pragma HLS UNROLL
+                    y[t] = y[2 * t] + y[2 * t + 1];
+                }
             }
+            res_s.write(y[0]);
+            k = 0;
+        } else {
+            k++;
         }
-        /* tree(): adjacent pairs, level by level (INTERFACE.md section 8) */
-        for (int n = (int) NACC; n > 1; n /= 2) {
-#pragma HLS UNROLL
-            for (int i = 0; i < n / 2; i++) {
-#pragma HLS UNROLL
-                x[i] = x[2 * i] + x[2 * i + 1];
-            }
-        }
-        res_s.write(x[0]);
+        pos = k == 0 ? first : (pos + 1 == NACC ? 0 : pos + 1);
     }
 }
 
@@ -211,7 +241,9 @@ static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t wbas
     hls::stream<float>      wsc_s("wsc_s");
     hls::stream<float>      lane_s("lane_s");
     hls::stream<float>      res_s("res_s");
-#pragma HLS STREAM variable = scale_s depth = 32
+    /* read_weights pushes all of a row's scale beats before its values, while mac may still be on
+     * the previous row: scale_s must hold a whole row's scale beats, at any SOC_ACCEL_MAX_COLS. */
+#pragma HLS STREAM variable = scale_s depth = SCALE_S_DEPTH
 #pragma HLS STREAM variable = value_s depth = 64
 #pragma HLS STREAM variable = wsc_s depth = 32
 #pragma HLS STREAM variable = lane_s depth = 32
