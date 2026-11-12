@@ -122,14 +122,52 @@ What the run proves [M]:
 Not shown yet: 700 MB granted, and addresses stable over a 60 s hold. Case 1 got no pages, so its
 hold did not run; the script now holds in case 3 instead.
 
-### 1.5 Root run, second attempt
+### 1.5 Root run, second attempt: quiet board
 
-Pending. Run the script again when the board is quiet (`free -m` shows over 1 GB free) and announce
-it first:
+Run 2026-11-11 23:07 by `sudo run_pinned_mem_board.sh` (800 MB), test binary sha256 `69c2a721...` [M],
+log `/misc/scratch/akm4397/logs/issue11-board-root2.log` (board copy
+`/home/xilinx/akm4397-pinned/logs/pinned-20261111-230749.log`).
 
-```sh
-sudo ~/akm4397-pinned/run_pinned_mem_board.sh
-```
+The board had just been power cycled: up 1 minute, 4 cores online, 1.71 GB available, 660 free
+2 MB blocks, no other large process. This is the best case: memory as unfragmented as it gets.
 
-The script now also logs the largest processes at the start, so a busy board shows in the log.
-The issue also asks for a repeat after the board has run other work, to compare fragmentation.
+| Case | Granted of 400 | Alloc time | Fill 800 MB | Contiguous runs (longest) | Read-back | Hold 60 s |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| 1. as is, overcommit | 400 | 0.27 s | 0.79 s (1,018 MB/s) | 6 (790 MB) | 0 mismatches | |
+| 2. compact first | 400 | 0.49 s | 0.79 s | 205 (4 MB) | 0 mismatches | |
+| 3. drop caches, compact | 400 | 1.25 s | 0.79 s | 46 (676 MB) | 0 mismatches | 0 chunks moved |
+| 4. as 3, `nr_hugepages` pool | 400 | 0.36 s | 0.84 s | 398 (4 MB) | 0 mismatches | |
+
+Findings [M]:
+
+- **800 MB of pinned memory works on this kernel, as root, with no boot change.** Every case got all
+  400 pages. Every chunk's physical address was proven by reading the pattern back through uncached
+  `/dev/mem` (all 400 chunks; 3 in full, the rest 64 bytes of every 4 KB page). Addresses did not
+  change over a 60 s hold, re-checked every 10 s. All chunks lay between `0x0440_0000` and
+  `0x7560_0000`, below 2 GB, and none was inside CMA this time.
+- **Cost at start-up is small:** 0.3 to 1.3 s to allocate and 0.8 s to fill 800 MB by `memcpy` from one
+  thread, so under about 2 s for the 0.7 GB the model needs.
+- **Physical contiguity varies a lot between runs**, from one 790 MB run (case 1) to 398 pieces
+  (case 4). v1 has no address translation, so it needs one job per contiguous run (INTERFACE.md
+  section 4.4). With the pool, nearly every chunk is its own run, and a 4,864-row FFN matrix of
+  5,168-byte rows (25 MB) would then be split into at least 13 jobs. That is a point for the v2 chunk
+  table, or for allocating from overcommit, which gave long runs here.
+- **Cleanup works:** after every case `HugePages_Total` was 0, and both sysctls were back to 0.
+- **Fallbacks:** `/dev/dma_heap/reserved` (CMA, physically contiguous) gave at most 121 MB, enough
+  only for a partial offload. `system` gave 256 MB, the search limit, but it is not contiguous.
+- **A busy board is the real risk** (section 1.4): with about 1.3 GB in use by other work, only 0 to
+  38 pages were granted. `llama-server` must check what it got and fall back to the CPU for the
+  rest. Running the benchmark on a freshly booted board, as the grader does, matches this run.
+
+Still open:
+
+- The issue asks for a repeat after the board has been running other work for a while, to see how
+  fragmentation grows. This run was right after a reboot, and section 1.4 was a busy board, so
+  neither is that case.
+- Huge pages can land inside CMA (seen in section 1.4), and a later CMA allocation could then move
+  them. Not handled yet.
+
+Note: the board hung later on 2026-11-11, at some point after 21:30 (only the power LED was on), and
+was power cycled
+before this run. The journal is not kept across boots, so the cause is unknown. The first root run
+had ended by 21:25:16, and the board was still answering at 21:28 and 21:30.
