@@ -13,7 +13,14 @@
 # The test raises nr_hugepages / nr_overcommit_hugepages by what it needs and takes exactly that
 # off again when it frees, also on Ctrl-C or kill. This script writes no sysctl itself, so it
 # cannot undo another process's change; it only reports the values before and after.
+# Ctrl-C (to the whole terminal group) stops the running case, which frees and exits 130;
+# the remaining cases are skipped and the after report still runs. The script itself ignores
+# INT and TERM, so stop it with Ctrl-C or kill -INT -<its process group>, not kill <pid>.
 set -u
+# A terminal Ctrl-C goes to the whole foreground group: this script, the test and tee. Only the
+# test should act on it. Ignored here, the signal is also ignored by tee (inherited), so the log
+# pipe stays open while the test frees its huge pages; the test installs its own handler.
+trap '' INT TERM
 cd "$(dirname "$0")"
 MB=${1:-800}
 if [ -z "${TEST:-}" ]; then
@@ -36,33 +43,63 @@ OVER0=$(cat /proc/sys/vm/nr_overcommit_hugepages)
 # CMA region as BASE:MB. The boot-time "cma: Reserved" line leaves the dmesg ring buffer after
 # a while, so debugfs comes first. CMA=BASE:MB or CMA=none overrides. Without it, stop: the
 # in-CMA chunk count is the point of the long-uptime run.
+# debugfs lists every CMA area. Use cma-reserved (the default area, which the dma-heap uses) if
+# it exists, else the area if there is only one; with several and no cma-reserved, stop.
+# Prints "BASE:MB AREA AREA_LIST".
 cma_debugfs() {
+    areas=""
+    n=0
     for d in /sys/kernel/debug/cma/*/; do
         [ -r "$d/base_pfn" ] && [ -r "$d/count" ] || continue
-        pfn=$(cat "$d/base_pfn")
-        cnt=$(cat "$d/count")
-        printf '0x%x:%d\n' $((pfn * 4096)) $((cnt * 4096 / 1048576))
-        return 0
+        areas="$areas $(basename "$d")"
+        n=$((n + 1))
     done
-    return 1
+    [ "$n" -gt 0 ] || return 1
+    if [ -d /sys/kernel/debug/cma/cma-reserved ]; then
+        use=cma-reserved
+    elif [ "$n" -eq 1 ]; then
+        use=${areas# }
+    else
+        echo "several CMA areas and no cma-reserved:$areas" >&2
+        return 1
+    fi
+    pfn=$(cat "/sys/kernel/debug/cma/$use/base_pfn")
+    cnt=$(cat "/sys/kernel/debug/cma/$use/count")
+    printf '0x%x:%d %s%s\n' $((pfn * 4096)) $((cnt * 4096 / 1048576)) "$use" "$areas"
 }
+CMA_SRC="CMA= given"
 if [ -z "${CMA:-}" ]; then
-    CMA=$(cma_debugfs) ||
+    if found=$(cma_debugfs); then
+        CMA=${found%% *}
+        CMA_SRC="debugfs area $(echo "$found" | cut -d' ' -f2) (areas:$(echo "$found" | cut -d' ' -f3-))"
+    else
         CMA=$(dmesg | sed -n 's/.*cma: Reserved \([0-9]*\) MiB at \(0x[0-9a-f]*\).*/\2:\1/p' | head -n 1)
+        CMA_SRC="dmesg"
+    fi
 fi
 if [ -z "$CMA" ]; then
-    echo "cannot find the CMA region (no /sys/kernel/debug/cma, no 'cma: Reserved' in dmesg)."
+    echo "cannot find the CMA region (no usable /sys/kernel/debug/cma area, no 'cma: Reserved' in dmesg)."
     echo "Set CMA=BASE:MB (e.g. CMA=0x75800000:128) or CMA=none and run again."
     exit 2
 fi
 CMA_ARG=""
 [ "$CMA" != none ] && CMA_ARG="--cma $CMA"
 
+# After an interrupted case (exit 130) the remaining cases are skipped, but the "after" report
+# still runs, so the log shows whether the sysctls came back.
+STOP=""
 run() {
+    [ -z "$STOP" ] || return 0
     echo "=== $* ($(date +%T))"
     "$TEST" "$@"
-    echo "exit=$?"
+    rc=$?
+    echo "exit=$rc"
     echo
+    if [ "$rc" = 130 ]; then
+        STOP=1
+        echo "interrupted: skipping the remaining cases"
+        echo
+    fi
 }
 
 {
@@ -77,7 +114,7 @@ run() {
     cat /proc/buddyinfo
     echo "largest processes (a busy board limits what can be granted):"
     ps -eo user,rss,etime,comm --sort=-rss | head -n 6
-    echo "nr_hugepages=$NR0 nr_overcommit_hugepages=$OVER0 cma=$CMA"
+    echo "nr_hugepages=$NR0 nr_overcommit_hugepages=$OVER0 cma=$CMA (from $CMA_SRC)"
     echo
 
     # 1. As the board is: no help from us, overcommit (surplus) pages.

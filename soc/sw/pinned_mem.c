@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifndef MAP_HUGETLB
@@ -182,15 +183,28 @@ static void release_range(soc_pinned_mem * pm) {
 }
 
 /* Serialize read-modify-write of the sysctls between users of this helper (two test runs, a
- * test and llama-server). Returns the lock fd, or -1 if the lock file cannot be opened; the
- * update then goes ahead unlocked. */
-static int lock_sysctls(void) {
-    int fd = open(SOC_PM_LOCK_FILE, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
-    if (fd >= 0) {
-        while (flock(fd, LOCK_EX) != 0 && errno == EINTR) {
-        }
+ * test and llama-server). The file is 0600 and root's, so other users cannot open it to hold
+ * the lock; and the wait is bounded, so a stuck holder delays a job by at most
+ * SOC_PM_LOCK_WAIT_MS. Returns the lock fd, or -1 if the file cannot be opened or the wait ran
+ * out; the update then goes ahead unlocked, and pm->error says so. */
+#define SOC_PM_LOCK_WAIT_MS 5000
+static int lock_sysctls(soc_pinned_mem * pm) {
+    int fd = open(SOC_PM_LOCK_FILE, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        return -1;
     }
-    return fd;
+    fchmod(fd, 0600); /* a file left by an older build may be 0644 */
+    for (int waited = 0;; waited += 10) {
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            return fd;
+        }
+        if ((errno != EWOULDBLOCK && errno != EINTR) || waited >= SOC_PM_LOCK_WAIT_MS) {
+            set_error(pm, "%s busy for %d ms, sysctls updated without it", SOC_PM_LOCK_FILE, waited);
+            close(fd);
+            return -1;
+        }
+        usleep(10000);
+    }
 }
 
 static void unlock_sysctls(int fd) {
@@ -212,7 +226,7 @@ static void restore_sysctls(soc_pinned_mem * pm) {
     if (pm->raised_nr_hugepages == 0 && pm->raised_nr_overcommit == 0) {
         return;
     }
-    int lk = lock_sysctls();
+    int lk = lock_sysctls(pm);
     lower_by(SYSCTL_NR, pm->raised_nr_hugepages);
     lower_by(SYSCTL_OVER, pm->raised_nr_overcommit);
     unlock_sysctls(lk);
@@ -325,7 +339,7 @@ int soc_pm_alloc(soc_pinned_mem * pm, size_t n_chunks, unsigned flags) {
      * the kernel as soon as they are unmapped, even if the process dies; pool pages stay
      * reserved until nr_hugepages is lowered again. The raise is recorded as a delta, and the
      * read and write happen under the lock, so concurrent users add up instead of clobbering. */
-    int          lk = lock_sysctls();
+    int          lk = lock_sysctls(pm);
     soc_pm_stats st;
     soc_pm_read_stats(&st);
     long avail = st.free >= 0 && st.rsvd >= 0 ? st.free - st.rsvd : 0;

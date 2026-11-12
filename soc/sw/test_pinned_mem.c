@@ -208,6 +208,9 @@ int main(int argc, char ** argv) {
     }
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
+    /* If the reader of stdout (tee in the board script) is gone, a write must not kill the test
+     * before it frees: the write just fails. */
+    signal(SIGPIPE, SIG_IGN);
 
     self_test();
     size_t n = (mb + 1) / 2;

@@ -24,7 +24,9 @@ extern "C" {
 #define SOC_PM_CHUNK_SHIFT 21u
 #define SOC_PM_CHUNK_BYTES ((size_t) 1 << SOC_PM_CHUNK_SHIFT)
 #define SOC_PM_PA_UNKNOWN  UINT64_MAX
-#define SOC_PM_LOCK_FILE   "/run/soc-pinned-mem.lock" /* root only, like the sysctls */
+#ifndef SOC_PM_LOCK_FILE
+#    define SOC_PM_LOCK_FILE "/run/soc-pinned-mem.lock" /* 0600, root only, like the sysctls */
+#endif
 
 /* soc_pm_alloc flags */
 #define SOC_PM_ALLOW_FALLBACK (1u << 0) /* ordinary memory if huge pages or root are missing */

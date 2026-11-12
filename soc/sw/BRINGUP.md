@@ -23,7 +23,8 @@ own process at start, with physical addresses from `/proc/self/pagemap`.
   `nr_hugepages` instead. The raise is recorded as a delta: `soc_pm_free` unmaps the region and
   takes exactly that delta off again (never below 0), so another process's raise in between is
   kept. The read-modify-write is serialized between users of the helper with `flock` on
-  `/run/soc-pinned-mem.lock`.
+  `/run/soc-pinned-mem.lock` (0600, so only root can hold it; a wait over 5 s goes ahead
+unlocked and says so in `pm->error`).
 - Options: `SOC_PM_COMPACT` and `SOC_PM_DROP_CACHES` run before allocating.
   `SOC_PM_ALLOW_PARTIAL` keeps fewer pages than asked for. `SOC_PM_ALLOW_FALLBACK` gives ordinary
   memory with unknown addresses, so the code builds and runs on the host.
@@ -51,10 +52,13 @@ into `bin/arm/`).
 
 Board run: `sudo ./run_pinned_mem_board.sh [MB]`. It runs `./test_pinned_mem` if it was copied
 next to the script, else `bin/arm/test_pinned_mem` from a checkout, or `$TEST`. It finds CMA from
-`/sys/kernel/debug/cma` (if debugfs is mounted), then from `dmesg`. If neither has it, which
+`/sys/kernel/debug/cma` (if debugfs is mounted; the `cma-reserved` area, or the only one, and the
+log names it), then from `dmesg`. If neither has it, which
 happens on a long uptime once the boot line has left the ring buffer, it stops and asks for
 `CMA=BASE:MB` (e.g. `CMA=0x75800000:128`) or `CMA=none`. It writes no sysctl itself; it reports
-both values before and after and warns if they changed.
+both values before and after and warns if they changed. Ctrl-C stops the running case (it frees and exits 130), skips the rest and still
+writes the after report: the script and `tee` ignore the signal, so the log pipe stays open
+while the test cleans up.
 
 ### 1.2 Board state before the root run
 
