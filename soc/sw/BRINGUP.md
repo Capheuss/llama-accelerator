@@ -1,0 +1,110 @@
+# Board bring-up notes
+
+Findings from running things on the team Ultra96. Each number says whether it was measured [M]
+(with the date and log) or estimated [E].
+
+<!-- Section 1 (pinned memory, #11) comes from PR #48. -->
+
+## 2. Course tutorial bring-up (issue #6)
+
+The tutorial's multiply-accumulate example (`Ultra96_tutorial.pdf` section 3, `gerstl/Board_demo`
+`acec4a5`), run end to end on our board image: PYNQ 3.0.1, kernel `5.15.19-xilinx-v2022.1`. It
+proves the tool flow, run-time bitstream loading, the PL interrupt and a kernel driver before our
+own IP exists. The same bitstream is the one in `submission.json` for the CPU-only submission (#5).
+
+### 2.1 Build on LRC
+
+```sh
+source /usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/settings64.sh
+vitis_hls -f soc/hls/hls_macc/run_hls.tcl -l logs/hls_macc_hls.log
+source /usr/local/packages/Xilinx_2022.2/Vivado/2022.2/settings64.sh
+vivado -mode batch -source soc/vivado/hls_macc_bd.tcl -log logs/hls_macc_vivado.log -nojournal
+```
+
+- The tutorial's GUI steps are scripted in those two files. Vivado 2022.2 here has no Ultra96-V2
+  board files; the header of `hls_macc_bd.tcl` says how to fetch them into scratch.
+- [M 2026-11-11]:
+  - HLS: C sim 32/32, co-sim PASS, 2.683 ns estimated against the 4 ns target.
+  - Vivado: 0 critical warnings, WNS +6.256 ns at the 100 MHz `pl_clk0`, 2,657 LUTs, 3 DSPs.
+    The IP is at `0xA0000000` (64 KiB) with its interrupt on `pl_ps_irq0`.
+
+### 2.2 Load the bitstream at run time
+
+PYNQ's `Overlay` works, as root, with the `.bit` and the `.hwh` of the same basename side by side.
+No reboot, no device tree change, no copy to `/boot` (our `/boot` has no `system.bit` or
+`system.dtb`, so the tutorial's PetaLinux step 3(b) does not apply).
+
+```sh
+# on the board, in a directory holding hls_macc.bit, hls_macc.hwh and soc/sw/hls_macc_load_test.sh
+sudo ./hls_macc_load_test.sh
+```
+
+- Under `sudo`, PYNQ needs the login environment: `/etc/profile.d/xrt_setup.sh`
+  (`XILINX_XRT=/usr`), `boardname.sh` and `pynq_venv.sh`. Without `xrt_setup.sh` it fails with
+  `RuntimeError: No Devices Found`. The script sources all three.
+- [M 2026-11-12]:
+  - Loaded in 1.55 to 2.19 s.
+  - `/sys/class/fpga_manager/fpga0/state` goes from `unknown` to `operating`.
+  - PL clock 0 is 99.999 MHz before and after. Other PS settings were not compared.
+  - Five MACs through the registers are correct.
+- There is no unload. The next `Overlay` load or a reboot replaces the design. Leaving `hls_macc`
+  loaded is harmless while nothing else uses the PL.
+
+### 2.3 Build the driver
+
+The module cannot be built on the board as it stands. Its `/lib/modules/<release>/build` is an
+unprepared header tree (`asm/types.h` not found; no `fixdep` or `modpost`), and preparing it means
+running `make modules_prepare` as root in a system directory. The course's
+`/home/projects/gerstl/ece382m/plnx_kernel` is release `5.15.36-xilinx-v2022.2`, so modules built
+against it are refused on our `5.15.19-xilinx-v2022.1` kernel.
+
+`soc/sw/build_fpga_drv.sh` does it on LRC instead. It copies the board's header tree to scratch
+once (94 MB), prepares it with the Xilinx 2022.2 cross-compiler, and builds `fpga_drv.ko` with the
+tutorial's `-fno-stack-protector`. The result's vermagic,
+`5.15.19-xilinx-v2022.1 SMP mod_unload aarch64`, matches the board's own modules. `example` is
+plain user code: build it on the board with `gcc -O2 -Wall example.c -o example`.
+
+### 2.4 Device tree instead of NO_DTS
+
+PYNQ's device tree already has a node for the PL, exactly what the tutorial's PetaLinux step would
+add:
+
+| | |
+| --- | --- |
+| Node | `a0000000.fabric`, compatible `generic-uio`, bound to `uio_pdrv_genirq` as `/dev/uio4` |
+| `reg` | `0xA0000000`, size `0x10000` |
+| `interrupts` | SPI `0x59` (89), level. GIC hwirq 121, **Linux IRQ 53** |
+
+So `NO_DTS` is not needed. Its hard-coded `INTERRUPT 54` would also be wrong on this image, since
+the IRQ is 53, and UIO already holds that IRQ, so the driver's unshared `request_irq` would fail.
+Instead, the node is lent to `fpga_drv` for the test, and the driver's normal device-tree probe
+gets the address and IRQ from it:
+
+```sh
+echo a0000000.fabric > /sys/bus/platform/drivers/uio_pdrv_genirq/unbind
+echo fpga > /sys/bus/platform/devices/a0000000.fabric/driver_override
+insmod fpga_drv.ko
+# ... ./example A B ...
+rmmod fpga_drv
+echo > /sys/bus/platform/devices/a0000000.fabric/driver_override
+echo a0000000.fabric > /sys/bus/platform/drivers/uio_pdrv_genirq/bind
+```
+
+`soc/sw/hls_macc_driver_test.sh` does all of this as root, and its exit trap always puts the node
+back on UIO.
+
+### 2.5 Result
+
+[M 2026-11-12 20:50 UTC, log `~/crodolph/board_app/driver_test.log` on the board]:
+- `fpga_drv.ko` sha256 `6567bad1...46b4`, `example` sha256 `ddd45095...47b2`.
+- `fpga a0000000.fabric: fpga_drv: 0xa0000000 size 0x00010000 ... using interrupt 53`, then
+  `/dev/fpga` (10, 125).
+- `./example 6 7` printed `Interrupt detected` and `C += A*B is 42`.
+- `./example 3 4` printed `Interrupt detected` and `C += A*B is 12`.
+- Interrupts: `/proc/fpga` 0 -> 2, and Linux IRQ 53 counted 2 more.
+- After the test: `fpga_drv` unloaded, the node back on `uio_pdrv_genirq`, `/dev/uio4` named
+  `fabric`.
+
+`example` never writes `accum_clr` (offset `0x30`), and the IP keeps its argument registers between
+jobs. After the load test, whose last MAC sets it to 1, every `example` run starts from a cleared
+accumulator, so the result is `A*B`. If `accum_clr` is 0, it is the running sum.
