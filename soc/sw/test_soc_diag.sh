@@ -15,7 +15,7 @@ printf 'int main(void) { return 0; }\n' > "$tmp/main.c"
 # 1. Report on stderr and in soc_diag.txt next to the binary.
 (cd "$tmp" && ./bin 2> stderr.txt) || fail "binary exited nonzero"
 [ -f "$tmp/soc_diag.txt" ] || fail "no soc_diag.txt next to the binary"
-for key in "==== soc_diag v1" "build: test, commit abc" "ids: uid" "exe: $tmp/bin" "cmdline: pid" \
+for key in "==== soc_diag v1" "build: test, commit at configure abc" "ids: uid" "exe: $tmp/bin" "cmdline: pid" \
            "parent 1: pid" "cpus:" "meminfo MemTotal:" "/dev/mem opens:" "nr_hugepages writable:" \
            "==== soc_diag end ===="; do
     grep -qF "$key" "$tmp/soc_diag.txt" || fail "report lacks '$key'"

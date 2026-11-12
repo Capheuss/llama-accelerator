@@ -10,7 +10,9 @@ findings (#6, #8, #11).
 writes a read-only start-up report to stderr and `soc_diag.txt` next to the binary: user and
 capabilities, the command lines of the server and its parents, CPUs and clocks, memory, CMA,
 huge pages, `/dev/mem` access and the FPGA manager state. It tells us how the grader runs us.
-`SOC_DIAG=0` turns it off. Test: `soc/sw/test_soc_diag.sh`.
+`SOC_DIAG=0` turns it off. Test: `soc/sw/test_soc_diag.sh`. It is temporary: once the grader's
+output is in, `LLAMA_SOC_DIAG` defaults OFF or the file goes, before the final submission (#5, #38).
+The commit it reports is the one at CMake configure time.
 
 `hls_macc_load_test.sh` (#5, #6) loads `soc/overlay/hls_macc.bit` with PYNQ (as root) and runs
 five multiply-accumulates through the IP's registers. It loads a bitstream, so announce it first.

@@ -202,7 +202,8 @@ static void report(void) {
     gmtime_r(&now, &tm);
     strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tm);
     out("==== soc_diag v1 %s ====\n", ts);
-    out("build: %s, commit %s, compiled %s %s\n", SOC_DIAG_ORIGIN, SOC_DIAG_COMMIT, __DATE__, __TIME__);
+    /* The commit is read when CMake configures, so a rebuild without reconfiguring keeps the old one. */
+    out("build: %s, commit at configure %s, compiled %s %s\n", SOC_DIAG_ORIGIN, SOC_DIAG_COMMIT, __DATE__, __TIME__);
 
     struct utsname u;
     if (uname(&u) == 0) {

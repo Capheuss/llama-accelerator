@@ -76,6 +76,8 @@ target_compile_features(${TARGET} PRIVATE cxx_std_17)
 
 # Team 2 (ECE382M): start-up diagnostic that reports how the grader runs llama-server (#5).
 # Read-only; see soc/sw/soc_diag.c. ON by default because the grader may build without options.
+# Temporary: default it OFF or remove it once the grader's output is in (#5), before the final
+# submission (#38). The commit is read at configure time, and the report says so.
 option(LLAMA_SOC_DIAG "llama-server: write a start-up environment report (soc/sw/soc_diag.c)" ON)
 set(LLAMA_SOC_DIAG_ORIGIN "source build" CACHE STRING "soc_diag: how this binary was produced")
 if (LLAMA_SOC_DIAG AND EXISTS ${PROJECT_SOURCE_DIR}/soc/sw/soc_diag.c)
