@@ -12,4 +12,5 @@
 - [ ] Targets `dev` (only a submission PR from `dev` targets `master`)
 - [ ] `scripts/lint.sh` passes
 - [ ] Tested as the issue's verification section describes
+- [ ] `CODEOWNERS` updated for any new, newly shared or removed paths, or none changed
 - [ ] Touches shared files (see AGENTS.md section 1) and a teammate review is requested, or touches none
