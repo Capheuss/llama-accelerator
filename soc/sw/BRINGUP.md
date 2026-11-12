@@ -80,20 +80,56 @@ Measured 2026-11-11 on the board as `xilinx`, test binary sha256 `69c2a721...` [
 So the accelerator path needs root, as PLAN section 5 assumes. Without it, `llama-server` has to
 run on the CPU.
 
-### 1.4 Root run
+### 1.4 Root run, first attempt: busy board
 
-Pending: it needs `sudo` on the board and an announcement in the team channel. The script runs
-these cases:
+Run 2026-11-11 21:25 by `sudo run_pinned_mem_board.sh` (800 MB), test binary sha256 `69c2a721...` [M],
+log `/misc/scratch/akm4397/logs/issue11-board-root.log` (board copy
+`/home/xilinx/akm4397-pinned/logs/pinned-20261111-212513.log`).
+
+The board was busy with other work. 4 cores were online, the load average was 3.7, and only 347 MB
+was available (45 MB free, 356 MB page cache). There were no free 2 MB blocks. Three minutes later
+the same board had 1.66 GB free. So these counts show what a busy board gives, not what the method
+can do.
+
+| Case | Granted of 400 | Time | Contiguous runs | `/dev/mem` read-back |
+| --- | ---: | ---: | --- | --- |
+| 1. as is, overcommit | 0 (first page `ENOMEM`) | 0.004 s | | |
+| 2. compact first | 6 (12 MB) | 0.079 s | 5, longest 4 MB | 0 mismatches |
+| 3. drop caches, compact | 26 (52 MB) | 0.470 s | 20, longest 4 MB | 0 mismatches |
+| 4. as 3, `nr_hugepages` pool | 38 (76 MB) | 0.212 s | 38, all single chunks | 0 mismatches |
+
+What the run proves [M]:
+
+- **The method works as root.** Every chunk granted had a physical address from `pagemap`, made of 512
+  consecutive 4 KB frames. The pattern written through the virtual mapping and cleaned with
+  `DC CVAC` read back through uncached `/dev/mem` with 0 mismatches, in all 70 chunks over three
+  cases. Addresses had not changed after the fill. All chunks were below 2 GB (seen: `0x0420_0000` ..
+  `0x0D40_0000`).
+- **The cleanup works.** After every case, `HugePages_Total` was back to 0 and both sysctls were
+  back to 0.
+- **Fill by `memcpy`: 680 to 940 MB/s** with 4 cores online (one copying thread), about 0.9 s for
+  700 MB [E from these rates].
+- **Fallback sizes:** `/dev/dma_heap/reserved` (CMA) gave at most 82 MB at the end of the run, and
+  `/dev/dma_heap/system` gave 256 MB, the limit of the search. `system` buffers are not physically
+  contiguous, so only `reserved` is a real fallback for v1.
+- **Huge pages do land in CMA.** In the last case, a 2 MB page was granted at `0x7860_0000`, inside the
+  CMA region `0x7580_0000 + 128 MB`. A later CMA allocation by another process can migrate such a page
+  and change its physical address under a running job. The helper should skip chunks inside CMA,
+  or the HAL should re-check addresses (`soc_pm_recheck`) before each matrix. Still to do.
+- **Fragmentation is the real limit.** Even after dropping caches and compacting, the free 2 MB blocks
+  only grew from 0 to 23 to 35 between cases while the other work was running.
+
+Not shown yet: 700 MB granted, and addresses stable over a 60 s hold. Case 1 got no pages, so its
+hold did not run; the script now holds in case 3 instead.
+
+### 1.5 Root run, second attempt
+
+Pending. Run the script again when the board is quiet (`free -m` shows over 1 GB free) and announce
+it first:
 
 ```sh
-sudo ~/akm4397-pinned/run_pinned_mem_board.sh        # 800 MB; log in ~/akm4397-pinned/logs/
+sudo ~/akm4397-pinned/run_pinned_mem_board.sh
 ```
 
-1. 800 MB, overcommit pages, memory left as it is, held 60 s with re-checks every 10 s
-2. the same after compaction
-3. the same after dropping the page cache and compacting
-4. case 3 through the `nr_hugepages` pool
-5. the largest buffers from the `reserved` (CMA) and `system` dma-heaps
-
-Results (success rate, time, failure modes) go here. The issue asks for a repeat after the board
-has been running other work, so run the script again later and compare.
+The script now also logs the largest processes at the start, so a busy board shows in the log.
+The issue also asks for a repeat after the board has run other work, to compare fragmentation.

@@ -48,20 +48,23 @@ run() {
     grep -E 'MemTotal|MemFree|MemAvailable|^Cached|CmaTotal|CmaFree' /proc/meminfo
     echo "buddyinfo:"
     cat /proc/buddyinfo
+    echo "largest processes (a busy board limits what can be granted):"
+    ps -eo user,rss,etime,comm --sort=-rss | head -n 6
     echo "nr_hugepages=$NR0 nr_overcommit_hugepages=$OVER0 cma=$CMA"
     echo
 
-    # 1. As the board is: no help from us, overcommit (surplus) pages, hold 60 s with re-checks.
-    run --mb "$MB" --partial $CMA_ARG --hold 60
+    # 1. As the board is: no help from us, overcommit (surplus) pages.
+    run --mb "$MB" --partial $CMA_ARG
     # 2. Compact first.
     run --mb "$MB" --partial --compact $CMA_ARG
-    # 3. Drop the page cache and compact first.
-    run --mb "$MB" --partial --drop-caches --compact $CMA_ARG
+    # 3. Drop the page cache and compact first. Hold 60 s, re-checking addresses every 10 s
+    #    (here, not in case 1, because case 1 may get no pages at all).
+    run --mb "$MB" --partial --drop-caches --compact $CMA_ARG --hold 60
     # 4. Same, through the persistent pool (nr_hugepages) instead of overcommit.
     run --mb "$MB" --partial --drop-caches --compact --pool $CMA_ARG
     # 5. Fallback sizes from the dma-heaps (no huge pages taken).
-    run --mb 2 --no-devmem --dma-heap /dev/dma_heap/reserved
-    run --mb 2 --no-devmem --dma-heap /dev/dma_heap/system
+    run --mb 2 --no-devmem --dma-heap /dev/dma_heap/reserved $CMA_ARG
+    run --mb 2 --no-devmem --dma-heap /dev/dma_heap/system $CMA_ARG
 
     echo "=== after"
     grep -E 'MemFree|MemAvailable|^Cached|CmaFree|HugePages_Total|HugePages_Surp' /proc/meminfo
