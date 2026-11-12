@@ -4,7 +4,8 @@ The committed hardware build that `submission.json` points at:
 
 - `llama_accel.bit`: the bitstream
 - `llama_accel.hwh`: its hardware handoff (same basename, required by the schema)
-- the register header generated from `../docs/INTERFACE.md`
+
+The register header is not here: it is `../golden/soc_accel_regs.h` (#9).
 
 These are build outputs, committed because the grader needs them. Replace them only with the
 output of `../vivado/build.tcl` from a committed source state, and say in the PR which commit
