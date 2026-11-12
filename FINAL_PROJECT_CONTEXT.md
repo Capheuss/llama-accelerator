@@ -56,8 +56,15 @@ and don't guess what it would contain.
   - A top-level **`submission.json`** must point to the chosen `*.gguf` model and the bitstream.
     The course provides an example, a generator and a schema on the LRC machines:
     `/home/projects/gerstl/ece382m/project/{submission.json,make_submission.py,submission.schema.json}`.
-    These were *not readable* from the `crodolph` account on 2026-11-10 (permission denied),
-    so they need checking from the right account or host.
+    **Resolved 2026-11-11:** they are now readable from the `crodolph` account (owner `jboyle`,
+    group `soc`, dated 2026-10-27), and `cmp` shows all three are byte-identical to the copies
+    in this repo (`submission.json`, `submission.schema.json`, `scripts/make_submission.py`).
+    Re-run that `cmp` if the course announces a schema change.
+  - **Model in `submission.json` (verified 2026-11-11):** Qwen2.5-0.5B-Instruct Q8_0, the
+    official file, pinned to Hugging Face commit `9217f5db` so a re-upload cannot change it.
+    An anonymous download is 675,710,816 bytes with SHA-256 `ca59ca7f…844e`, matching the
+    Hub's metadata. `scripts/check_submission.py --model` repeats that check. The `bitstream`
+    part stays a placeholder until `soc/overlay/llama_accel.bit` exists.
   - The autograder runs the **Lab 1 benchmark scripts** on the **`main` branch** of the
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
     branch to skip grading. Every benchmark must finish within **30 minutes**. Scores are

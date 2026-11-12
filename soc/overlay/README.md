@@ -1,0 +1,31 @@
+# soc/overlay/
+
+The committed hardware build that `submission.json` points at:
+
+- `llama_accel.bit`: the bitstream
+- `llama_accel.hwh`: its hardware handoff (same basename, required by the schema)
+- the register header generated from `../docs/INTERFACE.md`
+
+These are build outputs, committed because the grader needs them. Replace them only with the
+output of `../vivado/build.tcl` from a committed source state, and say in the PR which commit
+built them, the WNS, and the bitstream hash.
+
+## Updating submission.json
+
+After every bitstream rebuild, from the repository root:
+
+```sh
+python3 scripts/make_submission.py      # rehash the .bit and .hwh named in submission.json
+python3 scripts/check_submission.py     # schema rules, files present and tracked, hashes match
+```
+
+The first time, or to change the model, name everything explicitly:
+
+```sh
+python3 scripts/make_submission.py --bit soc/overlay/llama_accel.bit \
+    --model-url <direct https URL ending in .gguf> [--model-sha256 <sha256>]
+python3 scripts/check_submission.py --model   # also downloads the model and checks its hash
+```
+
+Without `--model-sha256` the generator downloads the model to hash it. Pin Hugging Face URLs to
+a commit (`/resolve/<commit>/`, not `/resolve/main/`) so a re-upload cannot change the file.

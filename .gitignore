@@ -157,3 +157,27 @@ AGENTS.local.md
 # Final project (see AGENTS.md)
 /.lint
 /logs
+
+# Vivado and Vitis HLS output. Generated tool projects belong under /misc/scratch/$USER/
+# (see soc/README.md); these catch what lands in the tree anyway. *.log is ignored above.
+# soc/overlay/*.bit and *.hwh are committed on purpose and must stay unignored.
+.Xil/
+*.jou
+vivado*.str
+/soc/**/bin/
+/soc/**/*_prj/
+/soc/**/proj_*/
+/soc/**/solution*/
+/soc/**/*.cache/
+/soc/**/*.gen/
+/soc/**/*.hw/
+/soc/**/*.ip_user_files/
+/soc/**/*.runs/
+/soc/**/*.sim/
+/soc/**/*.srcs/
+/soc/**/*.xpr
+/soc/**/*.xsa
+/soc/**/*.dcp
+/soc/**/*.wdb
+/soc/**/webtalk*
+/soc/**/usage_statistics_webtalk.*
