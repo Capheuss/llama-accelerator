@@ -1,0 +1,2 @@
+# FPGA bitstreams are binary despite their readable text header.
+*.bit binary

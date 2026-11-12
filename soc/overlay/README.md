@@ -6,6 +6,11 @@ The committed hardware build that `submission.json` points at:
 - `llama_accel.hwh`: its hardware handoff (same basename, required by the schema)
 - the register header generated from `../docs/INTERFACE.md`
 
+**Now committed:** `hls_macc.bit` and `hls_macc.hwh`, the course tutorial's MAC demo (#5, #6),
+built by `../hls/hls_macc/run_hls.tcl` then `../vivado/hls_macc_bd.tcl`. It is the bitstream for
+the CPU-only submission; llama.cpp does not use it. `llama_accel.*` replaces it once our
+accelerator has a bitstream (#17).
+
 These are build outputs, committed because the grader needs them. Replace them only with the
 output of `../vivado/build.tcl` from a committed source state, and say in the PR which commit
 built them, the WNS, and the bitstream hash.
