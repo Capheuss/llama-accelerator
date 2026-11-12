@@ -50,7 +50,7 @@ the test frees the region and exits 130 within one chunk or one 64 MB copy.
 Build: `make check` (host, fallback, no root) or `make ARM=1` (Xilinx 2022.2 cross-compiler,
 into `bin/arm/`).
 
-Board run: `sudo ./run_pinned_mem_board.sh [MB]`. It runs `./test_pinned_mem` if it was copied
+Board run: `sudo ./run_pinned_mem_board.sh [MB]` (logs in `logs/`; `ctrlc_pinned_mem_board.sh` checks its Ctrl-C handling, section 1.7). It runs `./test_pinned_mem` if it was copied
 next to the script, else `bin/arm/test_pinned_mem` from a checkout, or `$TEST`. It finds CMA from
 `/sys/kernel/debug/cma` (if debugfs is mounted; the `cma-reserved` area, or the only one, and the
 log names it), then from `dmesg`. If neither has it, which
@@ -176,7 +176,7 @@ Findings [M]:
   38 pages were granted. `llama-server` must check what it got and fall back to the CPU for the
   rest. Running the benchmark on a freshly booted board, as the grader does, matches this run.
 
-Still open:
+Still open after this run (see section 1.6 for both):
 
 - The issue asks for a repeat after the board has been running other work for a while, to see how
   fragmentation grows. This run was right after a reboot, and section 1.4 was a busy board, so
@@ -188,3 +188,68 @@ Note: the board hung later on 2026-11-11, at some point after 21:30 (only the po
 was power cycled
 before this run. The journal is not kept across boots, so the cause is unknown. The first root run
 had ended by 21:25:16, and the board was still answering at 21:28 and 21:30.
+
+### 1.6 Root run, repeat after other work
+
+Run 2026-11-12 16:51 by `sudo run_pinned_mem_board.sh` (800 MB), test binary sha256 `843da383...`
+(after the review fixes) [M]. The script ran three times in a row; logs
+`/misc/scratch/akm4397/logs/issue11-board-pinned-20261112-{165144,165352,165506}.log` (board copies
+under `/home/xilinx/akm4397-pinned/logs/`).
+
+Board state before the first run: up 17 h 45 min since the last power cycle, 4 cores online. A
+`llama-server` (gemma-3-270m, 8 threads, about 620 MB) had been running there until a few minutes
+before, and the load average was still falling (0.18 / 3.36 / 6.04). 1.69 GB available, 83 free
+2 MB blocks. CMA 128 MB at `0x7580_0000`, still found in `dmesg` after 17 h.
+
+First run (the board as other work left it):
+
+| Case | Free 2 MB blocks before | Granted of 400 | Alloc time | Contiguous runs (longest) | Inside CMA | Read-back |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| 1. as is, overcommit | 83 | **83** | 0.07 s | 57 (8 MB) | **18** | 0 mismatches |
+| 2. compact first | 165 | 400 | 1.28 s | 223 (4 MB) | 0 | 0 mismatches |
+| 3. drop caches, compact | 544 | 400 | 1.17 s | 133 (88 MB) | 0 | 0 mismatches, 0 moved in 60 s |
+| 4. as 3, `nr_hugepages` pool | 658 | 400 | 0.34 s | 400 (2 MB) | 0 | 0 mismatches |
+
+The second and third runs, on the board as the first run left it (cache dropped, memory compacted),
+got 400 of 400 in every case, in 0.26 to 0.38 s, with 0 mismatches, 0 chunks moved over the 60 s
+holds and none inside CMA. Fill was 0.78 to 0.87 s (920 to 1,020 MB/s) throughout. After every run
+both sysctls were back to 0, and the dma-heaps gave 121 MB (`reserved`) and 256 MB (`system`), as
+before.
+
+Findings [M]:
+
+- **After a day of other work, asking without help gets only the free 2 MB blocks that already
+  exist.** Case 1 got exactly 83 pages, the 83 free blocks, in 0.07 s: allocating overcommit
+  (surplus) huge pages did not reclaim or compact memory to make more. Compacting first (case 2)
+  got all 400 in 1.3 s. So the HAL should pass `SOC_PM_COMPACT`, or retry with it when the first
+  attempt falls short. Dropping the page cache is not needed for 800 MB on an idle board.
+- **Huge pages do land in CMA, and more of them when free memory is scarce.** In case 1, 18 of the
+  83 pages (22%) were inside the CMA region. With compaction first, none were (all 9 such cases),
+  and none in case 1 of the two later runs, which started from compacted memory. This is still not handled in the helper (sections 1.4, 1.5): the HAL should not hand a
+  chunk inside CMA to the accelerator, or should re-check its address before each job.
+- **The cost stays small:** at most 1.3 s to allocate and 0.8 s to fill 800 MB.
+- **Contiguity is as varied as before:** longest runs of 2 MB to 88 MB. One job per run (v1)
+  remains the main cost of using huge pages.
+- **The new cleanup works on the board:** each test took off exactly its own raise (both sysctls 0
+  after every case), and the lock file `/run/soc-pinned-mem.lock` caused no delay.
+
+### 1.7 Ctrl-C through the board script
+
+Run 2026-11-12 17:03 by `sudo ctrlc_pinned_mem_board.sh` (800 MB), same binary as section 1.6 [M].
+Logs `/misc/scratch/akm4397/logs/issue11-board-ctrlc-*-2026111217032*.log`.
+
+`ctrlc_pinned_mem_board.sh` starts `run_pinned_mem_board.sh` as a terminal would (its own process
+group, SIGINT and SIGTERM at their defaults) and sends SIGINT to the whole group, script, `tee` and
+test together, as a terminal Ctrl-C does. The board's `/bin/sh` is dash, the shell where the review
+showed `tee` and the script dying first and SIGPIPE then killing the test before it freed.
+
+| Interrupted | Phase hit | Test | Remaining cases | sysctls after |
+| --- | --- | --- | --- | --- |
+| case 1 (overcommit), about 1 s in | pattern write | freed in 0.03 s, exit 130 | skipped | 0 / 0 |
+| case 4 (`nr_hugepages` pool), about 1 s in | pattern write | freed in 0.03 s, exit 130 | skipped | 0 / 0 |
+
+In both, the log is complete through the "after" report, `HugePages_Total` was 0 after the free,
+and in case 4 `nr_hugepages` went from 400 back to 0, the case that would have left 800 MB reserved.
+Both Ctrl-Cs landed in the pattern write, not the fill: at 800 MB the allocation and fill take
+about 1.05 s, and the same mechanism covers every phase (tested on the host for allocation, fill
+and hold).
