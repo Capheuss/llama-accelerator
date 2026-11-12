@@ -12,5 +12,8 @@ capabilities, the command lines of the server and its parents, CPUs and clocks, 
 huge pages, `/dev/mem` access and the FPGA manager state. It tells us how the grader runs us.
 `SOC_DIAG=0` turns it off. Test: `soc/sw/test_soc_diag.sh`.
 
+`hls_macc_load_test.sh` (#5, #6) loads `soc/overlay/hls_macc.bit` with PYNQ (as root) and runs
+five multiply-accumulates through the IP's registers. It loads a bitstream, so announce it first.
+
 Anything run on the shared board that loads a bitstream, inserts a module or changes CPU mode
 needs a heads-up in the team channel first (AGENTS.md section 4).
