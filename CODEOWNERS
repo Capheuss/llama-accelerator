@@ -18,6 +18,10 @@
 #    comment. Remove the line (or move it to section 3) when the issue closes or others use it.
 #    Format:  /path/                        # #N @owner short description
 /soc/
+/soc/sw/*pinned_mem*            # #11 @AayushMerchant huge-page pinned memory helper and its test
+/soc/sw/Makefile                # #11 @AayushMerchant build of the soc/sw programs
+/soc/sw/.gitignore              # #11 @AayushMerchant
+/soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.
