@@ -20,8 +20,17 @@ There are two long-lived branches:
   workflow validates `submission.json` and pushes the commit to `main` of the Classroom 50
   repository (`ECE382M-20/ece382m-20-fa26-project-group-2`).
 
-The repository is private on a plan without branch protection, so GitHub does not enforce these
-rules. The team does. Follow them exactly.
+GitHub enforces most of these rules with repository rulesets (Settings -> Rules -> Rulesets),
+with no bypass for anyone, admins included:
+
+- `dev` and `master`: no direct pushes, force pushes or deletion. Changes arrive by PR only.
+- `dev`: the `lint` check must pass and the branch must be up to date with `dev`. A PR that
+  touches a shared path needs approval from another teammate, through [CODEOWNERS](CODEOWNERS).
+- `master`: one approval from another teammate, re-approved after any new push. The `lint` and
+  `release checks` checks must pass. Merge commits only, so `master` keeps the `dev` history.
+
+The rest (scoped PRs, issue references, verification, team agreement before a submission) is
+up to the team. Follow all of it exactly.
 
 Working on an issue:
 
@@ -38,6 +47,17 @@ Working on an issue:
   - `.github/`, lint configuration, CMake files, shared scripts in `scripts/` and `soc/tests/`
 
   If unsure, check which open issues link to the file. When in doubt, ask for review.
+- Keep [CODEOWNERS](CODEOWNERS) current. It is how GitHub knows which paths are shared, so every
+  PR updates it in the same PR when it:
+  - adds a new file or directory owned by its issue: add it to section 2 with no owners and a
+    comment naming the issue and you (`/soc/hls/gemv/   # #12 @you GEMV kernel`)
+  - makes a file another issue depends on, or starts depending on another issue's file: move
+    it to section 3, owned by the whole team
+  - finishes with a path no longer in use: remove its line
+
+  Never list one person as the only owner of a path, or their own PRs to it cannot merge.
+  CODEOWNERS is itself shared, so a PR that changes it needs a teammate's review. GitHub reads
+  it from the base branch, so a change takes effect once its PR is merged into `dev`.
 - A PR that only adds or changes files owned by its own issue may be merged by its author once
   the check passes.
 - Keep PRs small and scoped to their issue. Do not mix in unrelated cleanup.
@@ -79,8 +99,9 @@ For everyone:
 - Do not silence a check to get a commit through. If a rule is wrong for a file, change the
   configuration in its own reviewed PR and say why.
 - The `Lint` workflow (`.github/workflows/lint.yml`) runs on every PR to `dev` and `master`.
-  Nothing on GitHub blocks a merge when it fails, so treat a red or pending check as a hard
-  stop: do not merge until it is green.
+  Its `lint` job is a required check, so GitHub blocks the merge until it is green. The
+  `release checks` job is also required on PRs into `master`. Renaming either job breaks the
+  rulesets: update them in the same PR.
 - After a formatter or lint fix, re-run tests if code changed. Comment or whitespace-only fixes
   do not need a re-run.
 - Do not add workflows that build or test on GitHub without team agreement. This is a private
