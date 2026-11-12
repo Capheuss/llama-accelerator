@@ -125,7 +125,7 @@ the submitted parameter values.
 | No setup script: the grader loads the bitstream and runs the benchmark | Everything else the accelerator needs (register mapping, pinned memory) is done by `llama-server` itself at start. No kernel module, no device-tree overlay, no boot change on the graded path | A cold-start test on the board: load the bitstream, start `llama-server` with nothing else prepared, run the benchmark |
 | Must build and serve `llama-server` | The Lab 3 HAL only built `llama-cli`. The in-tree HAL sits in `ggml-cpu`, so every tool gets it, including `llama-server` | Benchmark harness run on the board |
 | All benchmarks finish within 30 minutes; 60 s per item; 300 s boot | Budget in section 9.1. Model load, weight repacking and bitstream load must fit in the boot timeout. Any accelerator fault falls back to the CPU instead of hanging | Timed full benchmark runs; a fault-injection test (accelerator absent) must still finish |
-| Graded from `main` of the Classroom 50 repo | Development stays on `master` here. Copying to Classroom 50 is a scripted step. First push as early as the schema allows | First autograder score appears on the daily table |
+| Graded from `main` of the Classroom 50 repo | Development happens on `dev` here. Merging a reviewed pull request from `dev` into `master` is a submission: the `Submit` workflow validates `submission.json` and pushes the commit to Classroom 50 `main` (rules in `AGENTS.md`). First submission as early as a valid bitstream exists | The `Submit` run is green, the commit is on Classroom 50 `main`, and a score appears on the daily table |
 | Slides on Canvas, peer report | Milestone M6 (Dec 10) | n/a |
 
 **What we know about the grader:** it reads `submission.json`, downloads the model, loads our
@@ -342,10 +342,10 @@ not deadlock on the op barrier; `SOC_ACCEL=validate` reports zero out-of-toleran
 ```
 soc/
   hls/        accelerator C++ source, testbenches, run_hls.tcl
-  golden/     C golden models (GEMV), shared by HLS testbenches and the HAL software backend
+  golden/     C golden models (GEMV) and the register header, shared by HLS testbenches and the HAL
   vivado/     build.tcl (block design, synthesis, implementation, bitstream, hwh export), constraints
-  overlay/    committed outputs: llama_accel.bit, llama_accel.hwh, register header
-  sw/         load script, tutorial-style driver for bring-up, optional dtbo
+  overlay/    committed outputs: llama_accel.bit, llama_accel.hwh
+  sw/         load script, tutorial-style driver for bring-up, pinned memory helper, BRINGUP.md
   tests/      on-board unit tests, bandwidth test, scripts for MRD mode and full mode
   model/      performance, power and area model (Python), measurement logs as CSV
   asic/       DC scripts and reports

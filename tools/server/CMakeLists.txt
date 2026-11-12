@@ -73,3 +73,22 @@ install(TARGETS ${TARGET} RUNTIME)
 
 target_link_libraries(${TARGET} PRIVATE llama-server-impl)
 target_compile_features(${TARGET} PRIVATE cxx_std_17)
+
+# Team 2 (ECE382M): start-up diagnostic that reports how the grader runs llama-server (#5).
+# Read-only; see soc/sw/soc_diag.c. ON by default because the grader may build without options.
+# Temporary: default it OFF or remove it once the grader's output is in (#5), before the final
+# submission (#38). The commit is read at configure time, and the report says so.
+option(LLAMA_SOC_DIAG "llama-server: write a start-up environment report (soc/sw/soc_diag.c)" ON)
+set(LLAMA_SOC_DIAG_ORIGIN "source build" CACHE STRING "soc_diag: how this binary was produced")
+if (LLAMA_SOC_DIAG AND EXISTS ${PROJECT_SOURCE_DIR}/soc/sw/soc_diag.c)
+    execute_process(COMMAND git rev-parse --short=9 HEAD
+                    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+                    OUTPUT_VARIABLE SOC_DIAG_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET RESULT_VARIABLE SOC_DIAG_GIT_RC)
+    if (NOT SOC_DIAG_GIT_RC EQUAL 0 OR SOC_DIAG_COMMIT STREQUAL "")
+        set(SOC_DIAG_COMMIT "unknown")
+    endif()
+    target_sources(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR}/soc/sw/soc_diag.c)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/soc/sw/soc_diag.c PROPERTIES COMPILE_DEFINITIONS
+        "SOC_DIAG_ORIGIN=\"${LLAMA_SOC_DIAG_ORIGIN}\";SOC_DIAG_COMMIT=\"${SOC_DIAG_COMMIT}\"")
+endif()

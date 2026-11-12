@@ -8,9 +8,8 @@ so `../` from here is the lab repo root.
 
 Last updated: 2026-11-10.
 
-> Upstream's `AGENTS.md` / `CONTRIBUTING.md` govern contributions to
-> ggml-org/llama.cpp and say themselves that they don't apply to private forks or other repos.
-> They don't apply to this project. Follow this file and the course spec instead.
+> Team rules for branches, pull requests, lint and verification are in [AGENTS.md](AGENTS.md).
+> Upstream's `CONTRIBUTING.md` governs contributions to ggml-org/llama.cpp and does not apply here.
 
 ## Source documents (read these first)
 
@@ -22,7 +21,8 @@ Last updated: 2026-11-10.
 | `../Lab2/docs/` | `SoC_Lab2_Reqs.pdf` (handout), `Lab 2 SoC_team2.pdf` (our report), `results/` | Present |
 | `../Lab3/docs/` | `SoC_Lab3_Reqs.pdf` (handout), `SoC_Lab3Report_Team2.pdf` (our report), `LLAMA_QEMU_SIMULATION.md`, `results/` | Present |
 | `../Ultra96_tutorial.pdf` | Course "Ultra96 development board tutorial" the spec refers to (board flow, HW/SW communication) | Present |
-| `submission.json` schema | Course submission format (`/home/projects/gerstl/ece382m/project/` is permission-denied) | Later; not blocking |
+| `submission.json`, `submission.schema.json`, `scripts/make_submission.py` | Course submission format, schema and generator | Present |
+| `project-documents/PLAN.md` | Team design plan, milestones and decisions | Present |
 
 The lab reports record measured results, design rationale and grader-facing
 claims, and the lab READMEs only partly cover them. If a report and a README
@@ -56,17 +56,26 @@ and don't guess what it would contain.
   - A top-level **`submission.json`** must point to the chosen `*.gguf` model and the bitstream.
     The course provides an example, a generator and a schema on the LRC machines:
     `/home/projects/gerstl/ece382m/project/{submission.json,make_submission.py,submission.schema.json}`.
-    These were *not readable* from the `crodolph` account on 2026-11-10 (permission denied),
-    so they need checking from the right account or host.
+    **Resolved 2026-11-11:** they are now readable from the `crodolph` account (owner `jboyle`,
+    group `soc`, dated 2026-10-27), and `cmp` shows all three are byte-identical to the copies
+    in this repo (`submission.json`, `submission.schema.json`, `scripts/make_submission.py`).
+    Re-run that `cmp` if the course announces a schema change.
+  - **Model in `submission.json` (verified 2026-11-11):** Qwen2.5-0.5B-Instruct Q8_0, the
+    official file, pinned to Hugging Face commit `9217f5db` so a re-upload cannot change it.
+    An anonymous download is 675,710,816 bytes with SHA-256 `ca59ca7f…844e`, matching the
+    Hub's metadata. `scripts/check_submission.py --model` repeats that check. The `bitstream`
+    part stays a placeholder until `soc/overlay/llama_accel.bit` exists.
   - The autograder runs the **Lab 1 benchmark scripts** on the **`main` branch** of the
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
     branch to skip grading. Every benchmark must finish within **30 minutes**. Scores are
     published daily.
-  - **Decided:** all development happens here (`Capheuss/llama-accelerator`, branch `master`).
-    When development is done, the result is copied into the Classroom 50 repo on `main`.
-    Don't plan around the branch or remote mismatch. Make sure the tree stays
-    self-contained enough to copy over (submission.json paths, bitstream and hwh included).
-    Broken links and paths left over from the reorganization will be fixed later. Don't treat them as tasks.
+  - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
+    `master` is the release branch: a reviewed pull request from `dev` into `master` is a
+    submission. The `Submit` workflow then validates `submission.json` and pushes that commit,
+    with full history, to `main` of the Classroom 50 repo
+    (`ECE382M-20/ece382m-20-fa26-project-group-2`). Nobody pushes to Classroom 50 by hand.
+    `gh student submit` (from `foundation50/gh-student`) only commits and pushes to the default
+    branch, so the workflow's push replaces it. Rules are in [AGENTS.md](AGENTS.md) section 1.
 
 ## Lab repo layout (paths relative to this repo, i.e. `../`)
 
@@ -220,8 +229,8 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
   builds, models, logs, venvs, caches and downloads. If a tool defaults to `~`, point it
   at scratch.
 
-- Commit or push only when the user asks. Commits and PRs carry only the user's name:
-  **no Claude attribution lines**.
+- Commit or push only when the user asks. Commits and PRs carry only the human author's name:
+  **no AI attribution lines**, for anyone on the team (see AGENTS.md).
 - Run long jobs (HLS, Vivado implementation, co-simulation, cross-builds) in the background with
   a log file the user can tail.
 - Separate verified results from claims. C simulation, HLS synthesis, co-simulation,
