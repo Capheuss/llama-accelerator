@@ -62,7 +62,10 @@ Working on an issue:
   the check passes.
 - Keep PRs small and scoped to their issue. Do not mix in unrelated cleanup.
 - Reference the issue in the PR body: `Closes #N` only if every acceptance criterion is met
-  (section 3), otherwise `Refs #N`.
+  (section 3), otherwise `Refs #N`. Never write close, fix or resolve (in any form) next to an
+  issue number anywhere else in a PR body or commit message, even negated: GitHub ignores the
+  negation and closes the issue on merge ("does not close #4" closed #4). Write "#4 stays open"
+  instead. Before merging, check the PR's sidebar lists no issue to close unless you meant it.
 - Bring `dev` into your branch before asking for review. Resolve conflicts on the branch.
 
 Making a submission:
