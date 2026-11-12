@@ -13,9 +13,11 @@ Build, from the repository root:
 source /usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/settings64.sh
 vitis_hls -f soc/hls/hls_macc/run_hls.tcl -l logs/hls_macc_hls.log
 source /usr/local/packages/Xilinx_2022.2/Vivado/2022.2/settings64.sh
-vivado -mode batch -source soc/vivado/hls_macc_bd.tcl -log logs/hls_macc_vivado.log -nojournal
+SOC_IP_REPO=/misc/scratch/$USER/soc-design/build/hls_macc/solution1/impl/ip SOC_NAME=hls_macc \
+    soc/vivado/build.sh --fg
 ```
 
 Projects go to `/misc/scratch/$USER/soc-design/build/` (override with `SOC_BUILD`). The bitstream,
 hwh, xsa and reports land in its `out/` directory. The Vivado step needs the Ultra96-V2 board
-files; the header of `soc/vivado/hls_macc_bd.tcl` says how to get them.
+files; the header of `soc/vivado/build.tcl` says how to get them. `SOC_NAME=hls_macc` writes
+`soc/overlay/hls_macc.{bit,hwh}`, so it replaces the committed pair (see `soc/overlay/README.md`).

@@ -18,11 +18,14 @@ own IP exists. The same bitstream is the one in `submission.json` for the CPU-on
 source /usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/settings64.sh
 vitis_hls -f soc/hls/hls_macc/run_hls.tcl -l logs/hls_macc_hls.log
 source /usr/local/packages/Xilinx_2022.2/Vivado/2022.2/settings64.sh
-vivado -mode batch -source soc/vivado/hls_macc_bd.tcl -log logs/hls_macc_vivado.log -nojournal
+SOC_IP_REPO=/misc/scratch/$USER/soc-design/build/hls_macc/solution1/impl/ip SOC_NAME=hls_macc \
+    soc/vivado/build.sh --fg
 ```
 
-- The tutorial's GUI steps are scripted in those two files. Vivado 2022.2 here has no Ultra96-V2
-  board files; the header of `hls_macc_bd.tcl` says how to fetch them into scratch.
+- The tutorial's GUI steps are scripted: HLS in `run_hls.tcl`, Vivado in the general
+  `soc/vivado/build.tcl` (#7). The committed bitstream was built by the earlier, tutorial-specific
+  `hls_macc_bd.tcl` (commit `9cd447d4f`, now retired). Vivado 2022.2 here has no Ultra96-V2 board
+  files; the header of `build.tcl` says how to fetch them into scratch.
 - [M 2026-11-11]:
   - HLS: C sim 32/32, co-sim PASS, 2.683 ns estimated against the 4 ns target.
   - Vivado: 0 critical warnings, WNS +6.256 ns at the 100 MHz `pl_clk0`, 2,657 LUTs, 3 DSPs.

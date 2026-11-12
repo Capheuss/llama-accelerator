@@ -1,10 +1,33 @@
 # soc/vivado/
 
-`build.tcl` builds the hardware from a clean clone in batch mode: block design (Zynq UltraScale+
-PS, the accelerator IP from `hls/`, AXI interconnect, HP ports, interrupts), synthesis,
-implementation, bitstream, and `.hwh` export. Constraints go here too. Timing and utilization
-reports are written to `logs/`; record WNS for every committed bitstream.
+`build.tcl` builds the hardware from a clean clone in batch mode (#7): block design, synthesis,
+implementation, bitstream, `.hwh` and `.xsa` export, and timing, utilization and address-map
+reports in `logs/`. It fails if setup or hold timing is not met, and then does not touch
+`../overlay/`. Run it through the wrapper, which starts Vivado in the background with a log:
 
-The generated Vivado project goes under `/misc/scratch/$USER/soc-design/` (or anywhere under
-`/misc/scratch/$USER/`), never in the repository. A run copies
-`llama_accel.bit` and `llama_accel.hwh` into `../overlay/`.
+```sh
+SOC_IP_REPO=<hls project>/solution1/impl/ip soc/vivado/build.sh       # background; prints the log path
+tail -f logs/vivado-llama_accel-<time>.log
+SOC_IP_REPO=... soc/vivado/build.sh --fg                               # wait, return Vivado's status
+```
+
+The design is one HLS IP, wired by the interfaces it has:
+
+| IP interface | Connected to | Address |
+| --- | --- | --- |
+| `s_axilite` slave | `M_AXI_HPM0_FPD` through an AXI interconnect | `SOC_REG_BASE`, default `0xA0000000`, 64 KiB |
+| first `m_axi` master | `S_AXI_HP0_FPD`, 128 bit, through a SmartConnect | DDR low, `0x0`, 2 GB |
+| second `m_axi` master (`SOC_HP1=1`) | `S_AXI_HP1_FPD`, 128 bit | DDR low, `0x0`, 2 GB |
+| `interrupt` | `pl_ps_irq0` (GIC SPI 89) | |
+
+PL clock 0 (`SOC_PL_MHZ`, default 100) clocks the IP and the interconnects. The address map is
+assigned in the script, not left to automation. Swapping the IP means changing `SOC_IP_REPO`;
+the IP's name and interfaces come from its `component.xml`. Output files are named `SOC_NAME`
+(default `llama_accel`). The header of `build.tcl` lists every parameter, and how to fetch the
+Ultra96-V2 board files, which Vivado 2022.2 here does not have.
+
+The Vivado project goes in `SOC_BUILD`, default `/misc/scratch/$USER/soc-design/build`. Both
+scripts refuse a directory outside `/misc/scratch/$USER/` or inside the repository, and Vivado runs
+from there, so its `.Xil/`, journal and pid files never land in the repository or shared scratch.
+
+Record the WNS, the bitstream hash and the source commit for every committed bitstream.
