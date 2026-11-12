@@ -18,7 +18,6 @@
 #    comment. Remove the line (or move it to section 3) when the issue closes or others use it.
 #    Format:  /path/                        # #N @owner short description
 /soc/
-/ggml/src/ggml-cpu/soc-accel/
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.
