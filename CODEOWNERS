@@ -22,6 +22,11 @@
 /soc/sw/Makefile                # #11 @AayushMerchant build of the soc/sw programs
 /soc/sw/.gitignore              # #11 @AayushMerchant
 /soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
+/soc/hls/hls_macc/              # #5 #6 @Capheuss course tutorial MAC demo, first submission bitstream
+/soc/vivado/hls_macc_bd.tcl     # #5 #6 @Capheuss Vivado flow for the tutorial MAC demo
+/soc/sw/soc_diag.c              # #5 @Capheuss llama-server start-up diagnostic
+/soc/sw/test_soc_diag.sh        # #5 @Capheuss host test for soc_diag.c
+/soc/sw/hls_macc_load_test.sh   # #5 #6 @Capheuss PYNQ load of hls_macc.bit and a MAC check on the board
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.
