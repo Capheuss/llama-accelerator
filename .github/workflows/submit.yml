@@ -8,7 +8,9 @@ on:
   push:
     branches:
       - master
-  workflow_dispatch: # manual run validates only, it does not push
+  # Manual run: checks the token can push (dry run) and validates the chosen ref.
+  # It never pushes. Run it on master, or on a branch to test it before release.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,14 +29,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: master
+          # A push run takes master as it is now; a manual run takes the ref it was started on.
+          ref: ${{ github.event_name == 'push' && 'master' || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - name: Validate (manual run)
+      - name: Check the Classroom 50 token can push (manual run, dry run)
         if: github.event_name == 'workflow_dispatch'
+        env:
+          CLASSROOM50_TOKEN: ${{ secrets.CLASSROOM50_TOKEN }}
+        run: scripts/submit.sh --auth
+      - name: Validate (manual run)
+        if: github.event_name == 'workflow_dispatch' && !cancelled()
         run: scripts/submit.sh --check
       - name: Validate and push to Classroom 50
         if: github.event_name == 'push'
