@@ -67,6 +67,14 @@ Working on an issue:
   negation and closes the issue on merge ("does not close #4" closed #4). Write "#4 stays open"
   instead. Before merging, check the PR's sidebar lists no issue to close unless you meant it.
 - Bring `dev` into your branch before asking for review. Resolve conflicts on the branch.
+- Stacked PRs: a PR may target another open PR's branch when its work depends on it. Say so in
+  its body (`Stacked on #N; retarget to dev once #N merges`). The repository deletes a PR's
+  branch automatically when it merges, and GitHub **closes** any open PR whose base branch is
+  deleted (a deleted base closed #52). So **before merging a PR, retarget every PR stacked on it
+  to `dev`**: `gh pr edit <stacked> --base dev`, or the Edit button next to the PR title. Do this
+  for the whole chain, from the bottom up. Then bring `dev` into each retargeted branch. Lint runs
+  only on PRs into `dev` or `master`, so a stacked PR gets its check once it is retargeted. If
+  a PR was closed this way, restore its base branch, reopen it, then retarget it.
 
 Making a submission:
 
