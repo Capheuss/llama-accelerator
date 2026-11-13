@@ -3123,6 +3123,77 @@ static int ggml_cpu_try_fuse_ops(
     return 0;
 }
 
+// Per-op timers (issue #2). Off unless GGML_OP_TIMERS is set. Thread 0 times each node from the
+// start of compute to the barrier, so a node costs its slowest thread. At exit it prints, to stderr:
+//   OPTIMER op <NAME> <ms> <calls>, OPTIMER mul_mat <weight tensor> <ms> <calls>, OPTIMER total_ms <ms>
+// Printed from atexit: it appears on a normal exit and when llama-server is stopped with SIGTERM or SIGINT
+// (checked on the host, which is how benchmark.py stops it), but not after SIGKILL.
+// shortcut: one timing thread, so two contexts computing at once would race; fused nodes are
+// charged to the first op of the fusion. Fine for the single-context llama-cli/llama-server runs.
+#define OP_TIMER_SLOTS 4096
+
+struct op_timer_row { char name[64]; uint64_t us, n; };
+
+static uint64_t             op_timer_us[GGML_OP_COUNT];
+static uint64_t             op_timer_n [GGML_OP_COUNT];
+static struct op_timer_row  op_timer_mm[OP_TIMER_SLOTS];
+
+static int op_timer_cmp(const void * a, const void * b) {
+    const struct op_timer_row * x = a, * y = b;
+    return (x->us < y->us) - (x->us > y->us);
+}
+
+static void op_timer_dump(void) {
+    uint64_t total = 0;
+    for (int i = 0; i < GGML_OP_COUNT; i++) {
+        if (op_timer_n[i]) {
+            fprintf(stderr, "OPTIMER op %s %.3f %" PRIu64 "\n", ggml_op_name((enum ggml_op) i), op_timer_us[i] / 1e3, op_timer_n[i]);
+            total += op_timer_us[i];
+        }
+    }
+    qsort(op_timer_mm, OP_TIMER_SLOTS, sizeof(op_timer_mm[0]), op_timer_cmp);
+    for (int i = 0; i < OP_TIMER_SLOTS && op_timer_mm[i].n; i++) {
+        fprintf(stderr, "OPTIMER mul_mat %s %.3f %" PRIu64 "\n", op_timer_mm[i].name, op_timer_mm[i].us / 1e3, op_timer_mm[i].n);
+    }
+    fprintf(stderr, "OPTIMER total_ms %.3f\n", total / 1e3);
+}
+
+static bool op_timers_enabled(void) {
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("GGML_OP_TIMERS") != NULL;
+        if (on) {
+            atexit(op_timer_dump);
+        }
+    }
+    return on;
+}
+
+static void op_timer_add(const struct ggml_tensor * node, uint64_t us) {
+    op_timer_us[node->op] += us;
+    op_timer_n [node->op]++;
+
+    if (node->op != GGML_OP_MUL_MAT && node->op != GGML_OP_MUL_MAT_ID) {
+        return;
+    }
+    const char * name = node->src[0]->name;
+    uint32_t h = 2166136261u;
+    for (const char * c = name; *c; c++) {
+        h = (h ^ (uint8_t) *c) * 16777619u;
+    }
+    for (int probe = 0; probe < OP_TIMER_SLOTS; probe++) {
+        struct op_timer_row * r = &op_timer_mm[(h + probe) % OP_TIMER_SLOTS];
+        if (r->n == 0) {
+            snprintf(r->name, sizeof(r->name), "%s", name);
+        }
+        if (strncmp(r->name, name, sizeof(r->name) - 1) == 0) {
+            r->us += us;
+            r->n++;
+            return;
+        }
+    }
+}
+
 static thread_ret_t ggml_graph_compute_thread(void * data) {
     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
     struct ggml_threadpool    * tp    = state->threadpool;
@@ -3151,6 +3222,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
     GGML_PRINT_DEBUG("thread #%d compute-start cplan %p last-graph %d\n", state->ith, (const void *)cplan, state->last_graph);
 #endif
 
+    const bool op_timers = state->ith == 0 && op_timers_enabled();
+
     for (int node_n = 0; node_n < cgraph->n_nodes && atomic_load_explicit(&tp->abort, memory_order_relaxed) != node_n; node_n++) {
         struct ggml_tensor * node = cgraph->nodes[node_n];
 
@@ -3162,6 +3235,8 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
         }
+
+        const uint64_t t_node = op_timers ? ggml_time_us() : 0;
 
         // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
         // Try fused ops, fall back to normal compute
@@ -3180,6 +3255,10 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
 
         if (node_n + 1 < cgraph->n_nodes) {
             ggml_barrier(state->threadpool);
+        }
+
+        if (op_timers) {
+            op_timer_add(node, ggml_time_us() - t_node);
         }
     }
 
