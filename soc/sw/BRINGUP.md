@@ -30,6 +30,16 @@ SOC_IP_REPO=/misc/scratch/$USER/soc-design/build/hls_macc/solution1/impl/ip SOC_
   - HLS: C sim 32/32, co-sim PASS, 2.683 ns estimated against the 4 ns target.
   - Vivado: 0 critical warnings, WNS +6.256 ns at the 100 MHz `pl_clk0`, 2,657 LUTs, 3 DSPs.
     The IP is at `0xA0000000` (64 KiB) with its interrupt on `pl_ps_irq0`.
+- [M 2026-11-13, script-built, #7]: `build.sh` from a clean clone at `82c416185`, with the commands
+  above:
+  - 0 critical warnings, WNS +6.401 ns, WHS +0.020 ns, 1,186 LUTs, 1,254 registers, 3 DSPs.
+    Fewer LUTs than the committed build because it has no `M_AXI_HPM1_FPD`.
+  - `.bit` sha256 `918cbec4...eb37`.
+  - The same board tests passed with it (2.2 and 2.5, log
+    `~/crodolph/script-test/board_app/hls_macc_driver_test.log` on the board, 00:36 UTC): load in
+    2.49 s, MAC test PASS, `./example 6 7` = 42 and `./example 3 4` = 12, 2 interrupts.
+  - The committed `soc/overlay/hls_macc.bit` is still the earlier build. Both behave the same, so
+    it was not replaced.
 
 ### 2.2 Load the bitstream at run time
 
