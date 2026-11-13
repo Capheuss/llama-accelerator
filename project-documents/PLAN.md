@@ -276,7 +276,7 @@ Profiling still owed (first tasks in the loop):
 The tutorial's structure is kept: an HLS IP with an AXI-Lite slave on `M_AXI_HPM0_FPD` at
 `0xA0000000`, an AXI master to `S_AXI_HP0_FPD` (`S_AXI_HP1_FPD` later, #24), and PL clock 0 from the
 PS at `SOC_PL_MHZ` (section 9.1). Since 2026-11-13 the grader can load a kernel module and a device
-tree overlay with the bitstream (section 13). So a small driver of ours, `soc_accel.ko`, owns the
+tree overlay with the bitstream (section 13). So a small driver of ours, `soc_accel.ko` (#64), owns the
 device's memory: it gives `llama-server` one physically contiguous buffer from CMA and maps the
 registers. Everything else (building jobs, polling, fallback) stays in the HAL, in user space.
 
@@ -318,7 +318,7 @@ runs as `root`; `/dev/mem` and `/proc/self/pagemap` open; `nr_hugepages` is writ
   the first lines of our `soc_diag.txt`. Ours is `5.15.19-xilinx-v2022.1`.
 - The order of bitstream load, `insmod` and overlay, and whether the module is removed after each
   run. Asked. The driver must survive repeated load and unload either way.
-- Whether our node and PYNQ's `fabric` UIO node coexist (above): the first board test of the driver.
+- Whether our node and PYNQ's `fabric` UIO node coexist (above): the first board test of the driver (#64).
 - The uncached copy time against the 300 s start limit: measured at G1.
 
 **The CPU-only run timed out** (FINAL_PROJECT_CONTEXT.md): 22 of 50 items in an hour, 160 s per
