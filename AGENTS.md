@@ -68,13 +68,18 @@ Working on an issue:
   instead. Before merging, check the PR's sidebar lists no issue to close unless you meant it.
 - Bring `dev` into your branch before asking for review. Resolve conflicts on the branch.
 - Stacked PRs: a PR may target another open PR's branch when its work depends on it. Say so in
-  its body (`Stacked on #N; retarget to dev once #N merges`). The repository deletes a PR's
-  branch automatically when it merges, and GitHub **closes** any open PR whose base branch is
-  deleted (a deleted base closed #52). So **before merging a PR, retarget every PR stacked on it
-  to `dev`**: `gh pr edit <stacked> --base dev`, or the Edit button next to the PR title. Do this
-  for the whole chain, from the bottom up. Then bring `dev` into each retargeted branch. Lint runs
-  only on PRs into `dev` or `master`, so a stacked PR gets its check once it is retargeted. If
-  a PR was closed this way, restore its base branch, reopen it, then retarget it.
+  its body (`Stacked on #N`). Merge the stack base first, and let GitHub retarget:
+  - Merge the base PR with the Merge button, or `gh pr merge <N> --merge` **without**
+    `--delete-branch`. The repository then deletes the branch itself, and GitHub retargets every
+    PR stacked on it to the merged PR's base (`dev`).
+  - Never delete a PR's branch any other way (`gh pr merge --delete-branch`, `git push --delete`,
+    the API). That can close stacked PRs instead: #52 was closed after
+    `gh pr merge 51 --delete-branch`.
+  - After the merge, check each stacked PR is still open and now targets `dev`, then bring `dev`
+    into its branch. Lint runs only on PRs into `dev` or `master`, so this is when a stacked PR
+    first gets its check.
+  - If one was closed: restore its base branch from the merged PR's page, reopen it, then
+    retarget it with `gh pr edit <N> --base dev`.
 
 Making a submission:
 
