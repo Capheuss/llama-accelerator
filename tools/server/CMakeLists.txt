@@ -78,6 +78,8 @@ target_compile_features(${TARGET} PRIVATE cxx_std_17)
 # Read-only; see soc/sw/soc_diag.c. OFF since the grader's report came back (2026-11-13): the
 # grader builds with these defaults, so OFF keeps graded runs from writing soc_diag.txt into its
 # job directories. Turn it on (-DLLAMA_SOC_DIAG=ON) only for a deliberate diagnostic submission.
+# option() only sets the default in a fresh cache: a build directory configured while this was ON
+# stays ON. Reconfigure it with -DLLAMA_SOC_DIAG=OFF, or configure a new one.
 # The commit is read at configure time, and the report says so.
 option(LLAMA_SOC_DIAG "llama-server: write a start-up environment report (soc/sw/soc_diag.c)" OFF)
 set(LLAMA_SOC_DIAG_ORIGIN "source build" CACHE STRING "soc_diag: how this binary was produced")

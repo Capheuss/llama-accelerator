@@ -13,7 +13,10 @@ huge pages, `/dev/mem` access and the FPGA manager state. It tells us how the gr
 `SOC_DIAG=0` turns it off at run time. Test: `soc/sw/test_soc_diag.sh`. The option defaults OFF
 since the grader's report came back (2026-11-13, FINAL_PROJECT_CONTEXT.md), so graded builds no
 longer include it. Turn it on with `-DLLAMA_SOC_DIAG=ON` only for a deliberate diagnostic
-submission, and ask the staff for the file afterwards: the grader does not publish it.
+submission, and ask the staff for the file afterwards: the grader does not publish it. A build
+directory configured before this change keeps `LLAMA_SOC_DIAG=ON` in its `CMakeCache.txt`:
+reconfigure it with `-DLLAMA_SOC_DIAG=OFF`, or configure a fresh one. The grader configures a fresh
+clone for each job.
 The commit it reports is the one at CMake configure time.
 
 `hls_macc_load_test.sh` (#5, #6) loads `soc/overlay/hls_macc.bit` with PYNQ (as root) and runs
