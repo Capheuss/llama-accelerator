@@ -75,10 +75,11 @@ target_link_libraries(${TARGET} PRIVATE llama-server-impl)
 target_compile_features(${TARGET} PRIVATE cxx_std_17)
 
 # Team 2 (ECE382M): start-up diagnostic that reports how the grader runs llama-server (#5).
-# Read-only; see soc/sw/soc_diag.c. ON by default because the grader may build without options.
-# Temporary: default it OFF or remove it once the grader's output is in (#5), before the final
-# submission (#38). The commit is read at configure time, and the report says so.
-option(LLAMA_SOC_DIAG "llama-server: write a start-up environment report (soc/sw/soc_diag.c)" ON)
+# Read-only; see soc/sw/soc_diag.c. OFF since the grader's report came back (2026-11-13): the
+# grader builds with these defaults, so OFF keeps graded runs from writing soc_diag.txt into its
+# job directories. Turn it on (-DLLAMA_SOC_DIAG=ON) only for a deliberate diagnostic submission.
+# The commit is read at configure time, and the report says so.
+option(LLAMA_SOC_DIAG "llama-server: write a start-up environment report (soc/sw/soc_diag.c)" OFF)
 set(LLAMA_SOC_DIAG_ORIGIN "source build" CACHE STRING "soc_diag: how this binary was produced")
 if (LLAMA_SOC_DIAG AND EXISTS ${PROJECT_SOURCE_DIR}/soc/sw/soc_diag.c)
     execute_process(COMMAND git rev-parse --short=9 HEAD

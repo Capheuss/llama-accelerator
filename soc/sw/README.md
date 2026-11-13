@@ -6,12 +6,14 @@ the huge-page pinned memory helper `pinned_mem.c/.h` and its on-board test (#11)
 tree overlay if one turns out to be needed. `BRINGUP.md` records the working board steps and
 findings (#6, #8, #11).
 
-`soc_diag.c` (#5) is linked into `llama-server` (option `LLAMA_SOC_DIAG`, ON by default) and
+`soc_diag.c` (#5) is linked into `llama-server` when CMake option `LLAMA_SOC_DIAG` is ON, and
 writes a read-only start-up report to stderr and `soc_diag.txt` next to the binary: user and
 capabilities, the command lines of the server and its parents, CPUs and clocks, memory, CMA,
 huge pages, `/dev/mem` access and the FPGA manager state. It tells us how the grader runs us.
-`SOC_DIAG=0` turns it off. Test: `soc/sw/test_soc_diag.sh`. It is temporary: once the grader's
-output is in, `LLAMA_SOC_DIAG` defaults OFF or the file goes, before the final submission (#5, #38).
+`SOC_DIAG=0` turns it off at run time. Test: `soc/sw/test_soc_diag.sh`. The option defaults OFF
+since the grader's report came back (2026-11-13, FINAL_PROJECT_CONTEXT.md), so graded builds no
+longer include it. Turn it on with `-DLLAMA_SOC_DIAG=ON` only for a deliberate diagnostic
+submission, and ask the staff for the file afterwards: the grader does not publish it.
 The commit it reports is the one at CMake configure time.
 
 `hls_macc_load_test.sh` (#5, #6) loads `soc/overlay/hls_macc.bit` with PYNQ (as root) and runs
