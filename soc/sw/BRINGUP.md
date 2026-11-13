@@ -147,3 +147,122 @@ copy its `.bit` and `.hwh` over `hls_macc.bit` and `hls_macc.hwh` in that direct
 `example` never writes `accum_clr` (offset `0x30`), and the IP keeps its argument registers between
 jobs. After the load test, whose last MAC sets it to 1, every `example` run starts from a cleared
 accumulator, so the result is `A*B`. If `accum_clr` is 0, it is the running sum.
+
+## 3. Run-time load, PS check and restore (issue #8)
+
+The grader loads our `.bit` with its `.hwh` and runs no setup script (FINAL_PROJECT_CONTEXT.md).
+Settings that the boot loader normally applies from the hardware design, such as PL clocks and
+AXI port widths, are then only right if the load itself sets them. A wrong HP port width
+corrupts data silently.
+
+### 3.1 What a PYNQ load applies from the `.hwh`
+
+Read from the PYNQ 3.0.1 source on the board (`pynq/overlay.py`, `pynq/ps.py`,
+`pynq/pl_server/embedded_device.py`); `ps_check.py` measures the result on the board.
+`Overlay(bit)` does, in order:
+
+1. Programs the PL through the FPGA manager (`/sys/class/fpga_manager/fpga0`, full bitstream).
+2. **AXI port widths**, for every port listed in the `.hwh`, used or not:
+   - `S_AXI_GP0-6` (HPC0/1, HP0-3, LPD): `C_SAXIGPn_DATA_WIDTH` into the AFIFM read and write
+     control registers (`FABRIC_WIDTH`, bits [1:0], 0 = 128, 1 = 64, 2 = 32), at `0xFD360000`
+     to `0xFD3B0000` and `0xFF9B0000`, read control at `+0x00`, write control at `+0x14`.
+   - `M_AXI_GP0-2` (HPM0/1 FPD, HPM0 LPD): `C_MAXIGPn_DATA_WIDTH` into the FPD SLCR
+     (`0xFD615000`, bits [9:8] and [11:10]) and LPD SLCR (`0xFF419000`, bits [9:8]),
+     0 = 32, 1 = 64, 2 = 128.
+3. **PL clocks** 0 to 3 (`PL0_REF_CTRL` to `PL3_REF_CTRL`, `0xFF5E00C0` to `0xFF5E00CC`):
+   - for a clock the `.hwh` enables, `DIVISOR0` and `DIVISOR1` from the `.hwh`, and the clock is
+     turned on;
+   - for a clock it does not enable, PYNQ still turns it on, with divisors for about 100 MHz
+     from whatever source it has.
+
+What it does **not** apply:
+
+- **The clock source.** `set_pl_clk` assigns `SRC_FIELD`, but the register's field is called
+  `SRCSEL`, so the source PLL is never written. The divisors from the `.hwh` are applied to
+  whichever PLL the clock already uses. If a design picked another PLL, or the PLL ran at another
+  rate, the PL clock would be wrong with no error.
+- **The PLLs themselves** (IOPLL, RPLL, DPLL): they stay as the boot loader set them.
+- **Anything else in the PS configuration** in the `.hwh`. A load touches nothing but the steps
+  above (plus XRT's memory bookkeeping).
+
+For us that is fine as long as PL clock 0 comes from the IOPLL at 1500 MHz, which is how
+`soc/vivado/build.tcl` builds it (#7). `ps_check.py` turns each of these assumptions into a check.
+
+### 3.2 The scripts
+
+All run as root on the board, from one directory holding the scripts, the `.bit` and its `.hwh`:
+
+| Script | Does |
+| --- | --- |
+| `load_overlay.sh <design.bit>` | Loads it with PYNQ's `Overlay`, as the grader does. Prints both hashes, the FPGA manager state and the PL clocks, then runs `ps_check.py` on the `.hwh`. Exit 0 only if the load worked and the PS matches. Writes `load_overlay.log` and `load_overlay_regs.json` into `$LOAD_OVERLAY_OUT` (default: next to the script), owned by the sudo user |
+| `ps_check.py <design.hwh>` | Reads the PL clock and AXI width registers from `/dev/mem`, read-only, PS registers only, and compares them with the `.hwh`. For each clock the design enables: clock on, source PLL, divisors, frequency. A source PLL in bypass or reset makes the frequency unknown, which fails, since its programmed multiplier no longer applies. For each port it enables: read and write width. Unused clocks and ports are notes. Exit 1 on any mismatch. `--dump regs.json` saves what it read, even when a read fails part way; `--regs regs.json` checks a saved dump |
+| `restore_overlay.sh [design.bit]` | Loads the team's idle design, `hls_macc.bit` by default, and checks it |
+
+There is no unload. The FPGA manager only replaces a full bitstream, and this image has no PYNQ
+base overlay for the Ultra96: its only one is `sensors96b`, which drives the mezzanine UARTs.
+So "restore" means loading a known idle design. `hls_macc.bit` is the committed tutorial design
+that `submission.json` points at: one MAC at `0xA0000000`, PL clock 0 at 100 MHz, every port
+128 bit.
+
+`soc/sw/test_ps_check.py` tests `ps_check.py` on LRC with the committed `hls_macc.hwh` and
+synthetic register dumps: a matching board, a wrong PL clock, a wrong source PLL, a bypassed or
+reset PLL, a clock that is off, HP0 at 64 bit against a 128-bit design and the reverse, a wrong master width, unused ports,
+a partial dump after a read error, and bad input. Run it with `python3 soc/sw/test_ps_check.py`.
+
+### 3.3 On the board
+
+Staging, from the repository root on LRC:
+
+```sh
+d=<you>/overlay_test                  # your own directory on the board, relative to ~xilinx
+ssh ultra96 "mkdir -p $d"
+scp soc/sw/load_overlay.sh soc/sw/ps_check.py soc/sw/restore_overlay.sh \
+    soc/overlay/hls_macc.bit soc/overlay/hls_macc.hwh ultra96:$d/
+ssh -t ultra96 "sudo ~/$d/load_overlay.sh ~/$d/hls_macc.bit"   # announce first: loads a bitstream
+ssh -t ultra96 "sudo python3 ~/$d/ps_check.py ~/$d/hls_macc.hwh"
+ssh -t ultra96 "sudo ~/$d/restore_overlay.sh"
+ssh ultra96 "tail -F ~/$d/load_overlay.log"                     # to follow along
+```
+
+A deliberate mismatch without changing the board: check the loaded design against a copy of its
+`.hwh` that claims HP0 is used at 64 bit. `ps_check.py` only reads.
+
+```sh
+ssh ultra96 "cd $d && sed -e 's/\"PSU__USE__S_AXI_GP2\" VALUE=\"0\"/\"PSU__USE__S_AXI_GP2\" VALUE=\"1\"/' \
+    -e 's/\"C_SAXIGP2_DATA_WIDTH\" VALUE=\"128\"/\"C_SAXIGP2_DATA_WIDTH\" VALUE=\"64\"/' hls_macc.hwh > hp0_64.hwh"
+ssh -t ultra96 "sudo python3 ~/$d/ps_check.py ~/$d/hp0_64.hwh"   # expect FAIL S_AXI_HP0_FPD, exit 1
+```
+
+### 3.4 Result
+
+[M 2026-11-13 06:30 UTC, PYNQ 3.0.1, kernel `5.15.19-xilinx-v2022.1`, scripts from `96a6f5569`; log
+`~/crodolph/overlay_test/verify_8.log` on the board]. One driver script ran 11 steps, and every
+exit code was the expected one:
+
+| Step | Result |
+| --- | --- |
+| Rounds 1 and 2: `load_overlay.sh hls_macc.bit`, `ps_check.py hls_macc.hwh`, `restore_overlay.sh` | All PASS, 3 checks each: `pl_clk0` IOPLL / 15 / 1 = 100.000 MHz, `M_AXI_HPM0_FPD` and `M_AXI_HPM1_FPD` 128 bit. Loads took 1.42 to 2.13 s |
+| `ps_check.py hp0_64.hwh` (HP0 used at 64 bit in the `.hwh`) | FAIL, exit 1: `S_AXI_HP0_FPD: board read 128 / write 128 bit; .hwh 64 bit` |
+| `load_overlay.sh hls_macc_f187.bit` (the 187.5 MHz build from #55's review) | PASS: `pl_clk0` IOPLL / 8 / 1 = 187.500 MHz, as the `.hwh` says |
+| `ps_check.py hls_macc.hwh` with the 187.5 MHz design loaded | FAIL, exit 1: `pl_clk0` divisors and frequency differ from the 100 MHz `.hwh` |
+| `restore_overlay.sh` | PASS, back to 100 MHz |
+
+[M 2026-11-13 21:09 UTC, scripts from `c6b509fa1` after #59's review] The same 11 steps passed
+again, plus the review fixes:
+- The log and dump are owned by the sudo user (`xilinx`), not root.
+- `load_overlay.log` ends with the `load_overlay: PASS` line.
+- A non-root run prints `run with sudo` and exits 2.
+- `LOAD_OVERLAY_OUT=out_test` puts both files there.
+
+What the board run adds to section 3.1:
+
+- **The clock in the `.hwh` reaches the hardware.** PYNQ applied the 187.5 MHz design's divisors
+  (8, 1), so a clock chosen with `SOC_PL_MHZ` (#7) is what runs.
+- **Unused PL clocks are turned on.** PL clocks 1 to 3, which neither design enables, were on at
+  100 MHz from the IOPLL after every load, as the code reading predicted.
+- **Two ways of printing the same clock.** PYNQ's `Clocks` prints 99.999 MHz where `ps_check.py`
+  prints 100.000, because PYNQ assumes a 33.333 MHz reference and the `.hwh` says 33.333333. The
+  divisors are identical.
+- **Not yet shown on the board:** a source-PLL mismatch, since no design here uses another PLL
+  (the host tests cover it), and a design that really uses HP0. The first one is #16's DDR
+  reader.
