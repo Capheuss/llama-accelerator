@@ -90,7 +90,8 @@ def check(root: Path, model: bool = False) -> list[str]:
             errors.append(f"{name}: unexpected key '{k}'")
 
     def repo_file(kind: str, rel: object, digest: object, suffix: str) -> bool:
-        """Check one committed file and its hash; True if the path itself is usable."""
+        """Check one committed file and its hash. True only if the file is there, in the repository,
+        so that comparisons between paths (the .bit and .hwh basenames) mean something."""
         if not isinstance(rel, str) or not rel.endswith(suffix):
             errors.append(f"{kind}_path must be a path ending in {suffix}")
             return False
@@ -99,13 +100,14 @@ def check(root: Path, model: bool = False) -> list[str]:
         file = root / rel
         if Path(rel).is_absolute() or ".." in Path(rel).parts:
             errors.append(f"{kind}_path must be relative to the repository root")
-        elif not file.is_file():
+            return False
+        if not file.is_file():
             errors.append(f"{kind}_path: no file at {rel}")
-        else:
-            if is_sha(digest) and sha256_file(file) != digest:
-                errors.append(f"{kind}_sha256 does not match {rel}; rerun scripts/make_submission.py")
-            if git_untracked(root, rel):
-                errors.append(f"{kind}_path: {rel} is not tracked by git, so the grader's clone will not have it")
+            return False
+        if is_sha(digest) and sha256_file(file) != digest:
+            errors.append(f"{kind}_sha256 does not match {rel}; rerun scripts/make_submission.py")
+        if git_untracked(root, rel):
+            errors.append(f"{kind}_path: {rel} is not tracked by git, so the grader's clone will not have it")
         return True
 
     keys(doc, "top level", {"schema_version", "bitstream", "model"}, frozenset({"kernel"}))

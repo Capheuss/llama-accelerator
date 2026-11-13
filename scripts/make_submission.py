@@ -121,14 +121,20 @@ def main() -> int:
         sys.exit("error: --no-kernel and --ko/--dtbo exclude each other")
     if args.ko:
         ko_rel, dtbo_rel = rel(args.ko, root), rel(args.dtbo, root)
-    elif not args.no_kernel and old_k.get("module_path"):
-        ko_rel, dtbo_rel = old_k["module_path"], old_k.get("devicetree_path", "")
+    elif not args.no_kernel and (old_k.get("module_path") or old_k.get("devicetree_path")):
+        missing = [k for k in ("module_path", "devicetree_path") if not old_k.get(k)]
+        if missing:
+            sys.exit(f"error: kernel block is incomplete: {', '.join(missing)} missing; "
+                     "pass --ko and --dtbo, or --no-kernel")
+        ko_rel, dtbo_rel = old_k["module_path"], old_k["devicetree_path"]
     else:
         ko_rel = dtbo_rel = ""
     if ko_rel:
         for r, suffix in ((ko_rel, ".ko"), (dtbo_rel, ".dtbo")):
-            if not (root / r).is_file() or not r.endswith(suffix):
-                sys.exit(f"error: no {suffix} file at {r}")
+            if not r.endswith(suffix):
+                sys.exit(f"error: {r} must end in {suffix}")
+            if not (root / r).is_file():
+                sys.exit(f"error: no file at {r}")
         kernel = {
             "module_path": ko_rel,
             "module_sha256": sha256_file(root / ko_rel),

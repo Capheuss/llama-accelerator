@@ -65,6 +65,19 @@ class CheckSubmission(unittest.TestCase):
             "devicetree_sha256": hashlib.sha256(b"dtbo").hexdigest(),
         }
 
+    def test_bad_bit_path_gives_one_error(self) -> None:
+        """A path outside the repository is reported once, not also as a basename mismatch."""
+        self.doc["bitstream"]["bitstream_path"] = "../elsewhere.bit"
+        errors = self.errors()
+        self.assertTrue(any("bitstream_path must be relative" in e for e in errors), errors)
+        self.assertFalse(any("share a basename" in e for e in errors), errors)
+
+    def test_missing_bit_gives_one_error(self) -> None:
+        self.doc["bitstream"]["bitstream_path"] = "soc/overlay/other.bit"
+        errors = self.errors()
+        self.assertTrue(any("no file at soc/overlay/other.bit" in e for e in errors), errors)
+        self.assertFalse(any("share a basename" in e for e in errors), errors)
+
     def test_kernel_block_valid(self) -> None:
         self.add_kernel()
         self.assertEqual(self.errors(), [])
