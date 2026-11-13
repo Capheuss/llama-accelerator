@@ -15,8 +15,9 @@ the CPU-only submission; llama.cpp does not use it. `llama_accel.*` replaces it 
 accelerator has a bitstream (#17).
 
 These are build outputs, committed because the grader needs them. Replace them only with the
-output of `../vivado/build.tcl` from a committed source state, and say in the PR which commit
-built them, the WNS, and the bitstream hash.
+output of `../vivado/build.tcl` from a committed source state, and commit its `<name>.build.txt`
+with them: it records the commit, whether the tree was clean, the timing and both hashes. Quote it
+in the PR. A `build.txt` saying the tree had uncommitted changes is not a committed source state.
 
 ## Updating submission.json
 

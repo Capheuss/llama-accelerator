@@ -2,8 +2,9 @@
 
 `build.tcl` builds the hardware from a clean clone in batch mode (#7): block design, synthesis,
 implementation, bitstream, `.hwh` and `.xsa` export, and timing, utilization and address-map
-reports in `logs/`. It fails if setup or hold timing is not met, and then does not touch
-`../overlay/`. Run it through the wrapper, which starts Vivado in the background with a log:
+reports in `logs/`. It fails if setup, hold or pulse-width timing is not met (WNS, WHS or TPWS
+below 0), and then copies nothing to `SOC_OVERLAY`. Run it through the wrapper, which starts Vivado
+in the background with a log:
 
 ```sh
 SOC_IP_REPO=<hls project>/solution1/impl/ip soc/vivado/build.sh       # background; prints the log path
@@ -26,7 +27,18 @@ such as the tutorial driver; an IP without one builds the same way.
 
 PL clock 0 (`SOC_PL_MHZ`, default 100) clocks the IP and the interconnects. The grader loads the
 `.hwh` with the `.bit` and sets the PL clocks from it (another team's run came up at 187.5 MHz),
-so `SOC_PL_MHZ` is a real tuning parameter, limited by timing closure. The address map is
+so `SOC_PL_MHZ` is a real tuning parameter, limited by timing closure.
+
+PL clock 0 is the 1500 MHz IOPLL divided by two integers, so ask for a value that divides it:
+100, 125, 136.4, 150, 166.7, 187.5, 214.3, 250, 300 or 375. Anything else fails the build. The
+Ultra96-V2 board preset locks every PS clock divisor (`PSU__OVERRIDE__BASIC_CLOCK`), so setting the
+frequency the usual way (`PL0_REF_CTRL__FREQMHZ`) is ignored and leaves 100 MHz; until #7's review
+every build here was 100 MHz whatever was asked. Clearing the lock is no fix either, because it
+also moves the DDR clock from 266.67 to 262.5 MHz. So `build.tcl` sets PL0's two divisors directly,
+then fails if PL clock 0 is not the requested value or any other PS clock moved. The requested and
+actual clock are in the log and in `<name>.build.txt`.
+
+The address map is
 assigned in the script, not left to automation. Swapping the IP means changing `SOC_IP_REPO`;
 the IP's name and interfaces come from its `component.xml`. Output files are named `SOC_NAME`
 (default `llama_accel`). The header of `build.tcl` lists every parameter, and how to fetch the
@@ -36,4 +48,13 @@ The Vivado project goes in `SOC_BUILD`, default `/misc/scratch/$USER/soc-design/
 scripts refuse a directory outside `/misc/scratch/$USER/` or inside the repository, and Vivado runs
 from there, so its `.Xil/`, journal and pid files never land in the repository or shared scratch.
 
-Record the WNS, the bitstream hash and the source commit for every committed bitstream.
+Every build writes `<name>.build.txt` next to the bitstream: the source commit and whether the
+tree had uncommitted changes, the IP's VLNV, the requested and actual PL clock, WNS, WHS and TPWS,
+and the sha256 of the `.bit` and `.hwh`. It is copied to `SOC_OVERLAY` with them. Commit it with
+any bitstream you commit; it is the evidence `../overlay/README.md` asks for.
+
+`SOC_OVERLAY` defaults to `soc/overlay/` in the checkout, which replaces the committed files of the
+same name. For a test build, point it at scratch (`SOC_OVERLAY=/misc/scratch/$USER/soc-design/build/out`).
+
+With `SOC_HLS_TCL`, `build.sh` deletes the previous `component.xml` before running HLS, so a run
+that does not export the IP fails instead of building the old one.

@@ -41,6 +41,8 @@ run() {
     if [ -n "${SOC_HLS_TCL:-}" ]; then
         # shellcheck disable=SC1091
         source "$xilinx/Vitis_HLS/2022.2/settings64.sh" >/dev/null
+        # Remove the previous export, so the check below means this run exported the IP.
+        rm -f "$SOC_IP_REPO/component.xml"
         echo "build.sh: vitis_hls -f $SOC_HLS_TCL" >> "$log"
         vitis_hls -f "$SOC_HLS_TCL" >> "$log" 2>&1 || { echo "build.sh: vitis_hls failed; vivado exit 1" >> "$log"; return 1; }
         [ -f "$SOC_IP_REPO/component.xml" ] || { echo "build.sh: HLS exported no IP at $SOC_IP_REPO; vivado exit 1" >> "$log"; return 1; }

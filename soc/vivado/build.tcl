@@ -3,7 +3,7 @@
 #   s_axilite slave -> M_AXI_HPM0_FPD, at SOC_REG_BASE (fixed, not left to automation)
 #   m_axi masters   -> S_AXI_HP0_FPD (128 bit), and S_AXI_HP1_FPD for a second master if SOC_HP1=1;
 #                      each sees DDR low at 0x0, 2 GB
-#   interrupt       -> pl_ps_irq0
+#   interrupt       -> pl_ps_irq0, if the IP has one
 # PL clock 0 from the PS feeds the IP and the interconnects.
 #
 #   soc/vivado/build.sh                       (background run with a log; see that file)
@@ -14,7 +14,8 @@
 #   SOC_NAME        output basename (default llama_accel)
 #   SOC_BUILD       work directory (default /misc/scratch/$USER/soc-design/build). Must be under
 #                   /misc/scratch/$USER: tool projects never go in the repository or shared scratch.
-#   SOC_OVERLAY     where .bit and .hwh are copied (default soc/overlay/ in this repository)
+#   SOC_OVERLAY     where .bit, .hwh and .build.txt are copied (default soc/overlay/ in this
+#                   repository, which replaces the committed files of the same name)
 #   SOC_LOGS        where reports go (default logs/ in this repository)
 #   SOC_REG_BASE    register window base (default 0xA0000000), SOC_REG_RANGE (default 64K)
 #   SOC_PL_MHZ      PL clock 0 in MHz (default 100)
@@ -26,7 +27,11 @@
 #       https://github.com/Xilinx/XilinxBoardStore.git /misc/scratch/$USER/soc-design/XilinxBoardStore
 #   git -C /misc/scratch/$USER/soc-design/XilinxBoardStore sparse-checkout set boards/Avnet/ultra96v2
 #
-# Fails (non-zero exit) on any implementation error or if setup or hold timing is not met.
+# Writes $SOC_BUILD/<name>.build.txt: source commit (and whether the tree was dirty), IP, clock,
+# timing and the sha256 of the .bit and .hwh. It goes into SOC_OVERLAY with them.
+#
+# Fails (non-zero exit) on any implementation error, or if setup, hold or pulse-width timing is not
+# met. Then nothing is copied to SOC_OVERLAY; the bitstream and build.txt stay in SOC_BUILD.
 
 proc env_or {name default} {
     if {[info exists ::env($name)] && $::env($name) ne ""} { return $::env($name) }
@@ -92,8 +97,41 @@ set_property -dict [list \
     CONFIG.PSU__USE__M_AXI_GP0 {1} CONFIG.PSU__USE__M_AXI_GP1 {0} CONFIG.PSU__USE__M_AXI_GP2 {0} \
     CONFIG.PSU__USE__S_AXI_GP2 {0} CONFIG.PSU__USE__S_AXI_GP3 {0} \
     CONFIG.PSU__USE__IRQ0 {1} \
-    CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ $pl_mhz \
 ] $ps
+
+# PL clock 0. The Ultra96-V2 preset sets PSU__OVERRIDE__BASIC_CLOCK 1, which freezes every clock
+# divisor: FREQMHZ is then stored but ignored, and pl_clk0 stays at 100 MHz whatever is asked.
+# Clearing the override is no fix: it recomputes the other PS clocks too (DDR moves from 266.67 to
+# 262.5 MHz). So keep the override and set PL0's two divisors from its source PLL, then check the
+# PL clock is what was asked and that no other PS clock moved.
+proc ps_clocks {ps} {
+    set r {}
+    foreach p [lsearch -all -inline [list_property $ps] *ACT_FREQMHZ] {
+        if {$p ne "CONFIG.PSU__CRL_APB__PL0_REF_CTRL__ACT_FREQMHZ"} { dict set r $p [get_property $p $ps] }
+    }
+    return $r
+}
+set k   CONFIG.PSU__CRL_APB__PL0_REF_CTRL
+set src [expr {[get_property ${k}__ACT_FREQMHZ $ps] * [get_property ${k}__DIVISOR0 $ps] * [get_property ${k}__DIVISOR1 $ps]}]
+set best {}
+for {set d1 1} {$d1 <= 63} {incr d1} {
+    for {set d0 1} {$d0 <= 63} {incr d0} {
+        set err [expr {abs($src / ($d0 * $d1) - $pl_mhz)}]
+        if {$best eq {} || $err < [lindex $best 0] - 1e-9} { set best [list $err $d0 $d1] }
+    }
+}
+lassign $best -> d0 d1
+set before [ps_clocks $ps]
+set_property -dict [list ${k}__DIVISOR0 $d0 ${k}__DIVISOR1 $d1 ${k}__FREQMHZ $pl_mhz] $ps
+dict for {p f} [ps_clocks $ps] {
+    if {abs($f - [dict get $before $p]) > 0.001} { error "setting PL clock 0 moved $p from [dict get $before $p] to $f MHz" }
+}
+set pl_act [get_property CONFIG.PSU__CRL_APB__PL0_REF_CTRL__ACT_FREQMHZ $ps]
+set pl_pin [expr {[get_property CONFIG.FREQ_HZ [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]] / 1.0e6}]
+puts "build.tcl: PL clock 0 requested $pl_mhz MHz, actual $pl_act MHz ($src MHz / $d0 / $d1), pl_clk0 pin $pl_pin MHz"
+if {abs($pl_act - $pl_mhz) > 0.005 * $pl_mhz || abs($pl_pin - $pl_act) > 0.01} {
+    error "PL clock 0 is $pl_act MHz (pin $pl_pin MHz), not the requested $pl_mhz MHz; pick a value $src MHz divides into, such as 100, 125, 150, 187.5, 214.3 or 250"
+}
 
 set ip [create_bd_cell -type ip -vlnv $vlnv ${v(name)}_0]
 set slaves  [get_bd_intf_pins -of_objects $ip -filter {MODE == Slave && VLNV =~ "*:aximm_rtl:*"}]
@@ -115,9 +153,12 @@ if {$hp1 && [llength $masters] < 2} {
     puts "build.tcl: SOC_HP1=1 but the IP has [llength $masters] master(s); S_AXI_HP1_FPD enabled, unconnected"
 }
 
-set clk "/zynq_ultra_ps_e_0/pl_clk0 ($pl_mhz MHz)"
+# pl_clk0 is the only clock in the design, so Auto picks it. Naming it would mean matching the
+# label Vivado shows ("pl_clk0 (<N> MHz)"), which differs from SOC_PL_MHZ when the PLL rounds.
+# The check after automation makes sure every clock input really is on pl_clk0.
+set clk Auto
 apply_bd_automation -rule xilinx.com:bd_rule:axi4 -config [list \
-    Clk_master Auto Clk_slave $clk Clk_xbar $clk \
+    Clk_master $clk Clk_slave $clk Clk_xbar $clk \
     Master /zynq_ultra_ps_e_0/M_AXI_HPM0_FPD Slave [get_property PATH $slaves] \
     ddr_seg Auto intc_ip {New AXI Interconnect} master_apm 0] $slaves
 foreach m $masters port $hp_ports {
@@ -134,6 +175,11 @@ if {[llength $irq] == 1} {
     error "$vlnv has [llength $irq] interrupt pins; expected at most one"
 } else {
     puts "build.tcl: $vlnv has no interrupt pin; pl_ps_irq0 left unconnected"
+}
+
+set pl_clk_net [get_bd_nets -of_objects [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]]
+foreach p [get_bd_pins -of_objects [get_bd_cells] -filter {TYPE == clk && DIR == I}] {
+    if {[get_bd_nets -quiet -of_objects $p] ne $pl_clk_net} { error "clock input $p is not on pl_clk0" }
 }
 
 # --- fixed address map ------------------------------------------------------------------------
@@ -180,9 +226,11 @@ if {[get_property PROGRESS [get_runs impl_1]] ne "100%" || [string match "*ERROR
 open_run impl_1
 report_timing_summary -file $logs/${name}_timing.rpt
 report_utilization -file $logs/${name}_utilization.rpt
-set wns [get_property STATS.WNS [get_runs impl_1]]
-set whs [get_property STATS.WHS [get_runs impl_1]]
-puts "build.tcl: WNS $wns ns, WHS $whs ns"
+set wns  [get_property STATS.WNS [get_runs impl_1]]
+set whs  [get_property STATS.WHS [get_runs impl_1]]
+set tpws [get_property STATS.TPWS [get_runs impl_1]]
+set met  [expr {$wns >= 0 && $whs >= 0 && $tpws >= 0}]
+puts "build.tcl: WNS $wns ns, WHS $whs ns, TPWS $tpws ns"
 
 set bit [glob $proj/vivado_$name.runs/impl_1/*.bit]
 set hwh [glob $proj/vivado_$name.gen/sources_1/bd/soc_bd/hw_handoff/*.hwh]
@@ -190,9 +238,27 @@ file copy -force $bit $build/$name.bit
 file copy -force $hwh $build/$name.hwh
 write_hw_platform -fixed -include_bit -force -file $build/$name.xsa
 
-if {$wns < 0 || $whs < 0} {
-    error "timing not met (WNS $wns ns, WHS $whs ns); bitstream left in $build, not copied to $overlay"
+# Build record: what built this bitstream, for a PR that commits it (soc/overlay/README.md).
+proc sha256 {f} { return [lindex [exec sha256sum $f] 0] }
+if {[catch {exec git -C $repo rev-parse HEAD} commit]} { set commit "unknown (not a git checkout)" }
+if {[catch {exec git -C $repo status --porcelain --untracked-files=no} changes]} { set changes "?" }
+set record $build/$name.build.txt
+set fh [open $record w]
+puts $fh "name:        $name"
+puts $fh "built:       [clock format [clock seconds] -gmt 1 -format {%Y-%m-%dT%H:%M:%SZ}] on [info hostname], Vivado [version -short]"
+puts $fh "commit:      $commit[expr {$changes eq {} ? {} : { (tree had uncommitted changes)}}]"
+puts $fh "ip:          $vlnv"
+puts $fh "ip_repo:     $ip_repo"
+puts $fh "pl_clk0:     requested $pl_mhz MHz, actual $pl_act MHz"
+puts $fh "register:    $reg_base, $reg_rng; HP1 $hp1"
+puts $fh "timing:      WNS $wns ns, WHS $whs ns, TPWS $tpws ns: [expr {$met ? {met} : {NOT MET}}]"
+puts $fh "bit sha256:  [sha256 $build/$name.bit]"
+puts $fh "hwh sha256:  [sha256 $build/$name.hwh]"
+close $fh
+puts [exec cat $record]
+
+if {!$met} {
+    error "timing not met (WNS $wns ns, WHS $whs ns, TPWS $tpws ns); bitstream and $name.build.txt left in $build, nothing copied to $overlay"
 }
-file copy -force $build/$name.bit $overlay/$name.bit
-file copy -force $build/$name.hwh $overlay/$name.hwh
-puts "build.tcl: $overlay/$name.bit and $name.hwh written; xsa $build/$name.xsa; reports in $logs"
+foreach ext {bit hwh build.txt} { file copy -force $build/$name.$ext $overlay/$name.$ext }
+puts "build.tcl: $overlay/$name.{bit,hwh,build.txt} written; xsa $build/$name.xsa; reports in $logs"

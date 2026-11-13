@@ -19,7 +19,7 @@ source /usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/settings64.sh
 vitis_hls -f soc/hls/hls_macc/run_hls.tcl -l logs/hls_macc_hls.log
 source /usr/local/packages/Xilinx_2022.2/Vivado/2022.2/settings64.sh
 SOC_IP_REPO=/misc/scratch/$USER/soc-design/build/hls_macc/solution1/impl/ip SOC_NAME=hls_macc \
-    soc/vivado/build.sh --fg
+    SOC_OVERLAY=/misc/scratch/$USER/soc-design/build/out soc/vivado/build.sh --fg
 ```
 
 - The tutorial's GUI steps are scripted: HLS in `run_hls.tcl`, Vivado in the general
