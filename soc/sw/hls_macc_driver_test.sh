@@ -1,10 +1,12 @@
 #!/bin/bash
 # #6: tutorial driver and example on the board, using PYNQ's device-tree node for the PL.
 #   sudo ./hls_macc_driver_test.sh
-# Needs fpga_drv.ko and example in this directory (see BRINGUP.md), and hls_macc.bit/.hwh plus
-# hls_macc_load_test.sh in ../overlay. Loads a bitstream and a kernel module on the shared board.
-# The PL node a0000000.fabric is moved from uio_pdrv_genirq to fpga_drv for the test and put back
-# on exit, whatever happens. Writes hls_macc_driver_test.log next to itself.
+# Needs, all in this script's directory (BRINGUP.md 2.4 has the staging commands):
+#   hls_macc_load_test.sh, hls_macc.bit, hls_macc.hwh, fpga_drv.ko (built for this kernel), example
+# Loads a bitstream and a kernel module on the shared board. Every input is checked before the
+# board is touched. The PL node a0000000.fabric is moved from uio_pdrv_genirq to fpga_drv for the
+# test and put back on exit; if that fails, it says RESTORE FAILED and exits 3.
+# Writes hls_macc_driver_test.log next to itself.
 set -u
 cd "$(dirname "$0")"
 exec > >(tee hls_macc_driver_test.log) 2>&1
@@ -14,25 +16,59 @@ DEV=/sys/bus/platform/devices/$NODE
 UIO=/sys/bus/platform/drivers/uio_pdrv_genirq
 irq_count() { awk '$1 == "53:" { print $2 + $3 + $4 + $5 }' /proc/interrupts; }
 section() { echo; echo "== $*"; }
+driver_of() { basename "$(readlink "$DEV/driver" 2>/dev/null)" 2>/dev/null; }
+stop() { echo "FAIL: $*"; exit 2; }
 
 restore() {
+    local rc=$? ok=1
     section "restore"
-    lsmod | grep -q '^fpga_drv' && rmmod fpga_drv && echo "rmmod fpga_drv: ok"
+    if lsmod | grep -q '^fpga_drv '; then
+        if rmmod fpga_drv; then echo "rmmod fpga_drv: ok"; else echo "rmmod fpga_drv: FAILED"; ok=0; fi
+    fi
     echo > "$DEV/driver_override"
     [ -e "$DEV/driver" ] || echo "$NODE" > "$UIO/bind"
-    echo "$NODE driver: $(basename "$(readlink "$DEV/driver")") (override: $(cat "$DEV/driver_override"))"
+    local drv
+    drv=$(driver_of)
+    echo "$NODE driver: ${drv:-none} (override: $(cat "$DEV/driver_override"))"
     echo "uio4 name: $(cat /sys/class/uio/uio4/name 2>/dev/null || echo missing)"
-    lsmod | grep -E '^fpga_drv' || echo "fpga_drv not loaded"
+    lsmod | grep -E '^fpga_drv ' || echo "fpga_drv not loaded"
+    if [ "$drv" != uio_pdrv_genirq ]; then
+        echo "RESTORE FAILED: $NODE is on '${drv:-no driver}', not uio_pdrv_genirq."
+        echo "  By hand: stop anything holding /dev/fpga, rmmod fpga_drv,"
+        echo "  echo > $DEV/driver_override; echo $NODE > $UIO/bind"
+        ok=0
+    fi
+    [ $ok -eq 1 ] || exit 3
+    exit $rc
 }
 
 echo "== $(date -u +%FT%TZ) on $(hostname), kernel $(uname -r)"
-sha256sum fpga_drv.ko example
-echo "module vermagic: $(modinfo -F vermagic ./fpga_drv.ko)"
-echo "$NODE driver before: $(basename "$(readlink "$DEV/driver")")"
+
+section "check inputs (nothing on the board is changed yet)"
+for f in hls_macc.bit hls_macc.hwh fpga_drv.ko; do [ -f "$f" ] || stop "missing $f"; done
+for f in hls_macc_load_test.sh example; do [ -x "$f" ] || stop "missing or not executable: $f"; done
+vermagic=$(modinfo -F vermagic ./fpga_drv.ko) || stop "modinfo cannot read fpga_drv.ko"
+case "$vermagic" in
+    "$(uname -r) "*) ;;
+    *) stop "fpga_drv.ko is for '$vermagic', this kernel is $(uname -r) (build it with build_fpga_drv.sh)" ;;
+esac
+[ -e "$DEV" ] || stop "no $DEV on this image"
+[ "$(driver_of)" = uio_pdrv_genirq ] || stop "$NODE is on '$(driver_of)', expected uio_pdrv_genirq (another test running?)"
+lsmod | grep -q '^fpga_drv ' && stop "fpga_drv is already loaded"
+sha256sum hls_macc.bit hls_macc.hwh fpga_drv.ko example
+echo "module vermagic: $vermagic"
+echo "$NODE driver before: $(driver_of)"
 grep -E '^ *53:' /proc/interrupts
 
 section "load the bitstream (hls_macc_load_test.sh)"
-(cd ../overlay && ./hls_macc_load_test.sh) | grep -E "Overlay loaded|MAC test|fpga_manager after" || { echo "FAIL: bitstream load"; exit 1; }
+load=$(./hls_macc_load_test.sh); load_rc=$?
+echo "$load" | grep -E "Overlay loaded|MAC test|fpga_manager after|FAIL|Error"
+# Only a clean load lets the driver touch 0xA0000000: an unconfigured PL address can hang the bus.
+if [ $load_rc -ne 0 ] || ! grep -qx 'MAC test: PASS' <<<"$load" ||
+    ! grep -qx 'fpga_manager after: operating' <<<"$load"; then
+    echo "FAIL: bitstream load (exit $load_rc; see hls_macc_load_test.log)"
+    exit 1
+fi
 
 trap restore EXIT
 section "move $NODE to fpga_drv and insmod"

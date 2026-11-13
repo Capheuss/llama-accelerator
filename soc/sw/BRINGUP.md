@@ -90,8 +90,34 @@ echo > /sys/bus/platform/devices/a0000000.fabric/driver_override
 echo a0000000.fabric > /sys/bus/platform/drivers/uio_pdrv_genirq/bind
 ```
 
-`soc/sw/hls_macc_driver_test.sh` does all of this as root, and its exit trap always puts the node
-back on UIO.
+`soc/sw/hls_macc_driver_test.sh` does all of this as root:
+
+- It checks every input first: the files, and that `fpga_drv.ko`'s vermagic matches `uname -r`.
+  It also checks the node is on UIO and `fpga_drv` is not loaded. Nothing on the board changes
+  if one fails.
+- It runs `hls_macc_load_test.sh` and goes on only if that exits 0 with `MAC test: PASS` and
+  `fpga_manager after: operating`. The driver never touches `0xA0000000` without a configured PL.
+- Its exit trap puts the node back on UIO. If it cannot (for example `rmmod` fails because
+  something holds `/dev/fpga`), it prints `RESTORE FAILED`, the commands to fix it by hand, and
+  exits 3.
+
+Everything goes in one directory on the board. From the repository root on LRC, after
+`soc/sw/build_fpga_drv.sh`:
+
+```sh
+d=<you>/hls_macc_test                 # your own directory on the board, relative to ~xilinx
+b=/misc/scratch/$USER/soc-design/board_app
+ssh ultra96 "mkdir -p $d"
+scp soc/sw/hls_macc_driver_test.sh soc/sw/hls_macc_load_test.sh \
+    soc/overlay/hls_macc.bit soc/overlay/hls_macc.hwh \
+    $b/fpga_drv.ko $b/example.c ultra96:$d/
+ssh ultra96 "cd $d && gcc -O2 -Wall example.c -o example"
+ssh -t ultra96 "sudo ~/$d/hls_macc_driver_test.sh"   # announce first: it loads a bitstream
+ssh ultra96 "tail -F ~/$d/hls_macc_driver_test.log"  # to follow along from another terminal
+```
+
+To test another bitstream with the same IP (for example one built by `soc/vivado/build.sh`),
+copy its `.bit` and `.hwh` over `hls_macc.bit` and `hls_macc.hwh` in that directory.
 
 ### 2.5 Result
 
