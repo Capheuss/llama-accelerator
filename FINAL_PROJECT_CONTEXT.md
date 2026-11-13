@@ -60,6 +60,10 @@ and don't guess what it would contain.
     group `soc`, dated 2026-10-27), and `cmp` shows all three are byte-identical to the copies
     in this repo (`submission.json`, `submission.schema.json`, `scripts/make_submission.py`).
     Re-run that `cmp` if the course announces a schema change.
+    **Extended 2026-11-13:** the grader now accepts an optional `kernel` block (below), which the
+    course copies do not have yet. Our `submission.schema.json`, `scripts/make_submission.py`
+    (`--ko`, `--dtbo`, `--no-kernel`) and `scripts/check_submission.py` add it, so `cmp` against
+    the course copies no longer matches, by design. Take the course's version when it is updated.
   - **Model in `submission.json` (verified 2026-11-11):** Qwen2.5-0.5B-Instruct Q8_0, the
     official file, pinned to Hugging Face commit `9217f5db` so a re-upload cannot change it.
     An anonymous download is 675,710,816 bytes with SHA-256 `ca59ca7f…844e`, matching the
@@ -77,8 +81,21 @@ and don't guess what it would contain.
     score, with the commit it graded, on the issue for that submission.
   - **Graded-path constraints (course administrators and course discussion, 2026-11-12):**
     - We get **no sudo** and no setup step: the grader loads our `.bit` and `.hwh` as a PYNQ
-      overlay and nothing else. No kernel module and no interrupt handler. A device-tree overlay
-      (`.dtbo`) might be allowed later, but only by working it out with the course staff.
+      overlay, and nothing else unless `submission.json` asks for it.
+    - **Kernel module and device tree overlay: allowed since 2026-11-13** (course staff, by email).
+      Commit the `.ko` and `.dtbo` and add the optional block to `submission.json`:
+      ```json
+      "kernel": {
+        "module_path": "driver/accel.ko",
+        "module_sha256": "<64 lowercase hex>",
+        "devicetree_path": "driver/accel.dtbo",
+        "devicetree_sha256": "<64 lowercase hex>"
+      }
+      ```
+      The grader then `insmod`s the module and applies the `.dtbo`. So a driver, an interrupt
+      handler and driver-allocated DMA memory are possible on the graded path. Not yet known:
+      the grader's exact kernel release (the module's vermagic must match), the order relative
+      to the bitstream load, and whether the module is removed after each run (asked).
     - **`llama-server` itself runs as root.** So `/dev/mem`, huge pages and `/proc/self/pagemap`
       work from inside it, and it may allocate contiguous CMA regions.
     - The accelerator must be a **bus master** that does the work from DDR on its own, and all of

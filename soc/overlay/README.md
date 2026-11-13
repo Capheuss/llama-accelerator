@@ -36,5 +36,13 @@ python3 scripts/make_submission.py --bit soc/overlay/llama_accel.bit \
 python3 scripts/check_submission.py --model   # also downloads the model and checks its hash
 ```
 
+If the design needs a kernel module, commit the `.ko` and its device tree overlay `.dtbo` too, and
+name both once (the grader `insmod`s the module, then applies the overlay):
+
+```sh
+python3 scripts/make_submission.py --ko <path>.ko --dtbo <path>.dtbo   # later reruns rehash them
+python3 scripts/make_submission.py --no-kernel                         # drop the kernel block
+```
+
 Without `--model-sha256` the generator downloads the model to hash it. Pin Hugging Face URLs to
 a commit (`/resolve/<commit>/`, not `/resolve/main/`) so a re-upload cannot change the file.
