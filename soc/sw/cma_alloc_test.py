@@ -3,10 +3,12 @@
 
 Team board check for the driver-allocated weight buffer (PLAN.md section 5.4).
 
-    sudo python3 cma_alloc_test.py [MB ...]          default: 128 512 700 960
+    sudo python3 cma_alloc_test.py [MB ...]          default: 128 512 700
 
 Uses DMA_HEAP_IOCTL_ALLOC on /dev/dma_heap/reserved (the kernel's default CMA area). Each buffer
-is released (its fd closed) before the next size is tried, so nothing is left allocated.
+is released (its fd closed) before the next size is tried, so nothing is left allocated. Exit 0 if
+every size allocated. To probe the limit, pass larger sizes (960 MB failed on our board): the last
+line reports the largest size that worked.
 """
 import fcntl
 import os
@@ -33,12 +35,13 @@ def cma_free_kb() -> int:
 
 
 def main() -> int:
-    sizes = [int(a) for a in sys.argv[1:]] or [128, 512, 700, 960]
+    sizes = [int(a) for a in sys.argv[1:]] or [128, 512, 700]
     with open("/proc/meminfo") as fh:
         cma = " / ".join(ln.split()[1] + " kB" for ln in fh if ln.startswith("Cma"))
     out(f"cma_alloc_test: {HEAP}, CmaTotal/CmaFree before: {cma}")
     heap = os.open(HEAP, os.O_RDWR | os.O_CLOEXEC)
     failures = 0
+    largest = 0
     for mb in sizes:
         buf = bytearray(struct.pack(FMT, mb << 20, 0, os.O_RDWR | os.O_CLOEXEC, 0))
         t0 = time.time()
@@ -52,9 +55,11 @@ def main() -> int:
         fd = struct.unpack(FMT, buf)[1]
         held = cma_free_kb()
         os.close(fd)
+        largest = max(largest, mb)
         out(f"  {mb:5d} MB: ok in {dt:.2f} s (CmaFree while held {held} kB, after release {cma_free_kb()} kB)")
     os.close(heap)
-    out(f"cma_alloc_test: {'PASS' if failures == 0 else f'FAIL, {failures} sizes'}; CmaFree now {cma_free_kb()} kB")
+    verdict = "PASS" if failures == 0 else f"{failures} of {len(sizes)} sizes did not allocate"
+    out(f"cma_alloc_test: {verdict}; largest that allocated: {largest} MB; CmaFree now {cma_free_kb()} kB")
     return 1 if failures else 0
 
 

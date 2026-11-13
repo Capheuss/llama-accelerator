@@ -290,8 +290,9 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
     0x3D800000 to 0x7D800000, inside the 2 GB of DDR the HP ports address.
   - [M 2026-11-13, `soc/sw/cma_alloc_test.py` (run as root), one buffer at a time from `/dev/dma_heap/reserved`, with
     `hls_macc` loaded]: 128 MB in 0.04 s, 512 MB in 0.17 s, **700 MB in 0.27 s**, and 960 MB
-    failed (`-EBUSY`, pages that could not be migrated; XRT also allocates from CMA when a
-    bitstream loads). The usable maximum lies between 700 and 960 MB.
+    failed with `-EBUSY`, which means some pages in the region could not be migrated. A likely
+    holder is XRT, which logs that it allocates from CMA when a bitstream loads (`[drm] ... Will
+    allocate memory from CMA`); not confirmed. The usable maximum lies between 700 and 960 MB.
   - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
     `uEnv.txt` from the SD card's FAT boot partition on any computer.
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
