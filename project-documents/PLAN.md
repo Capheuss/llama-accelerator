@@ -58,7 +58,7 @@ The two findings that shape the plan:
 | CPU frequency steps | 300, 400, 600, 1200 MHz; governor `userspace` |
 | **Current state** | **CPU 0 only online, at 300 MHz** (the Lab 1 profiling setting; uptime 67 days) |
 | Memory | 1986 MB total, about 1640 MB available, no swap |
-| CMA | 128 MB total (`CONFIG_CMA_SIZE_MBYTES=128`), no `cma=` on the kernel command line |
+| CMA | 128 MB total (`CONFIG_CMA_SIZE_MBYTES=128`), no `cma=` on the kernel command line. **The grader's board has 1 GB** (`CmaTotal` in our graded `soc_diag.txt`, 2026-11-13) |
 | OS | PYNQ Linux 3.0 (Ubuntu 22.04 base), kernel `5.15.19-xilinx-v2022.1`, image "Ultra96-PYNQ 2023_03_18" |
 | Python | 3.10.4; PYNQ 3.0.1 in `/usr/local/share/pynq-venv` (system `python3` cannot import it) |
 | FPGA loading | `fpga_manager/fpga0` present; device-tree overlay configfs present; `CONFIG_OF_OVERLAY=y` |
@@ -279,7 +279,7 @@ which Lab 3 extra credit 3(f) already modeled.
 | Decision | Recommendation | Tradeoff |
 | --- | --- | --- |
 | Where weights live | **Copy all eligible weight tensors once at model load into physically pinned memory, in an accelerator-friendly layout** (row-aligned, scales separated from values). The accelerator reads them by physical address | Costs load time (about 0.7 GB copied once) and memory (the GGUF stays in page cache, which the kernel can evict). In return the hot path has no copies, and the hardware needs no 34-byte block parser |
-| How to get pinned physical memory | **2 MB huge pages plus `/proc/self/pagemap`**, with a small chunk table in the accelerator that translates a job's offset to a physical address. `llama-server` reserves the pages itself at start (`/proc/sys/vm/nr_hugepages`), which needs root but no kernel, device-tree or boot change, and so fits the no-setup-script rule | More logic than one contiguous buffer, and bursts must split at chunk boundaries. The alternative, a 700 MB contiguous region, needs `cma=` on the kernel command line or a reserved-memory node, and CMA is 128 MB today. We cannot change boot settings on the grader's board |
+| How to get pinned physical memory | **2 MB huge pages plus `/proc/self/pagemap`**, with a small chunk table in the accelerator that translates a job's offset to a physical address. `llama-server` reserves the pages itself at start (`/proc/sys/vm/nr_hugepages`), which needs root but no kernel, device-tree or boot change, and so fits the no-setup-script rule | More logic than one contiguous buffer, and bursts must split at chunk boundaries. The alternative is one 700 MB contiguous CMA buffer: no chunk table, and the course allows CMA allocations. The grader's board has 1 GB of CMA, but ours has 128 MB, so that path cannot be tested at full size on our board (see below) |
 | Activation and results | Small shared buffers in the same pinned memory; the accelerator reads and writes them as AXI master | Writing 4,864 bytes through AXI-Lite would cost over a thousand register writes per job |
 | Control | Memory-mapped registers from user space through `/dev/mem` | Needs root. A kernel character driver (the Lab 3 and tutorial pattern) adds a system call and an interrupt per job and would have to be inserted on the grader's board, which the no-setup-script rule excludes |
 | Completion | **Poll the status register** in the submitting thread, for DMA and compute alike | Burns one core while waiting. With four cores, the other three are idle during a job anyway, and in MRD mode the single core has nothing else to do. The course confirmed polling is acceptable (section 13). Interrupts are not used on the graded path: they would need a driver or a device-tree overlay, which cannot be installed without sudo |
@@ -296,9 +296,26 @@ interrupt. Root is needed: on our board, as user `xilinx`, `/dev/mem` is `root:k
 `/dev/uio*` and `/dev/dma_heap/*` are `root 0600` [M 2026-11-12], so tests of this path on our board
 run under `sudo`.
 
-Still to confirm, not blocking: that writing `/proc/sys/vm/nr_hugepages` from `llama-server` at
-start counts as allowed, since the course is wary of environment changes beyond the overlay. If it
-does not, the fallback is the CMA the course allows (128 MB on our board, so partial offload).
+**Measured on the grader (our `soc_diag.txt`, shared by the staff 2026-11-13):** the process is
+`root`; `/dev/mem` and `/proc/self/pagemap` open; `nr_hugepages` is writable, with no pages reserved
+yet; `/dev/dma_heap` has `reserved` and `system`; `CmaTotal` is 1 GB; `MemAvailable` is 1.6 GB of
+2 GB. Every mechanism in this table is available there.
+
+Two ways to get the pinned weights, both open until the staff answer the first point:
+
+| Option | For | Against |
+| --- | --- | --- |
+| **Huge pages** (this table) | Works on both boards, so everything we test is what the grader runs. Aayush's helper (#11, #48) already proves it on ours | Needs a chunk table in the accelerator. Writing `nr_hugepages` is a system setting, and the staff are wary of environment changes beyond the overlay: asked, not yet answered. Reserving about 350 contiguous 2 MB pages can fail if memory is fragmented, so the start-up must fall back cleanly |
+| **One CMA buffer** (about 700 MB) | No chunk table: one base address, plain bursts. The course already allows CMA. The grader has 1 GB | Our board has 128 MB, so the full-size path only runs on the grader, where we see no stderr. Getting a physical address needs a driver interface that reports it (PYNQ uses XRT's `zocl`); `dma_heap` buffers do not expose one. Needs the staff to match our board's CMA, or a partial-offload test within 128 MB |
+
+Recommendation: keep huge pages as the primary path, since it is testable end to end, and keep the
+HAL's memory layer able to use one CMA buffer as well. Ask the staff: (a) whether writing
+`nr_hugepages` from `llama-server` is allowed; (b) whether our team board can get the same 1 GB CMA
+as the grader.
+
+**The CPU-only run timed out** (FINAL_PROJECT_CONTEXT.md): 22 of 50 items in an hour, 160 s per
+item. So the accelerator is not only for the speed score: without at least 2.25x the CPU-only speed,
+no submission finishes and none gets a score.
 
 ---
 
@@ -559,8 +576,9 @@ Three parallel tracks so each of us can work independently from day one (week 1 
 | # | Risk | Why it matters | Mitigation and early test |
 | --- | --- | --- | --- |
 | 1 | The accelerator does not beat four NEON cores at full speed | The leaderboard compares speed; Q8_0 traffic is near the DDR limit [E] | B2 measures bandwidth in week 1. Q4_0 and a second HP port are the levers. Worst case we submit the best of CPU-only and accelerated, and the MRD claim, made in MRD mode, still holds |
-| 2 | Two grader details unknown: source build or committed binary, and root for our process | Decides whether the accelerator runs at all when graded | Fallback to CPU is built in. Push a CPU-only submission with diagnostics in the first days to learn both |
-| 3 | Pinned memory for 0.7 GB of weights | Without it there is no zero-copy path | Huge-page experiment in week 1 with B2. Fallbacks: larger CMA by boot argument, or the smaller Q4_0 model |
+| 2 | ~~Two grader details unknown: source build or committed binary, and root for our process~~ Resolved 2026-11-13: built from source, runs as root (section 13) | | |
+| 2a | CPU-only does not finish the benchmark in the 1-hour limit at the graded speed (measured: 22 of 50 items) | No score at all until the accelerator gives at least 2.25x | The first accelerated submission is the first one that can score. Prioritise end-to-end speed over features for G1 |
+| 3 | Pinned memory for 0.7 GB of weights | Without it there is no zero-copy path | Huge pages (proven on our board, #48; writable on the grader, policy question open). Fallbacks: one CMA buffer (the grader has 1 GB), or the smaller Q4_0 model |
 | 4 | PS configuration after run-time bitstream load (HP width, clocks) | Silent data corruption or a hung master | B2 is a checksum test for exactly this. The tutorial's boot-time flow is the fallback |
 | 5 | Vendor FP cores block ASIC synthesis | Area and power numbers are a graded requirement | Start the DC flow in week 2 on the v1 RTL, not at the end |
 | 6 | One shared board, three people | A bad overlay or a hung job blocks everyone | Board etiquette, a load and unload script, a short booking note in the team channel, host-side tests for everything that does not need hardware |
@@ -633,19 +651,23 @@ Answered on 2026-11-10 and folded into the sections above:
 | Grader build (2026-11-12) | The default CMake flow of our repository; no extra defines | `GGML_SOC_ACCEL` defaults ON (section 6) |
 | Time limit (2026-11-12) | 1 hour per run, not counting download and build (was 30 minutes) | Sections 3.1 and 9.1 |
 | Grader CPU (2026-11-12) | One core at 300 MHz, the MRD configuration; the harness passes `-t 1 -tb 1` | Section 1: the CPU alone is expected to miss 0.5 tok/s here, so the accelerator carries the speed score. Compare against our board's MRD-mode runs |
-| Results | Published daily at <https://github.com/ECE382M-20/results> | Our runs appear under `results/group-2/`; each score is recorded on its submission issue |
+| Results | Published daily at <https://github.com/ECE382M-20/results> | Our runs appear under `results/group-2/`; each score is recorded on its submission issue. A run that times out gets no entry |
+| First graded run and diagnostic (2026-11-13) | Timed out at the 1-hour limit after 22 of 50 items. `soc_diag.txt`: root, `/dev/mem` and `pagemap` open, `nr_hugepages` writable, CMA 1 GB, one core at 300 MHz (FINAL_PROJECT_CONTEXT.md) | Section 5.4: every pinned-memory mechanism is available. Section 10.3: CPU-only cannot score; the accelerator must reach at least 2.25x |
 
 Still open. None of these needs an answer before work starts; each has a task that resolves it:
 
 1. **Source build or committed binary:** resolved. The grader builds from source with our CMake
    defaults (above), then runs `llama-server` from the job directory, one thread, chat mode
    (FINAL_PROJECT_CONTEXT.md). No committed binary is needed.
-2. **Privileges:** resolved. `llama-server` runs as root (above). Left to confirm with the staff:
-   whether reserving huge pages from inside `llama-server` is acceptable (section 5.4).
-3. **Board state:** resolved. The same image and setup as the team boards, run at **one core,
-   300 MHz** (the MRD configuration), and the harness passes `-t 1`.
+2. **Privileges:** resolved, and measured by our diagnostic: root, `/dev/mem`, `pagemap` and
+   `nr_hugepages` all available. Left to confirm with the staff: whether reserving huge pages from
+   inside `llama-server` is acceptable (section 5.4).
+3. **Board state:** mostly the same as the team boards, run at **one core, 300 MHz** (the MRD
+   configuration), and the harness passes `-t 1`. **Except CMA: 1 GB on the grader, 128 MB on our
+   board.** Ask whether ours can match (section 5.4).
 4. **Switching our board between MRD mode and full speed** is approved. Graded numbers are always
    MRD mode (question 3), so compare against our board's MRD runs. It is at one core, 300 MHz
    now; the measurement scripts set and record the mode for every run.
-5. **Our logs:** the grader publishes only the harness's stdout, so our `soc_diag` report never
-   comes back. Ask the staff whether a team can see its own `llama-server` stderr.
+5. **Our logs:** the grader publishes only the harness's stdout, but the staff shared our run's
+   log and `soc_diag.txt` on request (2026-11-13). Ask again when a run needs it; the diagnostic can
+   now be turned off (#5 step 5).
