@@ -1,0 +1,1 @@
+iteration,date,commit,model_file,model_sha256,accel_params,lut,ff,dsp,bram,wns_ns,pred_full_tok_s,full_tok_s,pred_mrd_tok_s,mrd_tok_s,score,peak_rss_mb,run_json,notes
