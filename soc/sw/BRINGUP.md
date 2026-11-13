@@ -233,5 +233,29 @@ ssh ultra96 "cd $d && sed -e 's/\"PSU__USE__S_AXI_GP2\" VALUE=\"0\"/\"PSU__USE__
 ssh -t ultra96 "sudo python3 ~/$d/ps_check.py ~/$d/hp0_64.hwh"   # expect FAIL S_AXI_HP0_FPD, exit 1
 ```
 
-[Pending]: the board run (load, check, restore twice, and the mismatch above). The board is busy
-with profiling as of 2026-11-13.
+### 3.4 Result
+
+[M 2026-11-13 06:30 UTC, PYNQ 3.0.1, kernel `5.15.19-xilinx-v2022.1`, scripts from `96a6f5569`; log
+`~/crodolph/overlay_test/verify_8.log` on the board]. One driver script ran 11 steps, and every
+exit code was the expected one:
+
+| Step | Result |
+| --- | --- |
+| Rounds 1 and 2: `load_overlay.sh hls_macc.bit`, `ps_check.py hls_macc.hwh`, `restore_overlay.sh` | All PASS, 3 checks each: `pl_clk0` IOPLL / 15 / 1 = 100.000 MHz, `M_AXI_HPM0_FPD` and `M_AXI_HPM1_FPD` 128 bit. Loads took 1.42 to 2.13 s |
+| `ps_check.py hp0_64.hwh` (HP0 used at 64 bit in the `.hwh`) | FAIL, exit 1: `S_AXI_HP0_FPD: board read 128 / write 128 bit; .hwh 64 bit` |
+| `load_overlay.sh hls_macc_f187.bit` (the 187.5 MHz build from #55's review) | PASS: `pl_clk0` IOPLL / 8 / 1 = 187.500 MHz, as the `.hwh` says |
+| `ps_check.py hls_macc.hwh` with the 187.5 MHz design loaded | FAIL, exit 1: `pl_clk0` divisors and frequency differ from the 100 MHz `.hwh` |
+| `restore_overlay.sh` | PASS, back to 100 MHz |
+
+What the board run adds to section 3.1:
+
+- **The clock in the `.hwh` reaches the hardware.** PYNQ applied the 187.5 MHz design's divisors
+  (8, 1), so a clock chosen with `SOC_PL_MHZ` (#7) is what runs.
+- **Unused PL clocks are turned on.** PL clocks 1 to 3, which neither design enables, were on at
+  100 MHz from the IOPLL after every load, as the code reading predicted.
+- **Two ways of printing the same clock.** PYNQ's `Clocks` prints 99.999 MHz where `ps_check.py`
+  prints 100.000, because PYNQ assumes a 33.333 MHz reference and the `.hwh` says 33.333333. The
+  divisors are identical.
+- **Not yet shown on the board:** a source-PLL mismatch, since no design here uses another PLL
+  (the host tests cover it), and a design that really uses HP0. The first one is #16's DDR
+  reader.
