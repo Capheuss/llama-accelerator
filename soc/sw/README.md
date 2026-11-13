@@ -17,5 +17,9 @@ The commit it reports is the one at CMake configure time.
 `hls_macc_load_test.sh` (#5, #6) loads `soc/overlay/hls_macc.bit` with PYNQ (as root) and runs
 five multiply-accumulates through the IP's registers. It loads a bitstream, so announce it first.
 
+`build_fpga_drv.sh` (#6) cross-builds the tutorial driver `fpga_drv.ko` on LRC for the board's
+kernel, and `hls_macc_driver_test.sh` runs it with the tutorial's `example` on the board, through
+PYNQ's device-tree node for the PL. Both are described in `BRINGUP.md` section 2.
+
 Anything run on the shared board that loads a bitstream, inserts a module or changes CPU mode
 needs a heads-up in the team channel first (AGENTS.md section 4).
