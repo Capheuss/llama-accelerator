@@ -287,14 +287,17 @@ registers. Everything else (building jobs, polling, fallback) stays in the HAL, 
    our board, #8).
 2. It `insmod`s `soc_accel.ko` and applies `soc_accel.dtbo`, both named in `submission.json`'s
    `kernel` block. The overlay adds one node, compatible `team2,soc-accel`, with the register window
-   (`0xA0000000`, 64 KiB). The probe records the window and creates `/dev/soc_accel`. It touches no
-   hardware, so it is safe whatever order the grader uses for the three steps.
+   (`0xA0000000`, 64 KiB). The probe records the window and creates `/dev/soc_accel`. The grader
+   loads the bitstream before these two steps (confirmed 2026-11-13), but the probe still touches
+   no hardware, so it is also safe on a board where no bitstream is loaded.
 3. At start, the HAL opens `/dev/soc_accel` and asks for a buffer of the size the model needs. The
    driver allocates it from CMA and returns its physical address; `mmap` maps the buffer and the
    register window. The HAL copies and repacks the weights into the buffer once.
 4. Each GEMV: the HAL writes the job registers and polls the status register.
 5. When `llama-server` exits, closing the device frees the buffer. Nothing stays reserved for the
    next run, and no system setting is changed.
+6. The grader then removes the module (confirmed 2026-11-13). Its remove path frees anything still
+   allocated and deletes `/dev/soc_accel`, so the next team's run starts clean.
 
 | Decision | Recommendation | Tradeoff |
 | --- | --- | --- |
@@ -316,8 +319,9 @@ runs as `root`; `/dev/mem` and `/proc/self/pagemap` open; `nr_hugepages` is writ
 
 - ~~The grader's kernel release.~~ Resolved 2026-11-13: the same Ultra96-PYNQ v3.0.1 image and kernel
   as our board, `5.15.19-xilinx-v2022.1` (FINAL_PROJECT_CONTEXT.md).
-- The order of bitstream load, `insmod` and overlay, and whether the module is removed after each
-  run. Asked. The driver must survive repeated load and unload either way.
+- ~~The load order, and whether the module is removed after each run.~~ Resolved 2026-11-13: the
+  bitstream first, then `insmod` and the overlay; the module is removed after the run. Every graded
+  run is one load and unload cycle, so repeated cycles must leave nothing behind (#64 tests three).
 - Whether our node and PYNQ's `fabric` UIO node coexist (above): the first board test of the driver (#64).
 - The uncached copy time against the 300 s start limit: measured at G1.
 
@@ -591,7 +595,7 @@ Three parallel tracks so each of us can work independently from day one (week 1 
 | 2 | ~~Two grader details unknown: source build or committed binary, and root for our process~~ Resolved 2026-11-13: built from source, runs as root (section 13) | | |
 | 2a | CPU-only does not finish the benchmark in the 1-hour limit at the graded speed (measured: 22 of 50 items) | No score at all until the accelerator gives at least 2.25x | The first accelerated submission is the first one that can score. Prioritise end-to-end speed over features for G1 |
 | 3 | Pinned memory for 0.7 GB of weights | Without it there is no zero-copy path | One CMA buffer from our driver: 1 GB of CMA on both boards, 700 MB allocates [M]. Fallbacks: huge pages (#48, needs a chunk table in the IP), or the smaller Q4_0 model |
-| 3a | Our kernel module does not load on the grader (load order, a clash with PYNQ's UIO node) | No accelerator, so no score | The kernel is the same build on both boards (confirmed 2026-11-13), so we build against ours; probe touches no hardware; test `insmod`, overlay and repeated unload on our board; the HAL falls back to the CPU and logs why |
+| 3a | Our kernel module does not load on the grader (a clash with PYNQ's UIO node), or leaves something behind when the grader removes it | No accelerator, so no score | The kernel is the same build on both boards (confirmed 2026-11-13), so we build against ours; probe touches no hardware; test `insmod`, overlay and repeated unload on our board; the HAL falls back to the CPU and logs why |
 | 4 | PS configuration after run-time bitstream load (HP width, clocks) | Silent data corruption or a hung master | B2 is a checksum test for exactly this. The tutorial's boot-time flow is the fallback |
 | 5 | Vendor FP cores block ASIC synthesis | Area and power numbers are a graded requirement | Start the DC flow in week 2 on the v1 RTL, not at the end |
 | 6 | One shared board, three people | A bad overlay or a hung job blocks everyone | Board etiquette, a load and unload script, a short booking note in the team channel, host-side tests for everything that does not need hardware |
@@ -661,7 +665,7 @@ Answered on 2026-11-10 and folded into the sections above:
 | ASIC method | DC with FreePDK45 is acceptable | Section 9 |
 | Availability | Everyone available remotely throughout | Three tracks run in parallel from day one |
 | Grader privileges (2026-11-12) | No sudo, no setup, no kernel module; the bitstream is loaded as a PYNQ overlay (a `.dtbo` may be arranged with the staff). `llama-server` runs as root and may allocate contiguous CMA. The accelerator is a bus master; everything inside the `llama-server` that `benchmark.py` builds and runs; polling is fine for DMA and completion | At the time: `/dev/mem`, huge pages, `pagemap`, polling, no driver. **Superseded** by the kernel-module row below (2026-11-13) |
-| Kernel module (2026-11-13) | Allowed: commit a `.ko` and a `.dtbo` and name them, with their sha256, in an optional `kernel` block of `submission.json`. The grader `insmod`s the module, then applies the overlay | Section 5.4 is now built on it: a driver that allocates the weight buffer from CMA (1 GB on both boards) and gives `llama-server` its physical address, with no `nr_hugepages` change and no chunk table. The grader runs the same kernel as our board, `5.15.19-xilinx-v2022.1` (confirmed 2026-11-13). Still unknown: the load order, and whether the module is removed after a run. Our schema and scripts accept the block (FINAL_PROJECT_CONTEXT.md) |
+| Kernel module (2026-11-13) | Allowed: commit a `.ko` and a `.dtbo` and name them, with their sha256, in an optional `kernel` block of `submission.json`. The grader `insmod`s the module, then applies the overlay | Section 5.4 is now built on it: a driver that allocates the weight buffer from CMA (1 GB on both boards) and gives `llama-server` its physical address, with no `nr_hugepages` change and no chunk table. The grader runs the same kernel as our board, `5.15.19-xilinx-v2022.1` (confirmed 2026-11-13). The grader loads the bitstream first, then `insmod`s the module and applies the overlay, and removes the module after the run (confirmed 2026-11-13). Our schema and scripts accept the block (FINAL_PROJECT_CONTEXT.md) |
 | Grader build (2026-11-12) | The default CMake flow of our repository; no extra defines | `GGML_SOC_ACCEL` defaults ON (section 6) |
 | Time limit (2026-11-12) | 1 hour per run, not counting download and build (was 30 minutes) | Sections 3.1 and 9.1 |
 | Grader CPU (2026-11-12) | One core at 300 MHz, the MRD configuration; the harness passes `-t 1 -tb 1` | Section 1: the CPU alone is expected to miss 0.5 tok/s here, so the accelerator carries the speed score. Compare against our board's MRD-mode runs |
