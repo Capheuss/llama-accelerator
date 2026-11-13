@@ -21,5 +21,10 @@ five multiply-accumulates through the IP's registers. It loads a bitstream, so a
 kernel, and `hls_macc_driver_test.sh` runs it with the tutorial's `example` on the board, through
 PYNQ's device-tree node for the PL. Both are described in `BRINGUP.md` section 2.
 
+`load_overlay.sh <bit>` (#8) loads a bitstream with its `.hwh` the way the grader does (PYNQ
+`Overlay`) and runs `ps_check.py`, which compares the PL clocks and AXI port widths in the PS
+registers with what the `.hwh` expects. `restore_overlay.sh` puts the idle `hls_macc` design
+back. Host test: `python3 soc/sw/test_ps_check.py`. All in `BRINGUP.md` section 3.
+
 Anything run on the shared board that loads a bitstream, inserts a module or changes CPU mode
 needs a heads-up in the team channel first (AGENTS.md section 4).
