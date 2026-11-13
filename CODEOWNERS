@@ -24,6 +24,7 @@
 /soc/sw/hls_macc_load_test.sh   # #5 #6 @Capheuss PYNQ load of hls_macc.bit and a MAC check on the board
 /soc/sw/hls_macc_driver_test.sh # #6 @Capheuss tutorial driver and example on the board
 /soc/sw/build_fpga_drv.sh       # #6 @Capheuss cross-build fpga_drv.ko for the board kernel
+/soc/sw/cma_alloc_test.py       # @Capheuss one-shot CMA allocation sizes on the board (PLAN.md 5.4)
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.

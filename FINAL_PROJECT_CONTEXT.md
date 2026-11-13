@@ -117,9 +117,10 @@ and don't guess what it would contain.
     - The CPU: 1 of 4 cores online, at 299999 kHz, governor `userspace`.
     - Memory:
       - `MemTotal` 2,034,432 kB, `MemAvailable` 1,620,424 kB.
-      - **`CmaTotal` 1,048,576 kB (1 GB), `CmaFree` 267,160 kB.** Our team board has 128 MB, so
-        the grader's board is not identical to ours. `CmaFree` is not the usable limit: idle CMA
-        is lent to movable pages (such as the model's page cache) and migrated back on demand.
+      - **`CmaTotal` 1,048,576 kB (1 GB), `CmaFree` 267,160 kB.** Our team board had 128 MB; it
+        now matches, with `cma=1024M` (2026-11-13, see the team-board item below). `CmaFree` is
+        not the usable limit: idle CMA is lent to movable pages (such as the model's page cache)
+        and migrated back on demand.
       - `HugePages_Total` 0 (none reserved), `Hugepagesize` 2048 kB.
     - Access: `nr_hugepages` and `nr_overcommit_hugepages` writable, `/dev/mem` and
       `/proc/self/pagemap` open, `/dev/dma_heap` has `reserved` and `system`.
@@ -262,6 +263,20 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
   `/misc/scratch/crodolph/tailscale-run/tailscaled.sock`) via
   `ProxyCommand tailscale nc %h %p`. The daemon stops when koopa reboots. If `pgrep tailscaled`
   shows nothing, or the board doesn't answer, ask the user before restarting it.
+- **Team board CMA is 1 GB, like the grader's (2026-11-13):** the kernel image has
+  `CONFIG_CMA_SIZE_MBYTES=128`, so `/boot/uEnv.txt` on the boot partition (`mmcblk0p1`) sets the
+  whole kernel command line, the original one plus `cma=1024M`:
+  `bootargs=root=/dev/mmcblk0p2 rw earlyprintk rootfstype=ext4 rootwait devtmpfs.mount=1 uio_pdrv_genirq.of_id="generic-uio" clk_ignore_unused cma=1024M`.
+  `boot.scr` imports that file if it exists; nothing else on the boot partition changed (copy
+  of `boot.scr` in `~/crodolph/boot-backup-20261113/` on the board).
+  - At boot: `cma: Reserved 1024 MiB at 0x000000003d800000`, so the region spans about
+    0x3D800000 to 0x7D800000, inside the 2 GB of DDR the HP ports address.
+  - [M 2026-11-13, `soc/sw/cma_alloc_test.py` (run as root), one buffer at a time from `/dev/dma_heap/reserved`, with
+    `hls_macc` loaded]: 128 MB in 0.04 s, 512 MB in 0.17 s, **700 MB in 0.27 s**, and 960 MB
+    failed (`-EBUSY`, pages that could not be migrated; XRT also allocates from CMA when a
+    bitstream loads). The usable maximum lies between 700 and 960 MB.
+  - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
+    `uEnv.txt` from the SD card's FAT boot partition on any computer.
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
   memory, installed packages, existing files) is fine. **Ask before** loading bitstreams or overlays,
   inserting kernel modules, rebooting, installing packages, or deleting or overwriting files.
