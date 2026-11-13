@@ -67,20 +67,27 @@ and don't guess what it would contain.
     part stays a placeholder until `soc/overlay/llama_accel.bit` exists.
   - The autograder runs the **Lab 1 benchmark scripts** on the **`main` branch** of the
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
-    branch to skip grading. Every benchmark must finish within **30 minutes**. Scores are
+    branch to skip grading. A run must finish within **1 hour**, not counting download and build
+    (raised from the spec's 30 minutes; course discussion, 2026-11-12). Scores are
     published daily.
   - **Results:** <https://github.com/ECE382M-20/results> (public). `README.md` has the Pareto plot
     and each team's fastest passing run, `summary/` has `leaderboard.json` and `results.csv`, and
     `results/group-N/` has each team's runs. Ours appear under `results/group-2/` once graded; the
     first push (master `334bc973f`, 2026-11-12) was not listed yet when this was written. Record each
     score, with the commit it graded, on the issue for that submission.
-  - **Graded-path constraints (course administrators, 2026-11-12):** the grader has **no sudo**.
-    So nothing can be installed or set up on its board: no kernel module, no interrupt handler, no
-    device-tree or boot change. The accelerator must be a **bus master** that does the work from
-    DDR on its own, and all of its software must be inside the `llama-server` that the benchmark
-    builds and runs (`benchmark.py`). Polling is fine for both DMA and accelerator completion: the
-    CPU is idle while the accelerator works, apart from setting up each job. PLAN.md sections 5.4
-    and 13 have the effect on the design.
+  - **Graded-path constraints (course administrators and course discussion, 2026-11-12):**
+    - We get **no sudo** and no setup step: the grader loads our `.bit` and `.hwh` as a PYNQ
+      overlay and nothing else. No kernel module and no interrupt handler. A device-tree overlay
+      (`.dtbo`) might be allowed later, but only by working it out with the course staff.
+    - **`llama-server` itself runs as root.** So `/dev/mem`, huge pages and `/proc/self/pagemap`
+      work from inside it, and it may allocate contiguous CMA regions.
+    - The accelerator must be a **bus master** that does the work from DDR on its own, and all of
+      its software must be inside the `llama-server` that the benchmark builds and runs
+      (`benchmark.py`). Polling is fine for both DMA and accelerator completion: the CPU is idle
+      while the accelerator works, apart from setting up each job.
+    - **Build:** the grader runs the default CMake flow of our repository: our `CMakeLists.txt`
+      defaults, no extra defines. Anything that must be on in the graded build has to default ON.
+    - PLAN.md sections 5.4, 6 and 13 have the effect on the design.
   - **How the grader runs us [M, from its own logs in the results repository, 2026-11-12]:**
     each published run (`results/group-N/<commit>.json`) keeps the grader's environment and a
     log excerpt. group-9's run at `480ea321` started:
@@ -92,9 +99,8 @@ and don't guess what it would contain.
     - The model is fetched once into a cache named by its SHA-256.
     - The grader loads our bitstream using the `.hwh` (`hwh_used`) and applies its clocks: group-9's
       `fclk0` came up at 187.5 MHz. It also records the IP blocks and the board temperatures.
-    - An accelerator inside `llama-server` can reach the PL there: group-9's bitstream has `gemv_0`
-      and `attn_0`, and scored 41.5 at 7.30 tok/s. Which route it uses, and with what privileges,
-      is not in the log.
+    - An accelerator inside `llama-server` reaches the PL there: group-9's bitstream has `gemv_0`
+      and `attn_0`, and scored 41.5 at 7.30 tok/s.
     - The log is the harness's stdout only (`"source": "stdout"`). The server's stderr and files it
       writes in the job directory (such as `soc_diag.txt`) are not published.
   - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
@@ -198,8 +204,8 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
 - Speed: `decode_tok_s` = total generated tokens / total `predicted_ms` from the server's
   `timings` block. Also reported: prefill tok/s, TTFT, load time and peak RSS (the board has 2 GB).
 - **Each item times out after 60 s and scores 0**, and the hard boot timeout is 300 s. IFEval items generate up to
-  256 tokens, so slow decode costs quality points as well as speed. The spec adds a
-  30-minute limit for the whole run.
+  256 tokens, so slow decode costs quality points as well as speed. The whole run must finish in
+  1 hour, not counting download and build (the spec said 30 minutes; raised on 2026-11-12).
 - Item selection uses a fixed seed (42) over `data/public/`. The autograder's `run.sh` uses a
   `private` split and calls `benchmark.py` with `--chat/--url/--launch-cmd`, plus a per-team
   `submissions/<team>/serve.sh` that starts llama-server on `$PORT`. **This `benchmark.py`
