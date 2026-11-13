@@ -293,9 +293,15 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
     failed with `-EBUSY`, which means some pages in the region could not be migrated. A likely
     holder is XRT, which logs that it allocates from CMA when a bitstream loads (`[drm] ... Will
     allocate memory from CMA`); not confirmed. The usable maximum lies between 700 and 960 MB.
-  - Not yet measured: the same 700 MB with the model in page cache and `llama-server` running. The
-    grader's `CmaFree` was 267 MB at start, so most of its CMA was lent out, and the 960 MB failure
-    shows some pages in the region cannot be moved. Rerun pending (review of #63).
+  - [M 2026-11-13 22:28 UTC, under grader-like load, `hls_macc` loaded, the submission's Qwen2.5-0.5B
+    Q8_0 GGUF on the board]:
+    - Model read into page cache (`CmaFree` 366 MB): **700 MB in 0.72 s**.
+    - `llama-server -m <qwen> -t 1 -tb 1` running, ready, about 990 MB resident (`CmaFree`
+      227 MB, close to the grader's 267 MB): **700 MB in 1.23 s**. The server kept running.
+    - The allocation reclaims file cache to make room: `Cached` fell from 874 to 412 MB, likely
+      including some of the model file's pages, which are reread from disk if needed. With the
+      weights copied into the buffer, the CPU no longer needs those for the copied tensors.
+    - After the server stopped, `CmaFree` was back to 884 MB: nothing stays held.
   - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
     `uEnv.txt` from the SD card's FAT boot partition on any computer.
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
