@@ -37,4 +37,5 @@
 /soc/vivado/build.sh            @Capheuss @vinle0 @AayushMerchant
 /soc/overlay/                   @Capheuss @vinle0 @AayushMerchant
 /soc/tests/                     @Capheuss @vinle0 @AayushMerchant
+/soc/model/iterations.csv       @Capheuss @vinle0 @AayushMerchant
 /soc/sw/BRINGUP.md              @Capheuss @vinle0 @AayushMerchant
