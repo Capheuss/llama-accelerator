@@ -18,9 +18,15 @@ The design is one HLS IP, wired by the interfaces it has:
 | `s_axilite` slave | `M_AXI_HPM0_FPD` through an AXI interconnect | `SOC_REG_BASE`, default `0xA0000000`, 64 KiB |
 | first `m_axi` master | `S_AXI_HP0_FPD`, 128 bit, through a SmartConnect | DDR low, `0x0`, 2 GB |
 | second `m_axi` master (`SOC_HP1=1`) | `S_AXI_HP1_FPD`, 128 bit | DDR low, `0x0`, 2 GB |
-| `interrupt` | `pl_ps_irq0` (GIC SPI 89) | |
+| `interrupt`, if the IP has one | `pl_ps_irq0` (GIC SPI 89) | |
 
-PL clock 0 (`SOC_PL_MHZ`, default 100) clocks the IP and the interconnects. The address map is
+On the graded path nothing services the interrupt: the grader allows no driver or device-tree
+change, so `llama-server` polls (PLAN.md section 5.4). The line is wired only for bring-up tests
+such as the tutorial driver; an IP without one builds the same way.
+
+PL clock 0 (`SOC_PL_MHZ`, default 100) clocks the IP and the interconnects. The grader loads the
+`.hwh` with the `.bit` and sets the PL clocks from it (another team's run came up at 187.5 MHz),
+so `SOC_PL_MHZ` is a real tuning parameter, limited by timing closure. The address map is
 assigned in the script, not left to automation. Swapping the IP means changing `SOC_IP_REPO`;
 the IP's name and interfaces come from its `component.xml`. Output files are named `SOC_NAME`
 (default `llama_accel`). The header of `build.tcl` lists every parameter, and how to fetch the
