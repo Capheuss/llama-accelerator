@@ -247,6 +247,13 @@ exit code was the expected one:
 | `ps_check.py hls_macc.hwh` with the 187.5 MHz design loaded | FAIL, exit 1: `pl_clk0` divisors and frequency differ from the 100 MHz `.hwh` |
 | `restore_overlay.sh` | PASS, back to 100 MHz |
 
+[M 2026-11-13 21:09 UTC, scripts from `c6b509fa1` after #59's review] The same 11 steps passed
+again, plus the review fixes:
+- The log and dump are owned by the sudo user (`xilinx`), not root.
+- `load_overlay.log` ends with the `load_overlay: PASS` line.
+- A non-root run prints `run with sudo` and exits 2.
+- `LOAD_OVERLAY_OUT=out_test` puts both files there.
+
 What the board run adds to section 3.1:
 
 - **The clock in the `.hwh` reaches the hardware.** PYNQ applied the 187.5 MHz design's divisors
