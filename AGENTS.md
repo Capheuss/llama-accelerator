@@ -68,16 +68,22 @@ Working on an issue:
   instead. Before merging, check the PR's sidebar lists no issue to close unless you meant it.
 - Bring `dev` into your branch before asking for review. Resolve conflicts on the branch.
 - Stacked PRs: a PR may target another open PR's branch when its work depends on it. Say so in
-  its body (`Stacked on #N`). Merge the stack base first, and let GitHub retarget:
-  - Merge the base PR with the Merge button, or `gh pr merge <N> --merge` **without**
-    `--delete-branch`. The repository then deletes the branch itself, and GitHub retargets every
-    PR stacked on it to the merged PR's base (`dev`).
-  - Never delete a PR's branch any other way (`gh pr merge --delete-branch`, `git push --delete`,
-    the API). That can close stacked PRs instead: #52 was closed after
-    `gh pr merge 51 --delete-branch`.
-  - After the merge, check each stacked PR is still open and now targets `dev`, then bring `dev`
-    into its branch. Lint runs only on PRs into `dev` or `master`, so this is when a stacked PR
-    first gets its check.
+  its body (`Stacked on #N`). GitHub then treats them as a stack. Merge it base first:
+  - Use the Merge button. `gh pr merge` is refused for a PR in a stack; from the command line use
+    the asynchronous merge API, pinned to the reviewed head:
+    `gh api -X PUT repos/Capheuss/llama-accelerator/pulls/<N>/merge-async -f merge_method=merge -f merge_action=direct_merge -f sha=<head sha>`,
+    then `gh api repos/Capheuss/llama-accelerator/pulls/<N>/merge-async/<uuid>` until it says
+    `merged`. Merging a PR also merges every open PR below it in the stack, so merge the bottom
+    one (the one targeting `dev`) unless the whole stack is approved.
+  - Never pass `--delete-branch` or delete a PR's branch by hand (`git push --delete`, the API).
+    The repository deletes it on merge, and GitHub then **retargets** the next PR to `dev` and
+    **rebases** its branch onto `dev`. Deleting it any other way can close the stacked PR
+    instead: #52 was closed after `gh pr merge 51 --delete-branch`. When #52 merged normally,
+    #55 was retargeted, rebased and its lint check ran.
+  - The rebase rewrites the stacked branch's commits. Anyone with a local copy must take the
+    remote version (`git fetch`, then `git reset --hard origin/<branch>` on a clean checkout)
+    and not push the old history, which the push would reject anyway.
+  - After the merge, check each stacked PR is still open, targets `dev` and passed lint.
   - If one was closed: restore its base branch from the merged PR's page, reopen it, then
     retarget it with `gh pr edit <N> --base dev`.
 
