@@ -8,13 +8,16 @@ The committed hardware build that `submission.json` points at:
 The register header is not here: it is `../golden/soc_accel_regs.h` (#9).
 
 **Now committed:** `hls_macc.bit` and `hls_macc.hwh`, the course tutorial's MAC demo (#5, #6),
-built by `../hls/hls_macc/run_hls.tcl` then `../vivado/hls_macc_bd.tcl`. It is the bitstream for
+built by `../hls/hls_macc/run_hls.tcl` and the tutorial-specific `soc/vivado/hls_macc_bd.tcl` as of
+commit `9cd447d4f` (WNS +6.256 ns; `.bit` sha256 `1d376cb9...2d19`). That script is retired: `../vivado/build.tcl`
+builds the same design, minus the unused `M_AXI_HPM1_FPD` (#7). It is the bitstream for
 the CPU-only submission; llama.cpp does not use it. `llama_accel.*` replaces it once our
 accelerator has a bitstream (#17).
 
 These are build outputs, committed because the grader needs them. Replace them only with the
-output of `../vivado/build.tcl` from a committed source state, and say in the PR which commit
-built them, the WNS, and the bitstream hash.
+output of `../vivado/build.tcl` from a committed source state, and commit its `<name>.build.txt`
+with them: it records the commit, whether the tree was clean, the timing and both hashes. Quote it
+in the PR. A `build.txt` saying the tree had uncommitted changes is not a committed source state.
 
 ## Updating submission.json
 
