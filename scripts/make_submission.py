@@ -10,6 +10,10 @@ you already know the hash.
 
 After rebuilding your bitstream, rerun this script with no arguments to rehash
 the files already named in submission.json.
+
+Team 2 addition (not in the course copy): the optional "kernel" block. Name a
+kernel module and its device tree overlay with --ko and --dtbo (both, together);
+a rerun keeps and rehashes them, and --no-kernel removes the block.
 """
 
 from __future__ import annotations
@@ -60,6 +64,9 @@ def main() -> int:
     ap.add_argument("--hwh", type=Path, help="defaults to <bit basename>.hwh")
     ap.add_argument("--model-url")
     ap.add_argument("--model-sha256", help="skip the download if you know the hash")
+    ap.add_argument("--ko", type=Path, help="kernel module the grader insmods (with --dtbo)")
+    ap.add_argument("--dtbo", type=Path, help="device tree overlay the grader applies (with --ko)")
+    ap.add_argument("--no-kernel", action="store_true", help="remove the kernel block")
     args = ap.parse_args()
 
     root = args.root
@@ -72,6 +79,7 @@ def main() -> int:
             existing = {}
     old_bs = existing.get("bitstream") or {}
     old_m = existing.get("model") or {}
+    old_k = existing.get("kernel") or {}
 
     # --- bitstream ----------------------------------------------------------
     bit_rel = rel(args.bit, root) if args.bit else old_bs.get("bitstream_path")
@@ -105,7 +113,30 @@ def main() -> int:
     else:
         model_sha = sha256_url(url)
 
-    manifest = {
+    # --- kernel module and device tree overlay (optional) ----------------------
+    kernel = None
+    if bool(args.ko) != bool(args.dtbo):
+        sys.exit("error: --ko and --dtbo go together")
+    if args.no_kernel and args.ko:
+        sys.exit("error: --no-kernel and --ko/--dtbo exclude each other")
+    if args.ko:
+        ko_rel, dtbo_rel = rel(args.ko, root), rel(args.dtbo, root)
+    elif not args.no_kernel and old_k.get("module_path"):
+        ko_rel, dtbo_rel = old_k["module_path"], old_k.get("devicetree_path", "")
+    else:
+        ko_rel = dtbo_rel = ""
+    if ko_rel:
+        for r, suffix in ((ko_rel, ".ko"), (dtbo_rel, ".dtbo")):
+            if not (root / r).is_file() or not r.endswith(suffix):
+                sys.exit(f"error: no {suffix} file at {r}")
+        kernel = {
+            "module_path": ko_rel,
+            "module_sha256": sha256_file(root / ko_rel),
+            "devicetree_path": dtbo_rel,
+            "devicetree_sha256": sha256_file(root / dtbo_rel),
+        }
+
+    manifest: dict = {
         "schema_version": 1,
         "bitstream": {
             "bitstream_path": bit_rel,
@@ -118,6 +149,8 @@ def main() -> int:
             "sha256": model_sha,
         },
     }
+    if kernel:
+        manifest["kernel"] = kernel
     out.write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"wrote {out}")
     return 0
