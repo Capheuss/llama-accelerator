@@ -194,8 +194,8 @@ All run as root on the board, from one directory holding the scripts, the `.bit`
 
 | Script | Does |
 | --- | --- |
-| `load_overlay.sh <design.bit>` | Loads it with PYNQ's `Overlay`, as the grader does. Prints both hashes, the FPGA manager state and the PL clocks, then runs `ps_check.py` on the `.hwh`. Exit 0 only if the load worked and the PS matches |
-| `ps_check.py <design.hwh>` | Reads the PL clock and AXI width registers from `/dev/mem`, read-only, PS registers only, and compares them with the `.hwh`. For each clock the design enables: clock on, source PLL, divisors, frequency. For each port it enables: read and write width. Unused clocks and ports are notes. Exit 1 on any mismatch. `--dump regs.json` saves what it read; `--regs regs.json` checks a saved dump |
+| `load_overlay.sh <design.bit>` | Loads it with PYNQ's `Overlay`, as the grader does. Prints both hashes, the FPGA manager state and the PL clocks, then runs `ps_check.py` on the `.hwh`. Exit 0 only if the load worked and the PS matches. Writes `load_overlay.log` and `load_overlay_regs.json` into `$LOAD_OVERLAY_OUT` (default: next to the script), owned by the sudo user |
+| `ps_check.py <design.hwh>` | Reads the PL clock and AXI width registers from `/dev/mem`, read-only, PS registers only, and compares them with the `.hwh`. For each clock the design enables: clock on, source PLL, divisors, frequency. A source PLL in bypass or reset makes the frequency unknown, which fails, since its programmed multiplier no longer applies. For each port it enables: read and write width. Unused clocks and ports are notes. Exit 1 on any mismatch. `--dump regs.json` saves what it read, even when a read fails part way; `--regs regs.json` checks a saved dump |
 | `restore_overlay.sh [design.bit]` | Loads the team's idle design, `hls_macc.bit` by default, and checks it |
 
 There is no unload. The FPGA manager only replaces a full bitstream, and this image has no PYNQ
@@ -205,9 +205,9 @@ that `submission.json` points at: one MAC at `0xA0000000`, PL clock 0 at 100 MHz
 128 bit.
 
 `soc/sw/test_ps_check.py` tests `ps_check.py` on LRC with the committed `hls_macc.hwh` and
-synthetic register dumps: a matching board, a wrong PL clock, a wrong source PLL, a clock that is
-off, HP0 at 64 bit against a 128-bit design and the reverse, a wrong master width, unused ports,
-and bad input. Run it with `python3 soc/sw/test_ps_check.py`.
+synthetic register dumps: a matching board, a wrong PL clock, a wrong source PLL, a bypassed or
+reset PLL, a clock that is off, HP0 at 64 bit against a 128-bit design and the reverse, a wrong master width, unused ports,
+a partial dump after a read error, and bad input. Run it with `python3 soc/sw/test_ps_check.py`.
 
 ### 3.3 On the board
 

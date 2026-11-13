@@ -34,7 +34,9 @@ CRF_APB = 0xFD1A0000
 
 # PL clock control (CRL_APB): SRCSEL [2:0], DIVISOR0 [13:8], DIVISOR1 [21:16], CLKACT [24].
 PL_REF_CTRL = [CRL_APB + 0xC0, CRL_APB + 0xC4, CRL_APB + 0xC8, CRL_APB + 0xCC]
-# Source PLL by SRCSEL value. PLL control: FBDIV [14:8], DIV2 [16], PRE_SRC [22:20] (0 = PS_REF_CLK).
+# Source PLL by SRCSEL value. PLL control: RESET [0], BYPASS [3], FBDIV [14:8], DIV2 [16],
+# PRE_SRC [22:20] (0 = PS_REF_CLK). In bypass or reset the PLL still reads its programmed FBDIV,
+# so the frequency computed from it would be wrong; the check reports it as unknown instead.
 PLL_CTRL = {0: ("IOPLL", CRL_APB + 0x20), 2: ("RPLL", CRL_APB + 0x30), 3: ("DPLL", CRF_APB + 0x2C)}
 SRCSEL = {name: sel for sel, (name, _) in PLL_CTRL.items()}
 
@@ -69,6 +71,15 @@ class Registers:
         self.dump = None if dump is None else {int(k, 16): int(v, 16) for k, v in dump.items()}
         self.read_log: dict[int, int] = {}
         self.fd = -1
+        self.pages: dict[int, mmap.mmap] = {}
+
+    def close(self) -> None:
+        for m in self.pages.values():
+            m.close()
+        self.pages.clear()
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
 
     def read(self, addr: int) -> int:
         if self.dump is not None:
@@ -79,9 +90,10 @@ class Registers:
             if self.fd < 0:
                 self.fd = os.open("/dev/mem", os.O_RDONLY | os.O_SYNC)
             page = addr & ~(mmap.PAGESIZE - 1)
-            with mmap.mmap(self.fd, mmap.PAGESIZE, mmap.MAP_SHARED, mmap.PROT_READ, offset=page) as m:
-                off = addr - page
-                value = int.from_bytes(m[off:off + 4], "little")
+            if page not in self.pages:
+                self.pages[page] = mmap.mmap(self.fd, mmap.PAGESIZE, mmap.MAP_SHARED, mmap.PROT_READ, offset=page)
+            off = addr - page
+            value = int.from_bytes(self.pages[page][off:off + 4], "little")
         self.read_log[addr] = value
         return value
 
@@ -125,9 +137,14 @@ def check_clocks(p: dict[str, str], regs: Registers, rep: Report) -> None:
         sel, d0, d1, on = field(v, 0, 3), field(v, 8, 6), field(v, 16, 6), field(v, 24, 1)
         src_name, pll_addr = PLL_CTRL.get(sel, (f"SRCSEL {sel}", None))
         mhz = None
+        why = "divisor 0" if not (d0 and d1) else "no source PLL"
         if pll_addr is not None and d0 and d1:
             pll = regs.read(pll_addr)
-            if field(pll, 20, 3) == 0:
+            if field(pll, 0, 1) or field(pll, 3, 1):
+                why = f"{src_name} {'in reset' if field(pll, 0, 1) else 'bypassed'}"
+            elif field(pll, 20, 3) != 0:
+                why = f"{src_name} not on PS_REF_CLK"
+            else:
                 mhz = ref * field(pll, 8, 7) / (2 if field(pll, 16, 1) else 1) / (d0 * d1)
         have = f"{src_name} / {d0} / {d1} = {'?' if mhz is None else f'{mhz:.3f}'} MHz, {'on' if on else 'off'}"
         want_src = p.get(f"{k}__SRCSEL", "?")
@@ -145,7 +162,7 @@ def check_clocks(p: dict[str, str], regs: Registers, rep: Report) -> None:
         if (d0, d1) != want_d:
             problems.append("divisors differ")
         if mhz is None:
-            problems.append("frequency unknown (PLL not on PS_REF_CLK or divisor 0)")
+            problems.append(f"frequency unknown ({why})")
         elif abs(mhz - want_mhz) > FREQ_TOLERANCE * want_mhz:
             problems.append("frequency differs")
         msg = f"pl_clk{i}: board {have}; .hwh {want}"
@@ -189,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dump", help="write the registers that were read to this JSON file")
     args = ap.parse_args(argv)
 
+    regs = None
+    rep = Report()
     try:
         params = hwh_ps_parameters(args.hwh)
         dump = None
@@ -196,17 +215,21 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.regs) as fh:
                 dump = json.load(fh)
         regs = Registers(dump)
-        rep = Report()
         out(f"ps_check: {args.hwh} against {'dump ' + args.regs if args.regs else '/dev/mem'}")
         check_clocks(params, regs, rep)
         check_widths(params, regs, rep)
     except (OSError, ValueError, KeyError, ET.ParseError) as e:
         out(f"ps_check: error: {e}", sys.stderr)
         return 2
-    if args.dump:
-        with open(args.dump, "w") as fh:
-            json.dump(regs.saved(), fh, indent=1)
-            fh.write("\n")
+    finally:
+        # Write the dump even after a read error: the registers read so far are what a failure
+        # on the board needs for debugging.
+        if regs is not None:
+            regs.close()
+            if args.dump:
+                with open(args.dump, "w") as fh:
+                    json.dump(regs.saved(), fh, indent=1)
+                    fh.write("\n")
     if rep.failures:
         out(f"ps_check: FAIL, {rep.failures} of {rep.checks} checks")
         return 1

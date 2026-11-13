@@ -6,13 +6,26 @@
 # clock divisors and AXI port widths from the .hwh (soc/sw/BRINGUP.md section 3). Prints both
 # hashes, the FPGA manager state and the PL clocks, then runs ps_check.py on the .hwh.
 # Loads a bitstream on the shared board: announce it first. Safe to repeat; each load replaces the
-# previous design. Writes load_overlay.log next to itself.
+# previous design. Writes load_overlay.log and load_overlay_regs.json into $LOAD_OVERLAY_OUT
+# (default: next to this script), owned by the user who ran sudo.
 # Exit status: 0 loaded and checked, 1 load or check failed, 2 usage.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-exec > >(tee "$here/load_overlay.log") 2>&1
 [ $# -eq 1 ] || { echo "usage: sudo $0 <design.bit>"; exit 2; }
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 2; }
+out=${LOAD_OVERLAY_OUT:-$here}
+mkdir -p "$out" || exit 2
+log=$out/load_overlay.log
+regs=$out/load_overlay_regs.json
+exec > >(tee "$log") 2>&1
+tee_pid=$!
+finish() {
+    # Hand the outputs back to the sudo user, then let tee write its last lines before exiting.
+    [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER": "$log" "$regs" 2>/dev/null
+    exec >&- 2>&-
+    wait "$tee_pid"
+}
+trap finish EXIT
 bit=$(realpath "$1" 2>/dev/null) && [ -f "$bit" ] || { echo "FAIL: no bitstream $1"; exit 2; }
 hwh=${bit%.bit}.hwh
 [ "$bit" != "$hwh" ] && [ -f "$hwh" ] || { echo "FAIL: need ${bit%.bit}.hwh next to the .bit"; exit 2; }
@@ -49,7 +62,7 @@ if [ $load_rc -ne 0 ] || [ "$state" != operating ]; then
 fi
 
 echo; echo "== check (ps_check.py)"
-python3 "$here/ps_check.py" "$hwh" --dump "$here/load_overlay_regs.json"
+python3 "$here/ps_check.py" "$hwh" --dump "$regs"
 check_rc=$?
 
 echo; echo "== result"

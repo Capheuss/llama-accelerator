@@ -134,6 +134,25 @@ class PsCheckTest(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("FAIL  M_AXI_HPM0_FPD: board 64 bit; .hwh 128 bit", out)
 
+    def test_bypassed_or_reset_pll_fails(self) -> None:
+        """A PLL in bypass or reset still reads its programmed FBDIV; the check must not trust it."""
+        iopll = ps_check.CRL_APB + 0x20
+        for bit, word in ((3, "bypassed"), (0, "in reset")):
+            rc, out = self.run_check(HWH, board_regs(**{f"x{iopll:x}": 45 << 8 | 1 << bit}))
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"frequency unknown (IOPLL {word})", out)
+
+    def test_partial_dump_written_on_error(self) -> None:
+        regs = board_regs()
+        del regs[ps_check.AFIFM[0]]                        # read after all the clock registers
+        saved = os.path.join(self.tmp, "partial.json")
+        rc, out = self.run_check(HWH, regs, "--dump", saved)
+        self.assertEqual(rc, 2, out)
+        with open(saved) as fh:
+            partial = json.load(fh)
+        self.assertIn(f"{ps_check.PL_REF_CTRL[0]:#010x}", partial)
+        self.assertNotIn(f"{ps_check.AFIFM[0]:#010x}", partial)
+
     def test_missing_register_is_a_usage_error(self) -> None:
         regs = board_regs()
         del regs[ps_check.CRL_APB + 0x20]
