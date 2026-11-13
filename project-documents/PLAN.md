@@ -28,7 +28,8 @@ read-only inspection of the team board on 2026-11-10.
    `ggml_compute_forward_mul_mat`, behind a CMake option, with CPU fallback. Retire the Lab 3 overlay
    and its hash check.
 4. **Board flow:** run the course tutorial example unchanged first, then our IP with the same
-   structure (HLS IP, AXI-Lite control on HPM0, interrupt on `pl_ps_irq0`) plus an AXI master on HP0.
+   structure (HLS IP, AXI-Lite control on HPM0) plus an AXI master on HP0. The graded path uses no
+   interrupt and no kernel driver: software polls (section 5.4).
    Script Vivado in Tcl.
 5. **Prove the pipeline first:** a CPU-only `llama-server` built from this repo goes through the
    benchmark on the board and through the autograder in the first days. The first design iteration,
@@ -124,7 +125,7 @@ the submitted parameter values.
 | Model is fetched by URL and hash | The schema only requires a direct `https://` URL whose last path segment ends in `.gguf`, plus the SHA-256 of the downloaded file. The file must be downloadable without login, so it cannot sit in this private repo. It does **not** have to be an upstream file: a GGUF we produce ourselves and host in a public Hugging Face repo is valid. Iteration 1 uses the official Qwen file. A self-hosted GGUF is an option from G2 on (section 4.1) | URL matches the schema pattern; an anonymous download from a clean machine gives the hash in `submission.json` |
 | No setup script: the grader loads the bitstream and runs the benchmark | Everything else the accelerator needs (register mapping, pinned memory) is done by `llama-server` itself at start. No kernel module, no device-tree overlay, no boot change on the graded path | A cold-start test on the board: load the bitstream, start `llama-server` with nothing else prepared, run the benchmark |
 | Must build and serve `llama-server` | The Lab 3 HAL only built `llama-cli`. The in-tree HAL sits in `ggml-cpu`, so every tool gets it, including `llama-server` | Benchmark harness run on the board |
-| All benchmarks finish within 30 minutes; 60 s per item; 300 s boot | Budget in section 9.1. Model load, weight repacking and bitstream load must fit in the boot timeout. Any accelerator fault falls back to the CPU instead of hanging | Timed full benchmark runs; a fault-injection test (accelerator absent) must still finish |
+| All benchmarks finish within 1 hour (raised from 30 minutes; download and build not counted); 60 s per item; 300 s boot | Budget in section 9.1. Model load, weight repacking and bitstream load must fit in the boot timeout. Any accelerator fault falls back to the CPU instead of hanging | Timed full benchmark runs; a fault-injection test (accelerator absent) must still finish |
 | Graded from `main` of the Classroom 50 repo | Development happens on `dev` here. Merging a reviewed pull request from `dev` into `master` is a submission: the `Submit` workflow validates `submission.json` and pushes the commit to Classroom 50 `main` (rules in `AGENTS.md`). First submission as early as a valid bitstream exists | The `Submit` run is green, the commit is on Classroom 50 `main`, and a score appears on the daily table |
 | Slides on Canvas, peer report | Milestone M6 (Dec 10) | n/a |
 
@@ -281,15 +282,23 @@ which Lab 3 extra credit 3(f) already modeled.
 | How to get pinned physical memory | **2 MB huge pages plus `/proc/self/pagemap`**, with a small chunk table in the accelerator that translates a job's offset to a physical address. `llama-server` reserves the pages itself at start (`/proc/sys/vm/nr_hugepages`), which needs root but no kernel, device-tree or boot change, and so fits the no-setup-script rule | More logic than one contiguous buffer, and bursts must split at chunk boundaries. The alternative, a 700 MB contiguous region, needs `cma=` on the kernel command line or a reserved-memory node, and CMA is 128 MB today. We cannot change boot settings on the grader's board |
 | Activation and results | Small shared buffers in the same pinned memory; the accelerator reads and writes them as AXI master | Writing 4,864 bytes through AXI-Lite would cost over a thousand register writes per job |
 | Control | Memory-mapped registers from user space through `/dev/mem` | Needs root. A kernel character driver (the Lab 3 and tutorial pattern) adds a system call and an interrupt per job and would have to be inserted on the grader's board, which the no-setup-script rule excludes |
-| Completion | **Poll the status register** in the submitting thread | Burns one core while waiting. With four cores, the other three are idle during a job anyway, and in MRD mode the single core has nothing else to do. An interrupt would need a driver or a device-tree overlay, which the graded path cannot load, so the interrupt line is wired in the block design but unused there |
+| Completion | **Poll the status register** in the submitting thread, for DMA and compute alike | Burns one core while waiting. With four cores, the other three are idle during a job anyway, and in MRD mode the single core has nothing else to do. The course confirmed polling is acceptable (section 13). Interrupts are not used on the graded path: they would need a driver or a device-tree overlay, which cannot be installed without sudo |
 | Kernel driver | Keep the tutorial's `fpga_drv.ko` flow for the first bring-up only (section 7.3) | We exercise the course flow once, then leave the kernel out of the hot path |
 | Threads | Thread 0 submits the whole GEMV; other threads skip the op | Simple and correct. A hybrid split (CPU threads take some rows) would compete for the same DDR bandwidth; leave it as a late experiment |
 | Failure | Device missing at start: log once, run on the CPU. Job error or timeout: log, disable the accelerator, redo that op on the CPU | Lab 3 aborted on failure, which is right for a lab and wrong for an unattended grader. A strict mode (`SOC_ACCEL_STRICT=1`) restores abort for tests, and counters printed at exit show whether any fallback happened |
 
-The grader gives us the permissions the bitstream needs. Whether that includes root for our own
-process (needed for `/dev/mem`, huge pages and `pagemap`) is the one assumption left in this table.
-If it fails, the design degrades to CPU only, which is why the first push to the autograder includes
-a build that logs what it could and could not open.
+**Confirmed by the course (2026-11-12):** no sudo and no setup step on the grader, but
+`llama-server` runs as root. So this table works as written: `/dev/mem` for the registers, huge
+pages and `pagemap` for pinned memory, and contiguous CMA allocations are allowed too. The
+accelerator is a bus master that works from DDR on its own; the CPU only sets up each job and polls.
+Everything lives inside the `llama-server` that `benchmark.py` builds and runs: no driver, no
+interrupt. Root is needed: on our board, as user `xilinx`, `/dev/mem` is `root:kmem 0640`,
+`/dev/uio*` and `/dev/dma_heap/*` are `root 0600` [M 2026-11-12], so tests of this path on our board
+run under `sudo`.
+
+Still to confirm, not blocking: that writing `/proc/sys/vm/nr_hugepages` from `llama-server` at
+start counts as allowed, since the course is wary of environment changes beyond the overlay. If it
+does not, the fallback is the CMA the course allows (128 MB on our board, so partial offload).
 
 ---
 
@@ -319,8 +328,16 @@ Plan:
 2. One hook at the top of `ggml_compute_forward_mul_mat` in `ggml-cpu.c`, before the tiled check:
    `if (ggml_soc_accel_mul_mat(params, dst)) return;` inside `#ifdef GGML_SOC_ACCEL`. This is the
    same pattern upstream uses for the tiled path, so it survives upstream changes.
-3. CMake option `GGML_SOC_ACCEL` (default OFF, ON in our Ultra96 preset). OFF gives stock llama.cpp,
-   which is our CPU baseline from the same commit.
+3. CMake option `GGML_SOC_ACCEL`, **default ON**, because the grader builds with our CMake defaults
+   and passes no flags (section 13). The HAL finds no device on a host or a board without our
+   bitstream and runs on the CPU, so ON is safe everywhere. `-DGGML_SOC_ACCEL=OFF` gives stock
+   llama.cpp, our CPU baseline from the same commit.
+   - The other defaults matter too. `GGML_LLAMAFILE` (ON in llama.cpp) and `GGML_CPU_REPACK` (ON)
+     can take a matmul before the usual `vec_dot` path. For Q8_0 on the Cortex-A53 neither does:
+     `sgemm`'s Q8_0 kernel needs `__ARM_FEATURE_DOTPROD`, and repack's Q8_0 layouts need run-time
+     dotprod or i8mm, which ARMv8.0 lacks. Our hook sits at the top of
+     `ggml_compute_forward_mul_mat`, before `sgemm` in any case. A repacked tensor would skip that
+     function entirely, so a port check below covers it.
 4. Runtime control by environment variable (`SOC_ACCEL=off|on|validate`), not new CLI flags, because
    the harness launches `llama-server` itself.
 5. Leave `../Lab3/part4/vec_dot_hal` untouched. It is a submitted lab pinned to d25aae84, which is
@@ -407,7 +424,7 @@ Each step has one new thing in it. Every step that changes the board needs the o
 | On-board unit | Standalone test: register protocol, error paths, DDR reader checksum, GEMV against golden | Zero failures; bandwidth logged |
 | On-board integration | `SOC_ACCEL=validate`: every accelerated row also computed on the CPU and compared | Zero out-of-tolerance rows over a full prompt and 64 tokens |
 | End to end | Greedy, fixed seed, CPU build against accelerated build (the Lab 3 `validate_lab3.py` method) | Same text for TinyStories and a Qwen prompt, or an explained divergence within tolerance |
-| Benchmark | Lab 1 harness, accelerated against CPU-only, same commit | Score within noise of CPU-only; no item errors or timeouts; full run under 30 minutes |
+| Benchmark | Lab 1 harness, accelerated against CPU-only, same commit | Score within noise of CPU-only; no item errors or timeouts; full run under 1 hour |
 | Robustness | Start without bitstream; start twice; kill mid-job | Clean fallback or clean error; the board stays usable |
 
 **Recommendation: do not extend the Lab 3 QEMU/SystemC platform to the new accelerator.** HLS
@@ -437,7 +454,7 @@ B_read  = min(MAC width * f_pl, HP port rate * ports, DDR rate)
 - Validate by predicting tok/s for a configuration before measuring it. A prediction off by more
   than 20% means the model is missing a term.
 - Use it for three things: the MRD claim (300 MHz, one core), choosing the next optimization, and the
-  30-minute budget.
+  1-hour budget.
 
 Benchmark time budget at full speed [E]: IFEval is at most 2,560 generated tokens, about 8 minutes
 at 5.4 tok/s. Forty ranking items are prompt-only. Lab 1's CPU-only runs completed, so the budget
@@ -607,19 +624,28 @@ Answered on 2026-11-10 and folded into the sections above:
 | Ranking | Pareto front of speed against accuracy; model choice is free | Section 4.1 |
 | Dates | Only Dec 8 is fixed; first design iteration by Nov 17 | Section 10.2 |
 | PRD | Reference documents added | Section 12 |
-| Board | sudo available to the team | Privileged bring-up steps can proceed, still asking before each change to the shared board |
+| Board | sudo available to the team on our board (not on the grader's, see below) | Privileged bring-up steps can proceed, still asking before each change to the shared board |
 | Tutorial and PetaLinux | `Board_demo` is public; PetaLinux on the LRC servers, which share storage | Sections 7.2 and 7.3 |
 | Lab 1 conditions | Four cores, per the handout | Section 2.3 |
 | ASIC method | DC with FreePDK45 is acceptable | Section 9 |
 | Availability | Everyone available remotely throughout | Three tracks run in parallel from day one |
+| Grader privileges (2026-11-12) | No sudo, no setup, no kernel module; the bitstream is loaded as a PYNQ overlay (a `.dtbo` may be arranged with the staff). `llama-server` runs as root and may allocate contiguous CMA. The accelerator is a bus master; everything inside the `llama-server` that `benchmark.py` builds and runs; polling is fine for DMA and completion | Section 5.4 works as written: `/dev/mem`, huge pages, `pagemap`, polling; no driver, no interrupt |
+| Grader build (2026-11-12) | The default CMake flow of our repository; no extra defines | `GGML_SOC_ACCEL` defaults ON (section 6) |
+| Time limit (2026-11-12) | 1 hour per run, not counting download and build (was 30 minutes) | Sections 3.1 and 9.1 |
+| Grader CPU (2026-11-12) | One core at 300 MHz, the MRD configuration; the harness passes `-t 1 -tb 1` | Section 1: the CPU alone is expected to miss 0.5 tok/s here, so the accelerator carries the speed score. Compare against our board's MRD-mode runs |
+| Results | Published daily at <https://github.com/ECE382M-20/results> | Our runs appear under `results/group-2/`; each score is recorded on its submission issue |
 
 Still open. None of these needs an answer before work starts; each has a task that resolves it:
 
-1. **Does the grader build `llama-server` from source or run a committed binary, and with what
-   command?** Resolved by the first CPU-only push. Until then we keep both.
-2. **Does our process run as root on the grader's board?** Resolved by the same push, using a build
-   that reports what it could open.
-3. **Is the grader's board in the same state as ours** (PYNQ 3.0.1 image, four cores at 1.2 GHz,
-   128 MB CMA, huge pages available)? Inferred yes; the diagnostic build reports it.
-4. **Switching our board between MRD mode and full speed** is approved. It is at one core, 300 MHz
+1. **Source build or committed binary:** resolved. The grader builds from source with our CMake
+   defaults (above), then runs `llama-server` from the job directory, one thread, chat mode
+   (FINAL_PROJECT_CONTEXT.md). No committed binary is needed.
+2. **Privileges:** resolved. `llama-server` runs as root (above). Left to confirm with the staff:
+   whether reserving huge pages from inside `llama-server` is acceptable (section 5.4).
+3. **Board state:** resolved. The same image and setup as the team boards, run at **one core,
+   300 MHz** (the MRD configuration), and the harness passes `-t 1`.
+4. **Switching our board between MRD mode and full speed** is approved. Graded numbers are always
+   MRD mode (question 3), so compare against our board's MRD runs. It is at one core, 300 MHz
    now; the measurement scripts set and record the mode for every run.
+5. **Our logs:** the grader publishes only the harness's stdout, so our `soc_diag` report never
+   comes back. Ask the staff whether a team can see its own `llama-server` stderr.
