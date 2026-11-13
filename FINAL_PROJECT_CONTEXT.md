@@ -119,7 +119,28 @@ and don't guess what it would contain.
     - An accelerator inside `llama-server` reaches the PL there: group-9's bitstream has `gemv_0`
       and `attn_0`, and scored 41.5 at 7.30 tok/s.
     - The log is the harness's stdout only (`"source": "stdout"`). The server's stderr and files it
-      writes in the job directory (such as `soc_diag.txt`) are not published.
+      writes in the job directory (such as `soc_diag.txt`) are not published, but the staff shared
+      ours on request (next item).
+  - **Our first graded run [M, log and `soc_diag.txt` from the course staff, 2026-11-13]:** job
+    `group-2-334bc973-15`, the CPU-only submission (#5). It built from source (about 8 minutes),
+    the server was ready in 41.6 s, and it then **timed out at the 1-hour limit** with no score:
+    - 22 of 50 items done: HellaSwag 20/20 (mean score 0.349), ARC-Easy 2/20. They took 97 to
+      226 s each, 160 s on average, so all 50 would need about 2.2 hours. **Finishing in time needs
+      at least 2.25x the CPU-only speed**, before any margin. group-9 averaged about 12 s per item.
+    - Items far longer than 60 s still scored, so the grader does not enforce the public harness's
+      60 s per-item timeout. The 1-hour run limit is what binds.
+    - The process: `USER`/`HOME` `root`, `PWD` `/home/xilinx/grader`. Its grandparent is the
+      grader's agent, `uvicorn agent.server:app` in the PYNQ venv.
+    - The CPU: 1 of 4 cores online, at 299999 kHz, governor `userspace`.
+    - Memory:
+      - `MemTotal` 2,034,432 kB, `MemAvailable` 1,620,424 kB.
+      - **`CmaTotal` 1,048,576 kB (1 GB), `CmaFree` 267,160 kB.** Our team board has 128 MB, so
+        the grader's board is not identical to ours. `CmaFree` is not the usable limit: idle CMA
+        is lent to movable pages (such as the model's page cache) and migrated back on demand.
+      - `HugePages_Total` 0 (none reserved), `Hugepagesize` 2048 kB.
+    - Access: `nr_hugepages` and `nr_overcommit_hugepages` writable, `/dev/mem` and
+      `/proc/self/pagemap` open, `/dev/dma_heap` has `reserved` and `system`.
+    - `fpga_manager`: `operating`.
   - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
     `master` is the release branch: a reviewed pull request from `dev` into `master` is a
     submission. The `Submit` workflow then validates `submission.json` and pushes that commit,
@@ -220,9 +241,11 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
   and warns. It also warns about reasoning models. Use a non-reasoning instruct model.
 - Speed: `decode_tok_s` = total generated tokens / total `predicted_ms` from the server's
   `timings` block. Also reported: prefill tok/s, TTFT, load time and peak RSS (the board has 2 GB).
-- **Each item times out after 60 s and scores 0**, and the hard boot timeout is 300 s. IFEval items generate up to
-  256 tokens, so slow decode costs quality points as well as speed. The whole run must finish in
-  1 hour, not counting download and build (the spec said 30 minutes; raised on 2026-11-12).
+- In the public harness **each item times out after 60 s and scores 0**, and the hard boot timeout is 300 s. The
+  grader does not enforce the 60 s item limit: our graded items took up to 226 s and still scored (above). IFEval
+  items generate up to 256 tokens, so slow decode costs quality points as well as speed. The whole run must finish in
+  1 hour, not counting download and build (the spec said 30 minutes; raised on 2026-11-12); our CPU-only run did
+  not.
 - Item selection uses a fixed seed (42) over `data/public/`. The autograder's `run.sh` uses a
   `private` split and calls `benchmark.py` with `--chat/--url/--launch-cmd`, plus a per-team
   `submissions/<team>/serve.sh` that starts llama-server on `$PORT`. **This `benchmark.py`
