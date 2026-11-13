@@ -20,4 +20,9 @@ One row per pass through the design loop (PLAN.md section 10.1). Add a row with 
 
 Measure with `soc/tests/board_mode.sh full|mrd` then `soc/tests/run_bench.sh full|mrd <model>`;
 `soc/tests/decode_test.sh full|mrd <model>` gives the deterministic decode check. Per-op timers: set
-`GGML_OP_TIMERS=1` when running `llama-cli` or `llama-server` and read the `OPTIMER` lines on stderr.
+`GGML_OP_TIMERS=1` when running `llama-cli` or `llama-server` and read the `OPTIMER` lines on stderr. They are
+printed when the process exits normally or is stopped with SIGTERM or SIGINT, not after SIGKILL. Under
+`run_bench.sh` pass `--verbose`, or the harness deletes the server log that holds them.
+
+The grader runs `llama-server -t 1 -tb 1` on one core at 300 MHz, so only an MRD-mode run (`nproc` 1) is
+comparable to a graded number. A full-mode run is for the iteration loop only.

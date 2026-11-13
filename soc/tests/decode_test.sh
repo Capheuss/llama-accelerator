@@ -23,16 +23,21 @@ mkdir -p "$OUT_DIR"
 STAMP=$(date +%Y%m%d-%H%M%S)
 LOG=$OUT_DIR/$STAMP-decode-$MODE-$(basename "$MODEL" .gguf)
 "$CLI" -m "$MODEL" -p "$PROMPT" -n "$N" --temp 0 --seed 1 -t "$THREADS" -st --no-warmup \
-    --no-display-prompt > "$LOG.txt" 2> "$LOG.err"
+    > "$LOG.txt" 2> "$LOG.err"
 
 [ "$(now_mode)" = "$MODE" ] || { echo "decode_test: board mode changed during the run, discard $LOG.txt" >&2; exit 3; }
 # This llama-cli prints a banner, echoes "> <prompt>", then the reply, then "[ Prompt: X t/s | Generation: Y t/s ]".
 # Hash only the reply, so the banner (build, timing) cannot change the hash.
-SHA=$(awk '/^> /{f=1;next} /^\[ Prompt:/{f=0} f' "$LOG.txt" | sha256sum | cut -d' ' -f1)
+awk '/^> /{f=1;next} /^\[ Prompt:/{f=0} f' "$LOG.txt" > "$LOG.reply"
 rate() { grep -a '^\[ Prompt:' "$LOG.txt" | sed -n "s/.*$1: \([0-9.]*\) t\/s.*/\1/p" | tail -1; }
+PROMPT_RATE=$(rate Prompt); DECODE_RATE=$(rate Generation)
+# An empty reply would hash to e3b0c442... and match every later failure, so refuse it.
+[ -s "$LOG.reply" ] || { echo "decode_test: no reply found in $LOG.txt (llama-cli crashed or its output format changed)" >&2; exit 1; }
+[ -n "$PROMPT_RATE" ] && [ -n "$DECODE_RATE" ] || { echo "decode_test: no '[ Prompt: ... | Generation: ... ]' line in $LOG.txt" >&2; exit 1; }
+SHA=$(sha256sum < "$LOG.reply" | cut -d' ' -f1)
 echo "mode: $MODE"
-echo "prompt tok/s: $(rate Prompt)"
-echo "decode tok/s: $(rate Generation)"
+echo "prompt tok/s: $PROMPT_RATE"
+echo "decode tok/s: $DECODE_RATE"
 echo "text sha256: $SHA"
-echo "transcript: $LOG.txt (stderr: $LOG.err)"
+echo "transcript: $LOG.txt (reply: $LOG.reply, stderr: $LOG.err)"
 [ -z "${EXPECT_SHA:-}" ] || [ "$SHA" = "$EXPECT_SHA" ] || { echo "decode_test: text differs from EXPECT_SHA" >&2; exit 1; }

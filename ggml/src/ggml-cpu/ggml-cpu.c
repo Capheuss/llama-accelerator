@@ -3126,6 +3126,8 @@ static int ggml_cpu_try_fuse_ops(
 // Per-op timers (issue #2). Off unless GGML_OP_TIMERS is set. Thread 0 times each node from the
 // start of compute to the barrier, so a node costs its slowest thread. At exit it prints, to stderr:
 //   OPTIMER op <NAME> <ms> <calls>, OPTIMER mul_mat <weight tensor> <ms> <calls>, OPTIMER total_ms <ms>
+// Printed from atexit: it appears on a normal exit and when llama-server is stopped with SIGTERM or SIGINT
+// (checked on the host, which is how benchmark.py stops it), but not after SIGKILL.
 // shortcut: one timing thread, so two contexts computing at once would race; fused nodes are
 // charged to the first op of the fusion. Fine for the single-context llama-cli/llama-server runs.
 #define OP_TIMER_SLOTS 4096
