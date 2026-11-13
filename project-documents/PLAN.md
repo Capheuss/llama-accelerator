@@ -291,13 +291,15 @@ which Lab 3 extra credit 3(f) already modeled.
 bus master that works from DDR on its own; the CPU only sets up each job and polls. Everything lives
 inside the `llama-server` that `benchmark.py` builds and runs: no driver, no interrupt, no setup step.
 
-Still open: whether the grader's `llama-server` process itself runs as root. No sudo does not settle
-it. Every route from user space to the PL needs a privileged device node: on our board `/dev/mem` is
-`root:kmem 0640`, `/dev/uio*` and `/dev/dma_heap/*` are `root 0600`, and `/dev/dri/renderD128` is
-`root:render 0660` [M 2026-11-12, user `xilinx`]. Huge pages and `pagemap` physical addresses need
-root as well. If the process is not root, this table has no working path to the registers or to
-physical memory, and the design runs CPU only. The `soc_diag` report from the first graded run
-(#5) answers it: uid, `CapEff`, and whether `/dev/mem` and the huge-page sysctls opened.
+Still open: how our process reaches the PL and physical memory on the grader. Another team's
+accelerator does reach the PL from inside the grader's `llama-server` (FINAL_PROJECT_CONTEXT.md,
+"How the grader runs us"), so some route works. Which one decides our memory design. On our board
+every route from user space needs a privileged device node: `/dev/mem` is `root:kmem 0640`,
+`/dev/uio*` and `/dev/dma_heap/*` are `root 0600`, and `/dev/dri/renderD128` is `root:render 0660`
+[M 2026-11-12, user `xilinx`]. Huge pages and `pagemap` physical addresses need root as well. If the
+process is root, this table works as written. If it is only in some group, register access may
+still work while the 0.7 GB pinned-weights plan does not. The grader does not publish our stderr or
+`soc_diag.txt`, so the answer has to come from the course administrators (section 13).
 
 ---
 
@@ -621,16 +623,24 @@ Answered on 2026-11-10 and folded into the sections above:
 | ASIC method | DC with FreePDK45 is acceptable | Section 9 |
 | Availability | Everyone available remotely throughout | Three tracks run in parallel from day one |
 | Grader privileges (2026-11-12) | No sudo. The accelerator must be a bus master needing nothing from the CPU beyond job setup; everything inside the `llama-server` that `benchmark.py` builds and runs; no interrupts; polling is fine for DMA and completion | Section 5.4: polling only, no driver, no interrupt on the graded path. Open question 2 narrows to whether the process runs as root |
+| Grader CPU (2026-11-12) | One core at 300 MHz, the MRD configuration; the harness passes `-t 1 -tb 1` | Section 1: the CPU alone is expected to miss 0.5 tok/s here, so the accelerator carries the speed score. Compare against our board's MRD-mode runs |
 | Results | Published daily at <https://github.com/ECE382M-20/results> | Our runs appear under `results/group-2/`; each score is recorded on its submission issue |
 
 Still open. None of these needs an answer before work starts; each has a task that resolves it:
 
-1. **Does the grader build `llama-server` from source or run a committed binary, and with what
-   command?** Resolved by the first CPU-only push. Until then we keep both.
-2. **Does our process run as root on the grader's board?** There is no sudo (above), but the
-   process could still start as root. Resolved by the same push, using a build
-   that reports what it could open.
-3. **Is the grader's board in the same state as ours** (PYNQ 3.0.1 image, four cores at 1.2 GHz,
-   128 MB CMA, huge pages available)? Inferred yes; the diagnostic build reports it.
-4. **Switching our board between MRD mode and full speed** is approved. It is at one core, 300 MHz
+1. **Does the grader build `llama-server` from source or run a committed binary?** The command is
+   known (FINAL_PROJECT_CONTEXT.md): `llama-server` from the job directory, one thread, chat mode.
+   We commit no binary, so if our first push passes, the grader built it from source.
+2. **What privileges does our process have on the grader's board?** There is no sudo (above), but
+   the process could still start as root, or belong to a group that opens some device nodes.
+   Another team reaches the PL, so some route works (section 5.4). Our diagnostic would answer
+   this, but the grader does not publish its output: **ask the course administrators** which user
+   and groups `llama-server` runs as, and whether `/dev/mem`, huge pages and `/dev/dma_heap` are
+   open to it.
+3. **Is the grader's board in the same state as ours** (PYNQ 3.0.1 image, 128 MB CMA, huge pages
+   available)? Inferred yes: it is an Ultra96-V2 and runs from `/home/xilinx/grader`. Its CPU
+   setting is settled: **one core at 300 MHz** (the MRD configuration, confirmed by the course
+   2026-11-12), and the harness passes `-t 1`. Ask the administrators the rest with question 2.
+4. **Switching our board between MRD mode and full speed** is approved. Graded numbers are always
+   MRD mode (question 3), so compare against our board's MRD runs. It is at one core, 300 MHz
    now; the measurement scripts set and record the mode for every run.

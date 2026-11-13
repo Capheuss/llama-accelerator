@@ -81,6 +81,22 @@ and don't guess what it would contain.
     builds and runs (`benchmark.py`). Polling is fine for both DMA and accelerator completion: the
     CPU is idle while the accelerator works, apart from setting up each job. PLAN.md sections 5.4
     and 13 have the effect on the design.
+  - **How the grader runs us [M, from its own logs in the results repository, 2026-11-12]:**
+    each published run (`results/group-N/<commit>.json`) keeps the grader's environment and a
+    log excerpt. group-9's run at `480ea321` started:
+    `/home/xilinx/grader/jobs/<job>/llama-server -m /home/xilinx/grader/models/<sha256>_<name>.gguf -t 1 -tb 1 --host 127.0.0.1 --port 8080 --no-warmup`.
+    - It is the Lab 1 harness: `llama-server` over HTTP, chat mode (`/v1/chat/completions`).
+    - **One core at 300 MHz** (the MRD configuration, confirmed by the course 2026-11-12), and
+      the harness passes one thread (`-t 1 -tb 1`). No warm-up run.
+    - The server took 75.7 s to become ready, against the 300 s boot timeout.
+    - The model is fetched once into a cache named by its SHA-256.
+    - The grader loads our bitstream using the `.hwh` (`hwh_used`) and applies its clocks: group-9's
+      `fclk0` came up at 187.5 MHz. It also records the IP blocks and the board temperatures.
+    - An accelerator inside `llama-server` can reach the PL there: group-9's bitstream has `gemv_0`
+      and `attn_0`, and scored 41.5 at 7.30 tok/s. Which route it uses, and with what privileges,
+      is not in the log.
+    - The log is the harness's stdout only (`"source": "stdout"`). The server's stderr and files it
+      writes in the job directory (such as `soc_diag.txt`) are not published.
   - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
     `master` is the release branch: a reviewed pull request from `dev` into `master` is a
     submission. The `Submit` workflow then validates `submission.json` and pushes that commit,
