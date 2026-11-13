@@ -28,7 +28,8 @@ read-only inspection of the team board on 2026-11-10.
    `ggml_compute_forward_mul_mat`, behind a CMake option, with CPU fallback. Retire the Lab 3 overlay
    and its hash check.
 4. **Board flow:** run the course tutorial example unchanged first, then our IP with the same
-   structure (HLS IP, AXI-Lite control on HPM0, interrupt on `pl_ps_irq0`) plus an AXI master on HP0.
+   structure (HLS IP, AXI-Lite control on HPM0) plus an AXI master on HP0. The graded path uses no
+   interrupt and no kernel driver: software polls (section 5.4).
    Script Vivado in Tcl.
 5. **Prove the pipeline first:** a CPU-only `llama-server` built from this repo goes through the
    benchmark on the board and through the autograder in the first days. The first design iteration,
@@ -281,15 +282,22 @@ which Lab 3 extra credit 3(f) already modeled.
 | How to get pinned physical memory | **2 MB huge pages plus `/proc/self/pagemap`**, with a small chunk table in the accelerator that translates a job's offset to a physical address. `llama-server` reserves the pages itself at start (`/proc/sys/vm/nr_hugepages`), which needs root but no kernel, device-tree or boot change, and so fits the no-setup-script rule | More logic than one contiguous buffer, and bursts must split at chunk boundaries. The alternative, a 700 MB contiguous region, needs `cma=` on the kernel command line or a reserved-memory node, and CMA is 128 MB today. We cannot change boot settings on the grader's board |
 | Activation and results | Small shared buffers in the same pinned memory; the accelerator reads and writes them as AXI master | Writing 4,864 bytes through AXI-Lite would cost over a thousand register writes per job |
 | Control | Memory-mapped registers from user space through `/dev/mem` | Needs root. A kernel character driver (the Lab 3 and tutorial pattern) adds a system call and an interrupt per job and would have to be inserted on the grader's board, which the no-setup-script rule excludes |
-| Completion | **Poll the status register** in the submitting thread | Burns one core while waiting. With four cores, the other three are idle during a job anyway, and in MRD mode the single core has nothing else to do. An interrupt would need a driver or a device-tree overlay, which the graded path cannot load, so the interrupt line is wired in the block design but unused there |
+| Completion | **Poll the status register** in the submitting thread, for DMA and compute alike | Burns one core while waiting. With four cores, the other three are idle during a job anyway, and in MRD mode the single core has nothing else to do. The course confirmed polling is acceptable (section 13). Interrupts are not used on the graded path: they would need a driver or a device-tree overlay, which cannot be installed without sudo |
 | Kernel driver | Keep the tutorial's `fpga_drv.ko` flow for the first bring-up only (section 7.3) | We exercise the course flow once, then leave the kernel out of the hot path |
 | Threads | Thread 0 submits the whole GEMV; other threads skip the op | Simple and correct. A hybrid split (CPU threads take some rows) would compete for the same DDR bandwidth; leave it as a late experiment |
 | Failure | Device missing at start: log once, run on the CPU. Job error or timeout: log, disable the accelerator, redo that op on the CPU | Lab 3 aborted on failure, which is right for a lab and wrong for an unattended grader. A strict mode (`SOC_ACCEL_STRICT=1`) restores abort for tests, and counters printed at exit show whether any fallback happened |
 
-The grader gives us the permissions the bitstream needs. Whether that includes root for our own
-process (needed for `/dev/mem`, huge pages and `pagemap`) is the one assumption left in this table.
-If it fails, the design degrades to CPU only, which is why the first push to the autograder includes
-a build that logs what it could and could not open.
+**Confirmed by the course administrators (2026-11-12):** no sudo on the grader. The accelerator is a
+bus master that works from DDR on its own; the CPU only sets up each job and polls. Everything lives
+inside the `llama-server` that `benchmark.py` builds and runs: no driver, no interrupt, no setup step.
+
+Still open: whether the grader's `llama-server` process itself runs as root. No sudo does not settle
+it. Every route from user space to the PL needs a privileged device node: on our board `/dev/mem` is
+`root:kmem 0640`, `/dev/uio*` and `/dev/dma_heap/*` are `root 0600`, and `/dev/dri/renderD128` is
+`root:render 0660` [M 2026-11-12, user `xilinx`]. Huge pages and `pagemap` physical addresses need
+root as well. If the process is not root, this table has no working path to the registers or to
+physical memory, and the design runs CPU only. The `soc_diag` report from the first graded run
+(#5) answers it: uid, `CapEff`, and whether `/dev/mem` and the huge-page sysctls opened.
 
 ---
 
@@ -607,17 +615,20 @@ Answered on 2026-11-10 and folded into the sections above:
 | Ranking | Pareto front of speed against accuracy; model choice is free | Section 4.1 |
 | Dates | Only Dec 8 is fixed; first design iteration by Nov 17 | Section 10.2 |
 | PRD | Reference documents added | Section 12 |
-| Board | sudo available to the team | Privileged bring-up steps can proceed, still asking before each change to the shared board |
+| Board | sudo available to the team on our board (not on the grader's, see below) | Privileged bring-up steps can proceed, still asking before each change to the shared board |
 | Tutorial and PetaLinux | `Board_demo` is public; PetaLinux on the LRC servers, which share storage | Sections 7.2 and 7.3 |
 | Lab 1 conditions | Four cores, per the handout | Section 2.3 |
 | ASIC method | DC with FreePDK45 is acceptable | Section 9 |
 | Availability | Everyone available remotely throughout | Three tracks run in parallel from day one |
+| Grader privileges (2026-11-12) | No sudo. The accelerator must be a bus master needing nothing from the CPU beyond job setup; everything inside the `llama-server` that `benchmark.py` builds and runs; no interrupts; polling is fine for DMA and completion | Section 5.4: polling only, no driver, no interrupt on the graded path. Open question 2 narrows to whether the process runs as root |
+| Results | Published daily at <https://github.com/ECE382M-20/results> | Our runs appear under `results/group-2/`; each score is recorded on its submission issue |
 
 Still open. None of these needs an answer before work starts; each has a task that resolves it:
 
 1. **Does the grader build `llama-server` from source or run a committed binary, and with what
    command?** Resolved by the first CPU-only push. Until then we keep both.
-2. **Does our process run as root on the grader's board?** Resolved by the same push, using a build
+2. **Does our process run as root on the grader's board?** There is no sudo (above), but the
+   process could still start as root. Resolved by the same push, using a build
    that reports what it could open.
 3. **Is the grader's board in the same state as ours** (PYNQ 3.0.1 image, four cores at 1.2 GHz,
    128 MB CMA, huge pages available)? Inferred yes; the diagnostic build reports it.

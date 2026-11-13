@@ -69,6 +69,18 @@ and don't guess what it would contain.
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
     branch to skip grading. Every benchmark must finish within **30 minutes**. Scores are
     published daily.
+  - **Results:** <https://github.com/ECE382M-20/results> (public). `README.md` has the Pareto plot
+    and each team's fastest passing run, `summary/` has `leaderboard.json` and `results.csv`, and
+    `results/group-N/` has each team's runs. Ours appear under `results/group-2/` once graded; the
+    first push (master `334bc973f`, 2026-11-12) was not listed yet when this was written. Record each
+    score, with the commit it graded, on the issue for that submission.
+  - **Graded-path constraints (course administrators, 2026-11-12):** the grader has **no sudo**.
+    So nothing can be installed or set up on its board: no kernel module, no interrupt handler, no
+    device-tree or boot change. The accelerator must be a **bus master** that does the work from
+    DDR on its own, and all of its software must be inside the `llama-server` that the benchmark
+    builds and runs (`benchmark.py`). Polling is fine for both DMA and accelerator completion: the
+    CPU is idle while the accelerator works, apart from setting up each job. PLAN.md sections 5.4
+    and 13 have the effect on the design.
   - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
     `master` is the release branch: a reviewed pull request from `dev` into `master` is a
     submission. The `Submit` workflow then validates `submission.json` and pushes that commit,
