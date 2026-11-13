@@ -26,7 +26,7 @@ now_mode() { "$HERE/board_mode.sh" show | sed -n 's/^mode: //p'; }
 STAMP=$(date +%Y%m%d-%H%M%S)
 OUT=$OUT_DIR/$STAMP-$MODE-$(basename "$MODEL" .gguf).json
 BUILD=$("$SERVER" --version 2>&1 | head -2 | tr '\n' ' ')
-COMMIT=${COMMIT:-$(echo "$BUILD" | sed -n 's/.*(\([0-9a-f]\{7,\}\)).*/\1/p')}
+COMMIT=${COMMIT:-$(echo "$BUILD" | sed -n 's/.*commit \([0-9a-f]\{7,\}\).*/\1/p')}
 MODEL_SHA=$(sha256sum "$MODEL" | cut -d' ' -f1)
 BIT_SHA=none; [ -z "${BITSTREAM:-}" ] || BIT_SHA=$(sha256sum "$BITSTREAM" | cut -d' ' -f1)
 

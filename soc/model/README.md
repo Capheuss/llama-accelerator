@@ -19,5 +19,5 @@ One row per pass through the design loop (PLAN.md section 10.1). Add a row with 
 - Use one line per row and no commas inside a cell (put prose in `notes`).
 
 Measure with `soc/tests/board_mode.sh full|mrd` then `soc/tests/run_bench.sh full|mrd <model>`;
-`soc/tests/decode_test.sh <model>` gives the deterministic decode check. Per-op timers: set
+`soc/tests/decode_test.sh full|mrd <model>` gives the deterministic decode check. Per-op timers: set
 `GGML_OP_TIMERS=1` when running `llama-cli` or `llama-server` and read the `OPTIMER` lines on stderr.
