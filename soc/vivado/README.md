@@ -30,8 +30,8 @@ PL clock 0 (`SOC_PL_MHZ`, default 100) clocks the IP and the interconnects. The 
 so `SOC_PL_MHZ` is a real tuning parameter, limited by timing closure.
 
 PL clock 0 is the 1500 MHz IOPLL divided by two integers, so ask for a value that divides it:
-100, 125, 136.4, 150, 166.7, 187.5, 214.3, 250, 300 or 375. Anything else fails the build. The
-Ultra96-V2 board preset locks every PS clock divisor (`PSU__OVERRIDE__BASIC_CLOCK`), so setting the
+100, 125, 136.4, 150, 166.7, 187.5, 214.3, 250 or 300. Anything else fails the build. Above
+333.3 MHz Vivado also warns that `M_AXI_HPM0_FPD` is out of range. The Ultra96-V2 board preset locks every PS clock divisor (`PSU__OVERRIDE__BASIC_CLOCK`), so setting the
 frequency the usual way (`PL0_REF_CTRL__FREQMHZ`) is ignored and leaves 100 MHz; until #7's review
 every build here was 100 MHz whatever was asked. Clearing the lock is no fix either, because it
 also moves the DDR clock from 266.67 to 262.5 MHz. So `build.tcl` sets PL0's two divisors directly,

@@ -58,6 +58,9 @@ set hp1      [env_or SOC_HP1 0]
 set jobs     [env_or SOC_JOBS 8]
 set boards   [env_or SOC_BOARD_REPO $scratch/soc-design/XilinxBoardStore/boards]
 set proj     $build/vivado_$name
+# The source state the build starts from, for the build record (read now, not at the end).
+if {[catch {exec git -C $repo rev-parse HEAD} commit]} { set commit "unknown (not a git checkout)" }
+if {[catch {exec git -C $repo status --porcelain --untracked-files=no} changes]} { set changes "?" }
 
 if {![under $build $scratch]} {
     error "SOC_BUILD=$build is not under $scratch; tool projects go in your own scratch directory"
@@ -240,8 +243,6 @@ write_hw_platform -fixed -include_bit -force -file $build/$name.xsa
 
 # Build record: what built this bitstream, for a PR that commits it (soc/overlay/README.md).
 proc sha256 {f} { return [lindex [exec sha256sum $f] 0] }
-if {[catch {exec git -C $repo rev-parse HEAD} commit]} { set commit "unknown (not a git checkout)" }
-if {[catch {exec git -C $repo status --porcelain --untracked-files=no} changes]} { set changes "?" }
 set record $build/$name.build.txt
 set fh [open $record w]
 puts $fh "name:        $name"
