@@ -53,6 +53,69 @@ class CheckSubmission(unittest.TestCase):
         errors = self.errors(model)
         self.assertTrue(any(needle in e for e in errors), f"expected '{needle}' in {errors}")
 
+    def add_kernel(self) -> None:
+        drv = self.root / "soc" / "driver"
+        drv.mkdir(parents=True)
+        (drv / "accel.ko").write_bytes(b"ko")
+        (drv / "accel.dtbo").write_bytes(b"dtbo")
+        self.doc["kernel"] = {
+            "module_path": "soc/driver/accel.ko",
+            "module_sha256": hashlib.sha256(b"ko").hexdigest(),
+            "devicetree_path": "soc/driver/accel.dtbo",
+            "devicetree_sha256": hashlib.sha256(b"dtbo").hexdigest(),
+        }
+
+    def test_bad_bit_path_gives_one_error(self) -> None:
+        """A path outside the repository is reported once, not also as a basename mismatch."""
+        self.doc["bitstream"]["bitstream_path"] = "../elsewhere.bit"
+        errors = self.errors()
+        self.assertTrue(any("bitstream_path must be relative" in e for e in errors), errors)
+        self.assertFalse(any("share a basename" in e for e in errors), errors)
+
+    def test_missing_bit_gives_one_error(self) -> None:
+        self.doc["bitstream"]["bitstream_path"] = "soc/overlay/other.bit"
+        errors = self.errors()
+        self.assertTrue(any("no file at soc/overlay/other.bit" in e for e in errors), errors)
+        self.assertFalse(any("share a basename" in e for e in errors), errors)
+
+    def test_kernel_block_valid(self) -> None:
+        self.add_kernel()
+        self.assertEqual(self.errors(), [])
+
+    def test_kernel_module_hash_mismatch(self) -> None:
+        self.add_kernel()
+        self.doc["kernel"]["module_sha256"] = hashlib.sha256(b"other").hexdigest()
+        self.assertFails("module_sha256 does not match")
+
+    def test_kernel_missing_dtbo(self) -> None:
+        self.add_kernel()
+        (self.root / "soc" / "driver" / "accel.dtbo").unlink()
+        self.assertFails("devicetree_path: no file at")
+
+    def test_kernel_wrong_suffix(self) -> None:
+        self.add_kernel()
+        self.doc["kernel"]["module_path"] = "soc/driver/accel.o"
+        self.assertFails("module_path must be a path ending in .ko")
+
+    def test_kernel_missing_key(self) -> None:
+        self.add_kernel()
+        del self.doc["kernel"]["devicetree_sha256"]
+        self.assertFails("kernel: missing key 'devicetree_sha256'")
+
+    def test_kernel_extra_key(self) -> None:
+        self.add_kernel()
+        self.doc["kernel"]["params"] = "x"
+        self.assertFails("kernel: unexpected key 'params'")
+
+    def test_kernel_not_object(self) -> None:
+        self.doc["kernel"] = "soc/driver/accel.ko"
+        self.assertFails("kernel must be an object")
+
+    def test_kernel_path_outside_repo(self) -> None:
+        self.add_kernel()
+        self.doc["kernel"]["devicetree_path"] = "../accel.dtbo"
+        self.assertFails("devicetree_path must be relative to the repository root")
+
     def test_valid(self) -> None:
         self.assertEqual(self.errors(), [])
 
