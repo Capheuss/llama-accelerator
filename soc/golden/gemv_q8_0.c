@@ -15,7 +15,9 @@ float soc_fp16_to_fp32(uint16_t h) {
     const uint32_t exp  = (h >> 10) & 0x1fu;
     const uint32_t man  = h & 0x03ffu;
     if (exp == 0) {
-        /* subnormal or zero: exact as integer times 2^-24, never through a half-to-float unit */
+        /* subnormal or zero: exact as integer times 2^-24, never through a half-to-float unit.
+         * FP16 -0 decodes to +0 here (INTERFACE.md section 8), where ggml gives -0. No result can show
+         * it: every order starts its sum at +0, and +0 + -0 and fma(x, -0, +0) are both +0. */
         const float v = (float) man * 0x1.0p-24f;
         return (h & 0x8000u) && man ? -v : v;
     }
