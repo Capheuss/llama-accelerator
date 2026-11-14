@@ -15,6 +15,9 @@
 #include "ggml.h"
 #include "common.h"
 #include "tiled/tiled.h"
+#ifdef GGML_SOC_ACCEL
+#include "soc-accel/soc_accel.h"
+#endif
 
 #if defined(_MSC_VER) || defined(__MINGW32__)
 #include <malloc.h> // using malloc.h with MSC/MINGW
@@ -1273,6 +1276,12 @@ void ggml_compute_forward_mul_mat(
         ggml_compute_forward_fwht(params, dst);
         return;
     }
+
+#ifdef GGML_SOC_ACCEL
+    if (ggml_soc_accel_mul_mat(params, dst)) {
+        return;
+    }
+#endif
 
     // If tiled is supported, it will execute the full op here and we return
     if (ggml_compute_forward_mul_mat_tiled(params, dst)) {
@@ -3979,6 +3988,10 @@ void ggml_cpu_init(void) {
     static bool is_first_call = true;
 
     if (is_first_call) {
+#ifdef GGML_SOC_ACCEL
+        ggml_soc_accel_init();
+#endif
+
         // initialize GELU, Quick GELU, SILU and EXP F32 tables
         {
             const uint64_t t_start = ggml_time_us(); UNUSED(t_start);

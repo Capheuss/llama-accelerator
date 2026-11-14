@@ -1,0 +1,71 @@
+#pragma once
+
+// In-tree HAL for the SoC accelerator (PLAN.md section 6). Built only with GGML_SOC_ACCEL.
+// Env: SOC_ACCEL=off|on|validate (default on), SOC_ACCEL_BACKEND=model|device (default model),
+// SOC_ACCEL_STRICT=1 (abort instead of falling back).
+
+#include "ggml.h"
+#include "ggml-cpu-impl.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum ggml_soc_accel_mode {
+    GGML_SOC_ACCEL_OFF,
+    GGML_SOC_ACCEL_ON,
+    GGML_SOC_ACCEL_VALIDATE,
+};
+
+enum ggml_soc_accel_fallback {
+    GGML_SOC_ACCEL_FB_NOT_Q8_0,     // src0 is not Q8_0
+    GGML_SOC_ACCEL_FB_SRC1_TYPE,    // src1 is not F32
+    GGML_SOC_ACCEL_FB_SRC1_NONCONT, // src1 is not contiguous
+    GGML_SOC_ACCEL_FB_TOO_WIDE,     // ne00 above the interface limit
+    GGML_SOC_ACCEL_FB_BACKEND,      // backend job failed, the op ran on the CPU instead
+    GGML_SOC_ACCEL_FB_COUNT,
+};
+
+struct ggml_soc_accel_stats {
+    int64_t jobs;                   // GEMV jobs: one per weight matrix and activation column
+    int64_t rows;
+    int64_t fallbacks[GGML_SOC_ACCEL_FB_COUNT];
+    int64_t validated_rows;
+    int64_t bad_rows;               // validate mode: rows outside tolerance
+};
+
+// A backend runs one GEMV: out[r] = dot(row r of w, act) for r < rows. w rows are w_stride bytes apart,
+// both w and act are Q8_0 with ne00 elements per row. Returns 0 on success.
+struct ggml_soc_accel_backend {
+    const char * name;
+    int  (*init)(void);
+    int  (*gemv)(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
+};
+
+void ggml_soc_accel_init(void);
+void ggml_soc_accel_set_mode(enum ggml_soc_accel_mode mode);
+void ggml_soc_accel_set_backend(const struct ggml_soc_accel_backend * backend); // tests only
+void ggml_soc_accel_get_stats(struct ggml_soc_accel_stats * out);
+int64_t ggml_soc_accel_tensor_hits(const char * name);
+void ggml_soc_accel_reset_stats(void);
+
+// Runs the whole op on thread 0 and returns true, or returns false untouched so the stock path runs.
+// The decision depends only on dst and the mode, so every thread of the op agrees.
+bool ggml_soc_accel_mul_mat(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+
+// Test hook, reached through ggml_backend_reg_get_proc_address(reg, "ggml_backend_soc_accel_api").
+struct ggml_soc_accel_api {
+    void    (*set_mode)(enum ggml_soc_accel_mode);
+    void    (*set_backend)(const struct ggml_soc_accel_backend *);
+    void    (*get_stats)(struct ggml_soc_accel_stats *);
+    int64_t (*tensor_hits)(const char *);
+    void    (*reset_stats)(void);
+};
+const struct ggml_soc_accel_api * ggml_soc_accel_get_api(void);
+
+#ifdef __cplusplus
+}
+#endif
