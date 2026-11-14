@@ -7,7 +7,9 @@
 # configfs (as PYNQ does) and check the probe; run test_soc_accel.py --regs; check PYNQ's
 # a0000000.fabric UIO node still works and sees the same registers; check rmmod is refused while the
 # device is open; remove the module and the overlay (cycle 1 module first, cycles 2 and 3 overlay
-# first); check nothing is left: no module, no /dev/soc_accel, no overlay, CmaFree back.
+# first); check nothing is left: no module, no /dev/soc_accel, no overlay, CmaFree back. Then the
+# deferred-free paths with the fake_busy_ms test hook: no registers mapped (freed at once), busy at
+# close (kept, then freed once idle), and rmmod while buffers are pending (waits, then frees).
 # Loads a bitstream and a kernel module on the shared board: announce it first. Leaves the board on
 # the idle hls_macc design with neither the module nor the overlay. Writes board_test.log here.
 set -u
@@ -98,8 +100,46 @@ PY
     [ "$cma1" -ge $((cma0 - 16384)) ] && ok "CmaFree $cma1 kB (cycle start $cma0 kB)" || fail "CmaFree $cma1 kB, was $cma0 kB"
 done
 
+section "deferred free: buffers stay allocated while the IP is busy at close (fake_busy_ms)"
+./restore_overlay.sh > /dev/null 2>&1 && insmod ./soc_accel.ko && mkdir "$OV" && cat soc_accel.dtbo > "$OV/dtbo" && sleep 0.5
+if [ -c /dev/soc_accel ]; then
+    P=/sys/module/soc_accel/parameters/fake_busy_ms
+    use() {   # use <map regs: 0|1>: open, allocate 64 MiB, optionally map the registers, close
+        python3 - "$1" <<'PY'
+import fcntl, mmap, os, struct, sys
+fd = os.open("/dev/soc_accel", os.O_RDWR)
+req = bytearray(struct.pack("QQQII", 64 << 20, 0, 0, 0, 0))
+fcntl.ioctl(fd, (3 << 30) | (32 << 16) | (0xA7 << 8) | 2, req, True)
+if sys.argv[1] == "1":
+    mmap.mmap(fd, 0x10000, mmap.MAP_SHARED, mmap.PROT_READ, offset=1 << 40).close()
+os.close(fd)
+PY
+    }
+    m=$(dmesg | wc -l)
+    echo 300 > $P; use 0; sleep 0.1
+    dmesg | tail -n +$((m + 1)) | grep -q "freed 1 buffers, 64 MiB" \
+        && ok "registers never mapped: freed at once, the driver did not read AP_CTRL" || fail "no-registers case"
+    m=$(dmesg | wc -l); c0=$(cma)
+    use 1; sleep 0.1; c1=$(cma)
+    dmesg | tail -n +$((m + 1)) | grep -q "IP busy at close: keeping 1 buffers" && [ "$c1" -le $((c0 - 60000)) ] \
+        && ok "busy at close: buffers kept (CmaFree $c0 -> $c1 kB)" || fail "busy at close: not kept (CmaFree $c0 -> $c1 kB)"
+    sleep 0.6; c2=$(cma)
+    dmesg | tail -n +$((m + 1)) | grep -q "IP idle after .* ms: freed 1 buffers, 64 MiB" && [ "$c2" -ge $((c1 + 60000)) ] \
+        && ok "freed once idle: $(dmesg | tail -n +$((m + 1)) | grep -o 'IP idle after [0-9]* ms') (CmaFree $c2 kB)" || fail "not freed after idle"
+    echo 1000 > $P; m=$(dmesg | wc -l); c0=$(cma)
+    use 1; t0=$(date +%s.%N); rmmod soc_accel; t1=$(date +%s.%N); sleep 0.2; c1=$(cma)
+    dmesg | tail -n +$((m + 1)) | grep -q "IP idle after .* ms: freed 1 buffers, 64 MiB" && ! loaded && [ "$c1" -ge $((c0 - 16384)) ] \
+        && ok "rmmod while pending: waited $(python3 -c "print(f'{$t1 - $t0:.2f}')") s for idle, then freed (CmaFree $c0 -> $c1 kB)" \
+        || fail "rmmod while pending (CmaFree $c0 -> $c1 kB)"
+    dmesg | tail -n +$((m + 1)) | grep -q "leaving" && fail "a buffer was leaked" || ok "nothing leaked"
+else
+    fail "deferred-free setup: no /dev/soc_accel"
+fi
+loaded && rmmod soc_accel
+[ -d "$OV" ] && rmdir "$OV"
+
 section "kernel log"
 dmesg | tail -n +$((mark + 1)) | grep -i -E "soc_accel|cma|overlay|bug|oops|warn" | tail -30
 section "result"
-[ $fails -eq 0 ] && echo "board_test: PASS (3 cycles)" || echo "board_test: FAIL ($fails)"
+[ $fails -eq 0 ] && echo "board_test: PASS (3 cycles, deferred free)" || echo "board_test: FAIL ($fails)"
 exit $fails

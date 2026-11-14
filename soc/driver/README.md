@@ -7,12 +7,12 @@ the module after the run.
 
 | File | What |
 | --- | --- |
-| `soc_accel.c` | Platform driver for compatible `team2,soc-accel`. Gives one open file at a time up to 128 physically contiguous buffers from CMA, at most 256 MB each (`SOC_ACCEL_IOC_ALLOC` returns each one's bus address and `mmap` offset), and maps them (non-cacheable) or the register window. Frees every buffer when the file and its mappings are gone, so `rmmod` leaves nothing behind. Requests no interrupt and never touches the registers |
+| `soc_accel.c` | Platform driver for compatible `team2,soc-accel`. Gives one open file at a time up to 128 physically contiguous buffers from CMA, at most 256 MB each (`SOC_ACCEL_IOC_ALLOC` returns each one's bus address and `mmap` offset), and maps them (non-cacheable) or the register window. Frees every buffer when the file and its mappings are gone, so `rmmod` leaves nothing behind, **but never while the accelerator may still use them**: if the process mapped the registers, release reads `AP_CTRL` and keeps busy buffers until the IP is idle (removal waits up to 2 s, then leaks rather than frees). Requests no interrupt, and touches the registers only in that check |
 | `soc_accel_uapi.h` | ioctl numbers, structs and `mmap` offsets, shared with the HAL |
 | `soc_accel.dts` | The overlay: one node at the root, next to PYNQ's `fabric@A0000000`, register window `0xA0000000`, 64 KiB |
 | `build.sh` | Cross-builds both on LRC for the board's kernel, outside the repository; checks the vermagic. `--install` copies them here for committing |
 | `test_soc_accel.py` | User-space test on the board: INFO and refusals; 700 MiB placed in buffers the way the HAL will (128 MiB first, halving on failure); copy speed; physical address proof through `/dev/mem` for every buffer; registers (`--regs`); CmaFree after close |
-| `board_test.sh` | Three grader-order cycles: bitstream, `insmod`, overlay, test, UIO coexistence, `rmmod` refused while open, removal in both orders, nothing left behind |
+| `board_test.sh` | Three grader-order cycles: bitstream, `insmod`, overlay, test, UIO coexistence, `rmmod` refused while open, removal in both orders, nothing left behind. Then the deferred-free paths with the `fake_busy_ms` test parameter |
 
 Build, from the repository root (after `soc/sw/build_fpga_drv.sh` has prepared the kernel tree once):
 

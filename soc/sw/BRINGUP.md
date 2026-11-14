@@ -292,7 +292,25 @@ The overlay adds `/soc_accel@a0000000` next to PYNQ's `/fabric@A0000000` at the 
 `uio_pdrv_genirq` keeps the `fabric` node and its IRQ 53, and our driver requests no interrupt and
 does not claim the window exclusively.
 
-### 4.2 Building for another kernel
+### 4.2 Buffers and a running job
+
+If `llama-server` dies mid-job (for example `SIGKILL`), the kernel closes the device while the
+accelerator may still read weights and write results (soc/docs/INTERFACE.md section 7). So release
+does not free a busy IP's buffers:
+
+- If the process never mapped the register window, it cannot have started a job: its buffers are
+  freed at once, and the driver reads no register. Probing and buffer-only use stay safe with no
+  bitstream loaded.
+- Otherwise release reads `AP_CTRL`. Idle (`(AP_CTRL & (AP_START | AP_IDLE)) == AP_IDLE`): freed at
+  once. Busy: kept on a pending list, checked every 10 ms (every 100 ms after the first second),
+  and freed when the IP is idle; the kernel logs `IP busy at close` and `IP idle after N ms`.
+- `rmmod` (or the overlay's removal) waits up to 2 s for pending buffers. If the IP is still busy
+  then, they stay allocated until a reboot, with a warning: a leak is safer than freeing memory the
+  IP may write. Only reloading the bitstream resets a stuck IP.
+- The module parameter `fake_busy_ms` (test only, default 0) makes the IP look busy for that long
+  after a close, which `board_test.sh` uses to exercise these paths with `hls_macc`.
+
+### 4.3 Building for another kernel
 
 `soc/driver/build.sh` builds against the board's header tree that `soc/sw/build_fpga_drv.sh`
 prepares once in `/misc/scratch/$USER/soc-design/kbuild-<release>`. For another kernel release, run
@@ -300,7 +318,7 @@ prepares once in `/misc/scratch/$USER/soc-design/kbuild-<release>`. For another 
 soc/driver/build.sh`. Both boards run `5.15.19-xilinx-v2022.1` today, so the committed module is
 the one the grader loads.
 
-### 4.3 Results
+### 4.4 Results
 
 **First run, one 700 MB buffer** [M 2026-11-14 02:10 UTC, `830bceb1e`]: everything passed except
 the allocation. The CMA region was fragmented after about five hours of uptime: `dma_heap` also
