@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "bitstream": {
-    "bitstream_path": "your_design.bit",
-    "bitstream_sha256": "abababababababababababababababababababababababababababababababab",
-    "hwh_path": "your_design.hwh",
-    "hwh_sha256": "abababababababababababababababababababababababababababababababab"
+    "bitstream_path": "soc/overlay/hls_macc.bit",
+    "bitstream_sha256": "1d376cb96c31dfb0c23c067ce3382cf74cd254208758d555f3d755f727942d19",
+    "hwh_path": "soc/overlay/hls_macc.hwh",
+    "hwh_sha256": "b7401561e607de1da8bb1b5106ec5cb7424a246d609a293ef12cb8d00d385c60"
   },
   "model": {
-    "url": "https://huggingface.co/org/repo/resolve/main/your_model.gguf",
-    "sha256": "abababababababababababababababababababababababababababababababab",
+    "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q8_0.gguf",
+    "sha256": "ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e"
   }
 }
