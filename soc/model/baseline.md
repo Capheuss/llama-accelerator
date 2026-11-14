@@ -118,32 +118,37 @@ None of the runs had an item error, so a raised timeout changes nothing for them
 
 ## 4. Which model to use
 
-Models with all three sections measured: B, H, I, J, K (LFM2.5-350M) and C, M, N (MNN-Pocket-0.3B). SmolLM2, Gemma 3 and Qwen3 (D to G) are left out: each either scored far lower (14.8 and 23.7) or took about 60 minutes or more (G, F), and they have no MRD or raised-timeout rows. BF16 (L) is out: it failed 36 of 50 items.
+Models with all three sections measured: B, H, I, J, K (LFM2.5-350M) and C, M, N (MNN-Pocket-0.3B), plus the baseline model P (Qwen2.5-0.5B). SmolLM2, Gemma 3 and Qwen3 (D to G) are left out: each either scored far lower (14.8 and 23.7) or took about 60 minutes or more (G, F), and they have no MRD or raised-timeout rows. BF16 (L) is out: it failed 36 of 50 items.
+
+**The comparison is score against MRD prefill rate and MRD decode rate.** The grader runs in MRD mode only (1 CPU, 300 MHz), and 40 of the 50 benchmark items generate a single token (PR #66), so graded time is mostly prefill. A model is dominated if another has at least its score and at least both rates. An earlier version of this section summed decode tok/s over sections 1 to 3; that sum was dominated by the full-speed runs, which the grader never uses, so it was dropped (review of PR #50).
 
 > **Best score: B, LFM2.5-350M Q4_K_M, 52.2 / 100**
 >
-> **Best decode, cumulative over sections 1 + 2 + 3: M, MNN-Pocket-0.3B Q8_0, 19.07 tok/s**
+> **Best MRD prefill: N, MNN-Pocket-0.3B F16, 1.1 tok/s**
 >
-> **Best decode in MRD mode (section 2): M, 0.7 tok/s**
+> **Best MRD decode: M, MNN-Pocket-0.3B Q8_0, 0.7 tok/s (`llama-cli`; 0.64 by `llama-bench`)**
 
-"Decode, cumulative" is the sum of decode tok/s from section 1 (full speed), section 2 (MRD) and section 3 (full speed, 300 s timeout). Section 1 and 3 dominate the sum because MRD runs about 13x slower. The score is the same in sections 1 and 3 for every model, so it is listed once.
+| Model | Score (/100) | MRD prefill (tok/s) | MRD decode (tok/s) | Meets 0.5 tok/s in MRD? | MRD rate source |
+| --- | ---: | ---: | ---: | --- | --- |
+| B, LFM2.5 Q4_K_M | **52.2** | 0.9 | 0.6 | Yes | `llama-cli`, section 2 |
+| H, LFM2.5 Q5_K_M | 48.5 | 0.7 | 0.5 | Unclear | `llama-cli`, section 2 |
+| I, LFM2.5 Q6_K | 51.8 | 0.7 | 0.5 | Unclear | `llama-cli`, section 2 |
+| J, LFM2.5 Q8_0 | 51.5 | 0.8 | 0.6 | Yes | `llama-cli`, section 2 |
+| K, LFM2.5 F16 | 50.9 | 0.8 | 0.5 | Unclear | `llama-cli`, section 2 |
+| C, MNN Q4_1 | 45.1 | 0.4 | 0.4 | **No** | `llama-cli`, section 2 |
+| M, MNN Q8_0 | 43.2 | 0.9 | **0.7** | Yes | `llama-cli`, section 2 |
+| N, MNN F16 | 43.8 | **1.1** | 0.5 | Unclear | `llama-cli`, section 2 |
+| P, Qwen2.5-0.5B Q8_0 (baseline) | 51.9 | 0.58 | 0.40 | **No** | `llama-bench` pp64/tg32, PR #66 |
 
-| Model | Score (/100) | Decode S1 | Decode S2 (MRD) | Decode S3 | Decode cumulative | Meets 0.5 tok/s in MRD? |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| B, LFM2.5 Q4_K_M | **52.2** | 8.40 | 0.6 | 8.40 | 17.40 | Yes |
-| H, LFM2.5 Q5_K_M | 48.5 | 7.35 | 0.5 | 7.33 | 15.18 | Unclear |
-| I, LFM2.5 Q6_K | 51.8 | 5.87 | 0.5 | 5.55 | 11.92 | Unclear |
-| J, LFM2.5 Q8_0 | 51.5 | 8.19 | 0.6 | 8.07 | 16.86 | Yes |
-| K, LFM2.5 F16 | 50.9 | 3.91 | 0.5 | 3.95 | 8.36 | Unclear |
-| C, MNN Q4_1 | 45.1 | **9.19** | 0.4 | **9.19** | 18.78 | **No** |
-| M, MNN Q8_0 | 43.2 | 9.18 | **0.7** | **9.19** | **19.07** | Yes |
-| N, MNN F16 | 43.8 | 4.65 | 0.5 | 4.63 | 9.78 | Unclear |
+M measured by `llama-bench` in the same way as P: 0.82 prefill and 0.64 decode tok/s. The two tools differ by about 10% on M (`llama-cli` 0.9 and 0.7), so compare P with M on the `llama-bench` numbers, and the other rows with each other on the `llama-cli` numbers.
 
 Reading it:
 
-- **B and M are the two real candidates.** Both pass the MRD target (0.6 and 0.7 tok/s, issue estimate 0.3 to 0.45) and the 30 minute limit with no errors. B scores 9 points higher (52.2 vs 43.2); M decodes 0.3 tok/s faster in MRD and 9% faster at full speed (9.18 vs 8.40). C is fastest at full speed but fails MRD (0.4), so it is out.
-- **Differences are small against the noise.** The benchmark has 50 items, so a gap of one or two points (52.2 vs 51.8 vs 51.5) is within a single item. MRD tok/s has one decimal, so rerun with more digits before choosing between the "Unclear" rows.
-- **Decision (team, 2026-11-13): M (MNN-Pocket-0.3B Q8_0) is the model to profile with llama.cpp.** M is best on decode, B is best on score. Section 5 is the profile.
+- **Not dominated: B, M and N.** B has the best score, M the best decode, N the best prefill. J, H, I, K and C are each beaten by B on score and on both rates (J ties B on decode).
+- **M against the baseline P:** M is faster in MRD (0.82 against 0.58 prefill, 0.64 against 0.40 decode) and meets the 0.5 tok/s target where P does not, but scores 8.7 points lower (43.2 against 51.9). P is also beaten by B on all three, even after allowing for the tool difference.
+- **M against B:** B scores 9 points higher (52.2 against 43.2) and has the same prefill rate. M's lead is 0.1 tok/s of decode (0.7 against 0.6), which is within the rounding of one decimal. On this metric the case for M over B rests on that difference and on the team decision.
+- **Noise.** The benchmark has 50 items, so a gap of one or two points (52.2 against 51.8 against 51.5) is within a single item. MRD rates in the `llama-cli` rows have one decimal, so 0.5 cannot be told from 0.46 or 0.54; rerun those with `llama-bench` before choosing between the "Unclear" rows.
+- **Decision (team, 2026-11-13): M (MNN-Pocket-0.3B Q8_0) is the model to profile with llama.cpp.** Section 5 is that profile. Whether M is also the model to submit is not decided here: PLAN 4.1 and `submission.json` still name Qwen2.5-0.5B.
 
 ## 5. Profile of model M (gprof)
 
