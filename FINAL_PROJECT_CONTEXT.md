@@ -93,9 +93,18 @@ and don't guess what it would contain.
       }
       ```
       The grader then `insmod`s the module and applies the `.dtbo`. So a driver, an interrupt
-      handler and driver-allocated DMA memory are possible on the graded path. Not yet known:
-      the grader's exact kernel release (the module's vermagic must match), the order relative
-      to the bitstream load, and whether the module is removed after each run (asked).
+      handler and driver-allocated DMA memory are possible on the graded path.
+    - **The grader's kernel is ours (2026-11-13).** James (course staff): the grader runs "a pretty
+      standard Pynq image for ultra96", with updates only on the Ubuntu side and the standard
+      kernel. It is the same image version as our team board: Ultra96-PYNQ v3.0.1
+      (`/boot/REVISION` `Release 2023_03_18 6fe74f6`), kernel `5.15.19-xilinx-v2022.1 #1 SMP Mon
+      Apr 11 17:52:14 UTC 2022`, module vermagic `5.15.19-xilinx-v2022.1 SMP mod_unload aarch64`.
+      Ubuntu updates do not touch the kernel, which is in `image.ub` on the boot partition. So a
+      module built against our board's kernel loads on the grader.
+    - **Order and lifetime (James, 2026-11-13):** the bitstream is loaded first, then the module
+      is `insmod`ed and the overlay applied ("the other two steps are linked"). **The grader
+      removes the module after the run.** So each graded run starts from a freshly loaded module,
+      and the driver's remove path must leave nothing allocated for the next team.
     - **`llama-server` itself runs as root.** So `/dev/mem`, huge pages and `/proc/self/pagemap`
       work from inside it, and it may allocate contiguous CMA regions.
     - The accelerator must be a **bus master** that does the work from DDR on its own, and all of
