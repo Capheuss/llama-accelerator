@@ -14,7 +14,17 @@
  *   alloc.mmap_offset    a buffer (offsets within it are allowed), mapped non-cacheable
  *   SOC_ACCEL_MMAP_REGS  the accelerator's register window, mapped as device memory
  * Mapping the registers is only safe while a bitstream with the IP is loaded: an unconfigured
- * PL address can hang the AXI bus. The driver itself never touches the registers.
+ * PL address can hang the AXI bus.
+ *
+ * The driver reads one register, AP_CTRL, and only to decide when to free buffers: at release, the
+ * deferred-free work and remove, and only for a file that successfully mapped the register window
+ * (the only way to start a job). It never writes a register. The rule (soc/docs/INTERFACE.md
+ * section 7, soc/sw/BRINGUP.md section 4.2):
+ *   - closing frees every buffer, unless the IP is still busy ((AP_CTRL & (AP_START | AP_IDLE)) !=
+ *     AP_IDLE); then the buffers stay allocated and are freed once it is idle;
+ *   - on module or overlay removal, pending buffers get up to 2 s; if the IP is still busy then,
+ *     they are left allocated until a reboot rather than freed.
+ * A file that never mapped the registers is freed at once and no register is read.
  */
 #ifndef SOC_ACCEL_UAPI_H
 #define SOC_ACCEL_UAPI_H

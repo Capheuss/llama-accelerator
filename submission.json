@@ -12,7 +12,7 @@
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",
-    "module_sha256": "d22e3502ac5dcf06d3fb914fc4ba3535f6ddb37d07669991415d5def88707df2",
+    "module_sha256": "98017577ce79fc877e6c4b8d4f82d55b5689b27338698433a7a4fbe3f5d84a48",
     "devicetree_path": "soc/driver/soc_accel.dtbo",
     "devicetree_sha256": "19ffaa85e008f3196c4ae4430ea0b952a4fb5962002c94643ab091471bd85509"
   }

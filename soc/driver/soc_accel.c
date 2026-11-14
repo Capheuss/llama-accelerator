@@ -360,13 +360,18 @@ static int soc_accel_mmap(struct file *f, struct vm_area_struct *vma)
 	if (vma->vm_pgoff == (SOC_ACCEL_MMAP_REGS >> PAGE_SHIFT)) {
 		if (len > PAGE_ALIGN(sa->reg_size))
 			return -EINVAL;
-		mutex_lock(&sf->lock);
-		sf->regs_mapped = true;   /* from now on release checks the IP before freeing */
-		mutex_unlock(&sf->lock);
 		vma->vm_page_prot = pgprot_device(vma->vm_page_prot);
 		vma->vm_flags |= VM_IO | VM_DONTEXPAND | VM_DONTDUMP;
-		return remap_pfn_range(vma, vma->vm_start, sa->reg_base >> PAGE_SHIFT, len,
+		ret = remap_pfn_range(vma, vma->vm_start, sa->reg_base >> PAGE_SHIFT, len,
 					vma->vm_page_prot);
+		if (ret)
+			return ret;
+		/* Only once the process really has the registers: from now on release checks the IP
+		 * before freeing. A failed mapping leaves the flag clear, so release reads nothing. */
+		mutex_lock(&sf->lock);
+		sf->regs_mapped = true;
+		mutex_unlock(&sf->lock);
+		return 0;
 	}
 
 	/* Buffer i is at offset (i + 1) * SOC_ACCEL_MMAP_STRIDE; the rest of the offset is a page
