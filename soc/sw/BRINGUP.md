@@ -620,9 +620,10 @@ messages by line count, which stops moving once the log buffer is full.
 
 **After vinle0's review** [M 2026-11-15, `soc_accel.ko` sha256 `98017577...` (the committed build:
 `regs_mapped` is set only after a successful register mapping)]: **PASS, 3 cycles plus the
-deferred-free cases.** The board had been up a day and CMA was more fragmented: 700 MiB took
-7 buffers (five of 128 MiB, one of 64 and one of 60) and 1.94 s to place, the extra time going to
-the 128 MiB requests that failed before the HAL-style halving found 64 MiB. Copy 1.36 GB/s. Busy
+deferred-free cases.** The board had been up a day and CMA was more fragmented: in cycle 1,
+700 MiB took 7 buffers (four of 128 MiB, two of 64 and one of 60) and 1.94 s to place, the extra
+time going to 128 MiB requests that failed before the halving found 64 MiB gaps; cycles 2 and 3
+placed it in 6 buffers in 0.19 to 0.21 s. Copy 1.36 GB/s. Busy
 at close freed after 312 ms; `rmmod` while pending waited 1.00 s; nothing leaked.
 
 The deferred free costs nothing on a graded run: it only runs when the device is closed (once, at
