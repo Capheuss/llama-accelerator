@@ -21,9 +21,14 @@ The design is one HLS IP, wired by the interfaces it has:
 | second `m_axi` master (`SOC_HP1=1`) | `S_AXI_HP1_FPD`, 128 bit | DDR low, `0x0`, 2 GB |
 | `interrupt`, if the IP has one | `pl_ps_irq0` (GIC SPI 89) | |
 
-On the graded path nothing services the interrupt: the grader allows no driver or device-tree
-change, so `llama-server` polls (PLAN.md section 5.4). The line is wired only for bring-up tests
-such as the tutorial driver; an IP without one builds the same way.
+On the graded path nothing services the interrupt, although a driver could. Since 2026-11-13 the
+grader loads a kernel module and a device tree overlay with the bitstream (`submission.json`'s
+`kernel` block), and ours, `soc_accel.ko` (#64), only allocates the weight buffers and maps the
+registers. `llama-server` polls for completion instead (PLAN.md section 5.4), for three reasons:
+an interrupt would add a system call and interrupt latency to every job, the CPU has nothing else
+to do while a job runs, and PYNQ's generic-UIO `fabric` node already holds the PL interrupt (Linux
+IRQ 53), so a second `request_irq` on it would fail. The line is wired only for bring-up tests such
+as the tutorial driver; an IP without one builds the same way.
 
 PL clock 0 (`SOC_PL_MHZ`, default 100) clocks the IP and the interconnects. The grader loads the
 `.hwh` with the `.bit` and sets the PL clocks from it (another team's run came up at 187.5 MHz),
