@@ -61,6 +61,37 @@
           "description": "sha256 of the downloaded file."
         }
       }
+    },
+    "kernel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional. The grader insmods the module, then applies the device tree overlay.",
+      "required": [
+        "module_path",
+        "module_sha256",
+        "devicetree_path",
+        "devicetree_sha256"
+      ],
+      "properties": {
+        "module_path": {
+          "type": "string",
+          "pattern": "\\.ko$",
+          "description": "Repo-relative path to the kernel module."
+        },
+        "module_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "devicetree_path": {
+          "type": "string",
+          "pattern": "\\.dtbo$",
+          "description": "Repo-relative path to the device tree overlay."
+        },
+        "devicetree_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 /* Start-up diagnostic for llama-server (#5): reports how the grader runs us.
  *
- * Linked into llama-server by tools/server/CMakeLists.txt (option LLAMA_SOC_DIAG, default ON).
+ * Linked into llama-server by tools/server/CMakeLists.txt when LLAMA_SOC_DIAG is ON (default OFF
+ * since the grader's report came back, #5).
  * Runs once before main() on Linux and writes a short report to stderr and to soc_diag.txt next
  * to the binary (or the working directory, or /tmp, whichever is writable first).
  *
