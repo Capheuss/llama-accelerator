@@ -345,15 +345,30 @@ Plan:
 
 1. New directory `ggml/src/ggml-cpu/soc-accel/`:
    - `soc_accel.h`: the one entry point, `bool ggml_soc_accel_mul_mat(params, dst)`, plus init and stats.
-   - `soc_accel.c`: eligibility (Q8_0 weights, F32 contiguous activation, supported sizes),
-     activation quantization, job build, result copy, fallback, counters, validation mode.
+   - `soc_accel.c`: eligibility (Q8_0 weights, F32 contiguous activation, supported sizes), copying
+     ggml's already-quantized activation into the accelerator's buffer, job build, result copy,
+     fallback, counters, validation mode. It does not quantize the activation itself (item 2).
    - `soc_accel_arena.c`: the weight buffer from `/dev/soc_accel` (one CMA buffer, section 5.4),
      weight repacking, tensor-to-offset map.
    - `soc_accel_dev.c`: register access through the driver's `mmap`, and polling. A second backend, `soc_accel_model.c`, runs
      the C golden model in software so the whole HAL path runs on the x86 host and in tests.
-2. One hook at the top of `ggml_compute_forward_mul_mat` in `ggml-cpu.c`, before the tiled check:
-   `if (ggml_soc_accel_mul_mat(params, dst)) return;` inside `#ifdef GGML_SOC_ACCEL`. This is the
-   same pattern upstream uses for the tiled path, so it survives upstream changes.
+2. One hook inside `ggml_compute_forward_mul_mat` in `ggml-cpu.c`, **right after the
+   `ggml_barrier()` that follows the activation quantisation** (`ggml-cpu.c:1396` on this revision),
+   before the second `llamafile_sgemm` try and the chunk loop (recommended by the profile in #3,
+   `soc/model/profile.md` section 7): `if (ggml_soc_accel_mul_mat(params, dst)) return;` inside
+   `#ifdef GGML_SOC_ACCEL`.
+   - At that point every thread has passed the barrier and `params->wdata` holds the activation
+     already quantized to Q8_0 by ggml, one row per column. The HAL reuses it instead of quantizing
+     again, and the CPU fallback continues with exactly the data it would have used.
+   - The hook runs on every thread. Thread 0 copies the activation, submits the job, polls and writes
+     `dst`; the other threads return at once and wait at the node barrier that follows every op.
+   - **It must take `ne11` > 1 (prefill), not only decode.** 40 of the 50 benchmark items generate a
+     single token, so graded time is mostly prefill (#3: 0.58 tok/s prefill for Qwen2.5-0.5B in MRD,
+     and our CPU-only graded run's 97 to 226 s items). The 2.25x needed to finish within the hour
+     (section 5.4) therefore has to come mainly from prefill, with prompts of up to about 139
+     columns. With the v1 IP (one column per job, section 5.3) that means one job per column, each
+     streaming the weights again. A multi-column job that streams each weight row once for all
+     columns is the obvious next step; section 9.1's model decides when.
 3. CMake option `GGML_SOC_ACCEL`, **default ON**, because the grader builds with our CMake defaults
    and passes no flags (section 13). The HAL finds no device on a host or a board without our
    bitstream and runs on the CPU, so ON is safe everywhere. `-DGGML_SOC_ACCEL=OFF` gives stock
@@ -361,9 +376,9 @@ Plan:
    - The other defaults matter too. `GGML_LLAMAFILE` (ON in llama.cpp) and `GGML_CPU_REPACK` (ON)
      can take a matmul before the usual `vec_dot` path. For Q8_0 on the Cortex-A53 neither does:
      `sgemm`'s Q8_0 kernel needs `__ARM_FEATURE_DOTPROD`, and repack's Q8_0 layouts need run-time
-     dotprod or i8mm, which ARMv8.0 lacks. Our hook sits at the top of
-     `ggml_compute_forward_mul_mat`, before `sgemm` in any case. A repacked tensor would skip that
-     function entirely, so a port check below covers it.
+     dotprod or i8mm, which ARMv8.0 lacks (confirmed by the profile in #3: every matmul runs the plain
+     `vec_dot` loop). Our hook sits before the second `sgemm` try in any case. A repacked tensor would
+     skip `ggml_compute_forward_mul_mat` entirely, so a port check below covers it.
 4. Runtime control by environment variable (`SOC_ACCEL=off|on|validate`), not new CLI flags, because
    the harness launches `llama-server` itself.
 5. Leave `../Lab3/part4/vec_dot_hal` untouched. It is a submitted lab pinned to d25aae84, which is
@@ -372,9 +387,11 @@ Plan:
 Tradeoff: an in-tree hook means a conflict if we later cherry-pick upstream changes to
 `ggml_compute_forward_mul_mat`. One guarded line keeps that cost low. We do not plan to track upstream.
 
-Port checks that become acceptance criteria: the hook is reached for every Q8_0 weight matrix in
-Qwen2.5-0.5B (neither tiled, `sgemm`, repack nor KleidiAI takes it first); multi-threaded runs do
-not deadlock on the op barrier; `SOC_ACCEL=validate` reports zero out-of-tolerance rows.
+Port checks that become acceptance criteria: the hook is reached for every Q8_0 weight matrix of the
+chosen model (neither tiled, `sgemm`, repack nor KleidiAI takes it first; #3 found all 169 for
+Qwen2.5-0.5B and all 197 for model M reach `ggml_compute_forward_mul_mat`); multi-threaded runs do not
+deadlock on the op barrier; prefill (`ne11` > 1) and decode both go through it; `SOC_ACCEL=validate`
+reports zero out-of-tolerance rows.
 
 ---
 
