@@ -1,3 +1,8 @@
+# llama-bench output for qwen2.5-0.5b-instruct-q8_0.gguf
+
+File SHA-256 `ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e` (the baseline model). Same commands as
+`llama-bench-mnn-pocket-0.3b.md`. The "qwen2 1B" label is `llama-bench`'s architecture and size class.
+
 ## qwen2.5-0.5b full-pp
 | model                          |       size |     params | backend    | threads |            test |                  t/s |
 | ------------------------------ | ---------: | ---------: | ---------- | ------: | --------------: | -------------------: |

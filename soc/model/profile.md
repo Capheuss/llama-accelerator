@@ -1,6 +1,6 @@
-# Profile of model M on this llama.cpp revision (issue #3)
+# Profile of MNN-Pocket-0.3B Q8_0 on this llama.cpp revision (issue #3)
 
-Model M is MNN-Pocket-0.3B-Instruct Q8_0 (the team's choice, see `baseline.md` section 4). It is compared throughout with the
+The model is MNN-Pocket-0.3B-Instruct Q8_0 (the team's choice, see `baseline.md` section 4). It is compared throughout with the
 baseline model, Qwen2.5-0.5B-Instruct Q8_0 (Lab 1 and PLAN's model, row P in `baseline.md`). Everything below was measured on
 the Ultra96 on 2026-11-13 with a build of this repository (commit 05bcd6783, build 12369, GCC 11.2, static aarch64, cmake
 command in [../README.md](../README.md)), except the gprof runs, which used commit 3eec89e37. Raw data is in
@@ -9,8 +9,11 @@ command in [../README.md](../README.md)), except the gprof runs, which used comm
 ## 1. Tensors and MACs per token
 
 Architecture `qwen3`: 28 layers, hidden size 896, FFN size 2560, 14 attention heads and 2 KV heads, vocabulary 65,536.
-`llama-bench` labels the file "qwen3 1.7B" (361.55 M parameters, 366.5 MiB); the label is its own size guess, the
-parameter count is right. Full list: [profile-data/tensors-m.txt](profile-data/tensors-m.txt).
+`llama-bench` prints this file as "qwen3 1.7B Q8_0". "qwen3" is the architecture stored in the GGUF; "1.7B" is only a size class
+(`src/models/qwen3.cpp:7` gives every 28-layer qwen3 model with a hidden size other than 1024 that label, and this one has 896),
+so the label does not mean a different model. The parameter count (361.55 M) and size (366.5 MiB) are those of the MNN file, see
+[profile-data/llama-bench-mnn-pocket-0.3b.md](profile-data/llama-bench-mnn-pocket-0.3b.md). Full tensor list:
+[profile-data/tensors-mnn-pocket-0.3b.txt](profile-data/tensors-mnn-pocket-0.3b.txt).
 
 | Group | Shape of one tensor | Tensors | Type | MACs per token | Share |
 | --- | --- | ---: | --- | ---: | ---: |
@@ -32,7 +35,7 @@ parameter count is right. Full list: [profile-data/tensors-m.txt](profile-data/t
 - Reference check on the PLAN model: the Qwen2.5-0.5B Q8_0 GGUF (SHA-256 `ca59ca7f...`, dump in
   [profile-data/tensors-qwen2.5-0.5b.txt](profile-data/tensors-qwen2.5-0.5b.txt)) has **493,961,216** MACs per token, of which the
   output projection is 136,134,656 (27.6%) and the 24 layers 357,826,560 (72.4%). PLAN's "about 494 M" and "28%" are right.
-  Model M needs 61% of that work per token.
+  MNN-Pocket-0.3B needs 61% of that work per token.
 
 ## 2. Which code path a Q8_0 matmul takes (AArch64, no `asimddp`)
 
@@ -52,14 +55,14 @@ loop (`ggml-cpu.c:1429-1476`) calling `ggml_compute_forward_mul_mat_one_chunk` (
 Without `dotprod`, its inner product uses the `vmull_s8` + `vpaddlq_s16` fallback `ggml_vdotq_s32`
 (`ggml/src/ggml-cpu/ggml-cpu-impl.h:310`).
 
-Evidence from the MRD gprof run ([profile-data/gprof-flat-mrd-300mhz.txt](profile-data/gprof-flat-mrd-300mhz.txt)):
+Evidence from the MRD gprof run ([profile-data/gprof-flat-mnn-pocket-0.3b-mrd-300mhz.txt](profile-data/gprof-flat-mnn-pocket-0.3b-mrd-300mhz.txt)):
 `ggml_compute_forward_mul_mat_tiled` 12,608 calls (= 64 graph evaluations x 197 matmuls), `llamafile_sgemm` 25,216 calls
 (two attempts per matmul), `ggml_vec_dot_q8_0_q8_0` 22,820,736 calls, no repacked kernel in the profile. Qwen2.5-0.5B takes the same
 path: 7,098 tiled calls (= 42 x 169), 14,196 `sgemm` calls, 30,894,848 dot-product calls
 ([profile-data/gprof-flat-qwen2.5-mrd-300mhz.txt](profile-data/gprof-flat-qwen2.5-mrd-300mhz.txt)).
 
 **Switches.** `GGML_CPU_TILED_MM=0` and `GGML_CPU_TILED_MM_FORCE=1` have no effect, as the source says
-([profile-data/llama-bench.md](profile-data/llama-bench.md)): pp64 13.98, 13.95 and 13.98 tok/s (default, off, forced) and tg16
+([profile-data/llama-bench-mnn-pocket-0.3b.md](profile-data/llama-bench-mnn-pocket-0.3b.md)): pp64 13.98, 13.95 and 13.98 tok/s (default, off, forced) and tg16
 9.17 and 9.16 tok/s for off and forced. The default run's tg16 read 6.89 tok/s, which the other two did not reproduce; it is a
 one-off I did not explain and did not repeat. `GGML_CPU_REPACK` is a build option (ON in this build) and does nothing here
 because of item 3.
@@ -114,7 +117,7 @@ Reading it:
   total): HellaSwag 73 to 139, ARC-Easy 35 to 108, IFEval 20 to 39.
 - **Against the 60 s item limit in MRD mode.** Using the MRD rates measured above (0.82 tok/s prefill, 0.64 tok/s decode, assumed
   linear in prompt length), a prompt of more than 49 tokens needs over 60 s of prefill alone. That is 38 of the 50 items;
-  including generation, 47 of 50 exceed 60 s, and the longest item would take about 420 s. At full speed none of them does (model M's
+  including generation, 47 of 50 exceed 60 s, and the longest item would take about 420 s. At full speed none of them does (the MNN model's
   slowest item in the 300 s run took 31.8 s). So the default 60 s `--item-timeout` would score most items 0 in a CPU-only MRD run,
   and prefill speed, not only decode speed, decides whether items time out. This is a projection from rates, not an MRD run of
   the whole benchmark; an earlier MRD run with one item per section took 96 s, 92 s and 116 s per item.
@@ -126,7 +129,7 @@ The baseline model was measured the same way on 2026-11-13: op timers with `llam
 `profile-data/*qwen2.5*`. Qwen's timer tensor names also equal its dump (169 matrices, each called once in prefill and 32 times
 in decode; implied MACs 15,806,758,912 = 32 x 493,961,216, 0.000% difference).
 
-| | Qwen2.5-0.5B (baseline) | Model M | M / baseline |
+| | Qwen2.5-0.5B (baseline) | MNN-Pocket-0.3B | MNN / baseline |
 | --- | ---: | ---: | ---: |
 | Layers, hidden, FFN, vocabulary | 24, 896, 4864, 151,936 | 28, 896, 2560, 65,536 | |
 | Weights in the model (`llama-bench`) | 638.74 MiB | 366.51 MiB | 0.57 |
@@ -151,33 +154,33 @@ in decode; implied MACs 15,806,758,912 = 32 x 493,961,216, 0.000% difference).
 
 What the comparison shows:
 
-- **Speed follows MACs.** M does 0.61 of the baseline's MACs per token and decodes 1.6 times faster at both clocks: both models run the
+- **Speed follows MACs.** MNN-Pocket-0.3B does 0.61 of the baseline's MACs per token and decodes 1.6 times faster at both clocks: both models run the
   matmul at the same rate (3.0 GMAC/s at four threads, 0.20 GMAC/s in MRD), so decode time is the MAC count divided by that rate plus
   about 40 ms of other work in MRD. The profile and the hook are the same for both models.
-- **M passes the MRD decode target and the baseline does not,** on the CPU alone (0.64 and 0.40 tok/s against 0.5). This agrees with the
-  issue's estimate of 0.3 to 0.45 tok/s for the baseline and with section 2 of `baseline.md` (0.7 for M with the plain `llama-cli` build).
-- **M gives up 8.7 benchmark points** (43.2 against 51.9; the 50-item suite is noisy, but repeated runs reproduced scores exactly).
-- **Prefill is the weak point of both.** At the MRD prefill rate (0.58 tok/s for the baseline, 0.82 for M) a prompt of 50 tokens or more
-  already costs more than 60 s for M, and more than 85 s for the baseline; the benchmark's prompts are 20 to 139 tokens (section 4,
-  measured on M; the baseline's token counts were not measured).
+- **MNN-Pocket-0.3B passes the MRD decode target and the baseline does not,** on the CPU alone (0.64 and 0.40 tok/s against 0.5). This agrees with the
+  issue's estimate of 0.3 to 0.45 tok/s for the baseline and with section 2 of `baseline.md` (0.7 for MNN-Pocket-0.3B with the plain `llama-cli` build).
+- **MNN-Pocket-0.3B gives up 8.7 benchmark points** (43.2 against 51.9; the 50-item suite is noisy, but repeated runs reproduced scores exactly).
+- **Prefill is the weak point of both.** At the MRD prefill rate (0.58 tok/s for the baseline, 0.82 for MNN-Pocket-0.3B) a prompt of 50 tokens or more
+  already costs more than 60 s for MNN-Pocket-0.3B, and more than 85 s for the baseline; the benchmark's prompts are 20 to 139 tokens (section 4,
+  measured on MNN-Pocket-0.3B; the baseline's token counts were not measured).
 
 ## 6. Figures in PLAN
 
 | Figure | PLAN said | Measured |
 | --- | --- | --- |
 | MACs per token, Qwen2.5-0.5B Q8_0 | about 494 M, output 28% | 493,961,216, output 27.6%. Confirmed from the GGUF dump. |
-| MACs per token, model M | not stated | 302,776,320, output projection 19.4% |
-| Share of time in the Q8_0 dot product (one thread, MRD) | about 89% (Lab 1, Qwen2.5-0.5B, older llama.cpp) | **92.3%** for Qwen2.5-0.5B on this revision (gprof, MRD); 91.9% for model M. Corrected from 89%. |
-| Matrix-vector products per token | about 170 | 169 for Qwen2.5-0.5B (24 x 7 + 1), 197 for model M (28 x 7 + 1) |
+| MACs per token, MNN-Pocket-0.3B Q8_0 | not stated | 302,776,320, output projection 19.4% |
+| Share of time in the Q8_0 dot product (one thread, MRD) | about 89% (Lab 1, Qwen2.5-0.5B, older llama.cpp) | **92.3%** for Qwen2.5-0.5B on this revision (gprof, MRD); 91.9% for MNN-Pocket-0.3B. Corrected from 89%. |
+| Matrix-vector products per token | about 170 | 169 for Qwen2.5-0.5B (24 x 7 + 1), 197 for MNN-Pocket-0.3B (28 x 7 + 1) |
 | Non-matmul CPU work per token in MRD (`T_cpu_rest`) | about 0.28 s [E] | about 40 ms measured, for both models (activation quantisation, about 0.3% of time, sits inside `MUL_MAT`). The estimate was about 7 times too high. |
 
 `project-documents/PLAN.md` section 4.2 now records these. Consequence for the accelerator rate: with `T_cpu_rest` of 40 ms, 0.5 tok/s needs
-a matmul rate of about 0.25 GMAC/s for the baseline (494 M MACs) and about 0.15 GMAC/s for M (303 M MACs); the CPU alone gives 0.20.
+a matmul rate of about 0.25 GMAC/s for the baseline (494 M MACs) and about 0.15 GMAC/s for MNN-Pocket-0.3B (303 M MACs); the CPU alone gives 0.20.
 
 ## 7. Hook point for the HAL
 
 Every Q8_0 matrix reaches `ggml_compute_forward_mul_mat` (`ggml/src/ggml-cpu/ggml-cpu.c:1264`): the timer output lists 197
-(M) and 169 (baseline) distinct `MUL_MAT` tensors, all of them weights, and attention uses `flash_attn_ext`, not `MUL_MAT`.
+(MNN-Pocket-0.3B) and 169 (baseline) distinct `MUL_MAT` tensors, all of them weights, and attention uses `flash_attn_ext`, not `MUL_MAT`.
 
 **Recommended hook:** inside that function, for `src0->type == GGML_TYPE_Q8_0`, **right after the barrier that follows the
 activation quantisation (`ggml-cpu.c:1396`) and before the second `llamafile_sgemm` try (`:1405`) and the chunk loop
@@ -197,7 +200,7 @@ dominate.
 ## 8. Limits of these measurements
 
 - One run of each timer and `llama-bench` measurement (`-r 1`); only the benchmark-wide figures have repeat runs elsewhere.
-- Timer runs use `llama-bench`, not `llama-server`; the item prompt lengths come from a `llama-server` benchmark run (b12285) on M only.
+- Timer runs use `llama-bench`, not `llama-server`; the item prompt lengths come from a `llama-server` benchmark run (b12285) on MNN-Pocket-0.3B only.
 - gprof limits (inlining distorts the call graph, libc time is not sampled) are in `baseline.md` section 5.
 - The Lab 1 profile file `~/prof_llama/llama.perf` the issue mentions was not on the board (the folder held only a `llama-cli`
   binary dated Sep 13, kept as `llama-cli.lab-prev`), so there was no Lab 1 profile to compare with beyond PLAN's 89%.
