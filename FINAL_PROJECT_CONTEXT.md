@@ -311,8 +311,35 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
       including some of the model file's pages, which are reread from disk if needed. With the
       weights copied into the buffer, the CPU no longer needs those for the copied tensors.
     - After the server stopped, `CmaFree` was back to 884 MB: nothing stays held.
+  - **The region fragments over uptime, so 700 MB is no longer allocated as one block** [M
+    2026-11-14 02:15 UTC, board up 4.9 h, after a day of bitstream loads; #64]:
+    - 700 MB failed from both `/dev/dma_heap/reserved` and our driver (`cma_alloc ... ret: -16`,
+      busy), with 795 to 931 MB of CMA free. The driver got 64 and 256 MB but not 512 MB.
+    - A page map of the region (`/proc/kpageflags`): 929 MB free, 83 MB movable file and process
+      memory, and about 10 MB of pages that look immovable, with no page flags, the usual sign of
+      a driver's allocation. They sit at the bottom of the region, in clusters near 0x56C00000
+      and 0x66C00000, and scattered through the top 150 MB. The largest stretch without them was
+      391 MB. The owner cannot be named from user space (no CMA debugfs on this kernel); XRT,
+      which logs that it allocates from CMA at every bitstream load, is a likely candidate.
+    - Those pages cannot be moved or reclaimed by user space (compaction and dropping caches only
+      touch movable memory); only their owner can free them, or a reboot. A driver that frees on
+      removal returns its pages: ours does (CmaFree recovered in every board-test cycle, and
+      allocations reused the same address).
+    - So the design places the weights in **several buffers**, 128 MB first and halving on failure,
+      with matrices split by rows across them (PLAN.md section 5.4). The grader's board loads a
+      bitstream for every team's job, so it is likely at least as fragmented.
+    - How much that is, in Q8_0 with scales (1.0625 bytes per weight; #3's tensor tables): model M's
+      197 matrices are about 309 MiB in the accelerator's record layout (307 MiB as ggml stores
+      them; INTERFACE.md 3.1), the largest its output projection at about 60 MiB, so every
+      matrix fits whole in one 128 MB buffer and none is split. Qwen2.5-0.5B's 169 are about
+      500 MiB; its output projection, about 138 MiB, is the one matrix over 128 MB. The 700 MB used
+      in the tests is Qwen's whole GGUF file, an upper bound for both.
   - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
     `uEnv.txt` from the SD card's FAT boot partition on any computer.
+- **Never load a bitstream while `/dev/soc_accel` is open** (a `llama-server` or test using our
+  driver is running). When that process exits, the driver reads `AP_CTRL` at the old register
+  address, and with a different design, or none, in the PL, that read can hang the bus. Stop the
+  process first, or check `fuser /dev/soc_accel` (soc/sw/BRINGUP.md section 4.2).
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
   memory, installed packages, existing files) is fine. **Ask before** loading bitstreams or overlays,
   inserting kernel modules, rebooting, installing packages, or deleting or overwriting files.
