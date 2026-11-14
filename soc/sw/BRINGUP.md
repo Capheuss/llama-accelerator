@@ -343,3 +343,18 @@ failed at 700 MB, and a page map showed the largest clean stretch was 391 MB, of
 - Removal, module first (cycle 1) and overlay first (cycles 2 and 3): no module, no device and no
   overlay afterwards; the kernel logs `freed 6 buffers, 700 MiB`; `CmaFree` ends at or above its
   value at the start of the cycle.
+
+**With the deferred free** [M 2026-11-14 03:03 UTC, `5d94bb4d3`, `soc_accel.ko` sha256 `58086001...`,
+`board_test.sh`]: **PASS, 3 cycles plus the deferred-free cases.** The three cycles behaved as
+above (700 MiB in 6 buffers in 0.11 s, copy 1.24 to 1.31 GB/s). Then, with `fake_busy_ms`:
+
+- Registers never mapped: freed at once (`freed 1 buffers, 64 MiB`); the driver read no register.
+- Busy at close (300 ms): kept (`IP busy at close: keeping 1 buffers`, `CmaFree` 62 MB lower
+  while held), then `IP idle after 312 ms: freed 1 buffers, 64 MiB`.
+- `rmmod` with buffers pending (1 s): `rmmod` waited 0.99 s, then freed them (`IP idle after
+  1008 ms`).
+- Nothing leaked.
+
+The deferred free costs nothing on a graded run: it only runs when the device is closed (once, at
+`llama-server` exit), the HAL waits for idle before exiting, so the check is one register read, and
+the driver is not in the per-job path at all.
