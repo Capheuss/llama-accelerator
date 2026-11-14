@@ -618,6 +618,11 @@ busy at close, kept, then freed after 304 ms; `rmmod` while pending, waited 1.00
 nothing leaked. The earlier run of this build failed only in the test: it found new kernel
 messages by line count, which stops moving once the log buffer is full.
 
+**After vinle0's review** [M 2026-11-15, `soc_accel.ko` sha256 `98017577...` (the committed build:
+`regs_mapped` is set only after a successful register mapping)]: **PASS, 3 cycles plus the
+deferred-free cases** (busy at close freed after 304 ms, `rmmod` while pending waited 1.00 s,
+nothing leaked).
+
 The deferred free costs nothing on a graded run: it only runs when the device is closed (once, at
 `llama-server` exit), the HAL waits for idle before exiting, so the check is one register read, and
 the driver is not in the per-job path at all.
