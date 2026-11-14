@@ -9,5 +9,11 @@
   "model": {
     "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q8_0.gguf",
     "sha256": "ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e"
+  },
+  "kernel": {
+    "module_path": "soc/driver/soc_accel.ko",
+    "module_sha256": "f9b4d56fe42b9ab3fcd358c6e7bf7f9cebad77354575029ca9895101b2a2c18d",
+    "devicetree_path": "soc/driver/soc_accel.dtbo",
+    "devicetree_sha256": "19ffaa85e008f3196c4ae4430ea0b952a4fb5962002c94643ab091471bd85509"
   }
 }

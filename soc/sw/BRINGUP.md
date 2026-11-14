@@ -266,3 +266,62 @@ What the board run adds to section 3.1:
 - **Not yet shown on the board:** a source-PLL mismatch, since no design here uses another PLL
   (the host tests cover it), and a design that really uses HP0. The first one is #16's DDR
   reader.
+
+## 4. Kernel driver `soc_accel.ko` and its overlay (issue #64)
+
+The driver that gives `llama-server` the weights' memory and the register window on the graded
+path (PLAN.md section 5.4). Sources, build and tests are in `soc/driver/` (its README).
+
+### 4.1 The load sequence, as the grader runs it
+
+The grader loads the bitstream, then `insmod`s the module and applies the overlay, and removes the
+module after the run (course staff, 2026-11-13). By hand, as root:
+
+```sh
+./load_overlay.sh hls_macc.bit                    # or the accelerator's bitstream
+insmod soc_accel.ko                               # no device yet: nothing matches until the overlay
+mkdir /sys/kernel/config/device-tree/overlays/soc_accel
+cat soc_accel.dtbo > /sys/kernel/config/device-tree/overlays/soc_accel/dtbo   # status: applied
+# ... /dev/soc_accel exists; llama-server opens it ...
+rmmod soc_accel                                   # refused while the device is open
+rmdir /sys/kernel/config/device-tree/overlays/soc_accel
+```
+
+The overlay adds `/soc_accel@a0000000` next to PYNQ's `/fabric@A0000000` at the root (both
+`#address-cells` and `#size-cells` 2 there). The two share the register window: PYNQ's
+`uio_pdrv_genirq` keeps the `fabric` node and its IRQ 53, and our driver requests no interrupt and
+does not claim the window exclusively.
+
+### 4.2 Building for another kernel
+
+`soc/driver/build.sh` builds against the board's header tree that `soc/sw/build_fpga_drv.sh`
+prepares once in `/misc/scratch/$USER/soc-design/kbuild-<release>`. For another kernel release, run
+`build_fpga_drv.sh` with `BOARD` pointing at a board running it, then `KERNEL_RELEASE=<release>
+soc/driver/build.sh`. Both boards run `5.15.19-xilinx-v2022.1` today, so the committed module is
+the one the grader loads.
+
+### 4.3 Results
+
+**First run, one 700 MB buffer** [M 2026-11-14 02:10 UTC, `830bceb1e`]: everything passed except
+the allocation. The CMA region was fragmented after about five hours of uptime: `dma_heap` also
+failed at 700 MB, and a page map showed the largest clean stretch was 391 MB, of 929 MB free
+(FINAL_PROJECT_CONTEXT.md). The driver was changed to hand out several buffers.
+
+**Several buffers** [M 2026-11-14 02:35 UTC, `0228de02b`, `soc_accel.ko` sha256 `f9b4d56f...`,
+`board_test.sh`, on the same fragmented board]: **PASS, 3 cycles.** In every cycle:
+
+- `insmod`, then the overlay; no device before the overlay; the probe logs the window
+  `0xa0000000`, 64 KiB.
+- **700 MiB placed in 6 buffers** (five of 128 MiB and one of 60 MiB) in 0.14 to 0.49 s, all inside
+  the 2 GB PL window. The placements avoid the immovable pages, for example `0x56e00000`, just past
+  the cluster near `0x56c00000`.
+- **Copying 700 MiB into the uncached buffers from a cached source: 0.58 to 0.60 s, about
+  1.2 GB/s.** The one-time weight copy is far inside the grader's 300 s start limit.
+- Physical addresses proven: 18 samples of 64 KiB (start, middle, end of every buffer) read back
+  through `/dev/mem`.
+- Registers through the driver's `mmap`: `AP_CTRL` `0x4` (idle); `0x12345678` written to A and read
+  back. PYNQ's `fabric` node stays on `uio_pdrv_genirq` and reads the same value through `/dev/uio4`.
+- Refusals: a second open (`EBUSY`), a buffer above 256 MiB (`EINVAL`), `rmmod` while open.
+- Removal, module first (cycle 1) and overlay first (cycles 2 and 3): no module, no device and no
+  overlay afterwards; the kernel logs `freed 6 buffers, 700 MiB`; `CmaFree` ends at or above its
+  value at the start of the cycle.
