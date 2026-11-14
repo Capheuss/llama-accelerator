@@ -307,6 +307,12 @@ does not free a busy IP's buffers:
 - `rmmod` (or the overlay's removal) waits up to 2 s for pending buffers. If the IP is still busy
   then, they stay allocated until a reboot, with a warning: a leak is safer than freeing memory the
   IP may write. Only reloading the bitstream resets a stuck IP.
+- That `AP_CTRL` read assumes the bitstream that was loaded when the process started is still
+  there. On the grader the order guarantees it. **On our shared board, never load a bitstream
+  while `/dev/soc_accel` is open** (`fuser /dev/soc_accel` shows who holds it): with another design,
+  or none, at that address, the read at close can hang the bus.
+- If the kernel cannot allocate the small bookkeeping for pending buffers, release waits for the IP
+  in place with the same rule: up to 2 s, then leak rather than free.
 - The module parameter `fake_busy_ms` (test only, default 0) makes the IP look busy for that long
   after a close, which `board_test.sh` uses to exercise these paths with `hls_macc`.
 

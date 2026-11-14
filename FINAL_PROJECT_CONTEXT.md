@@ -320,12 +320,17 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
       with matrices split by rows across them (PLAN.md section 5.4). The grader's board loads a
       bitstream for every team's job, so it is likely at least as fragmented.
     - How much that is, in Q8_0 with scales (1.0625 bytes per weight; #3's tensor tables): model M's
-      197 matrices are about 307 MiB, the largest its output projection at about 60 MiB, so every
+      197 matrices are about 309 MiB in the accelerator's record layout (307 MiB as ggml stores
+      them; INTERFACE.md 3.1), the largest its output projection at about 60 MiB, so every
       matrix fits whole in one 128 MB buffer and none is split. Qwen2.5-0.5B's 169 are about
       500 MiB; its output projection, about 138 MiB, is the one matrix over 128 MB. The 700 MB used
       in the tests is Qwen's whole GGUF file, an upper bound for both.
   - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
     `uEnv.txt` from the SD card's FAT boot partition on any computer.
+- **Never load a bitstream while `/dev/soc_accel` is open** (a `llama-server` or test using our
+  driver is running). When that process exits, the driver reads `AP_CTRL` at the old register
+  address, and with a different design, or none, in the PL, that read can hang the bus. Stop the
+  process first, or check `fuser /dev/soc_accel` (soc/sw/BRINGUP.md section 4.2).
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
   memory, installed packages, existing files) is fine. **Ask before** loading bitstreams or overlays,
   inserting kernel modules, rebooting, installing packages, or deleting or overwriting files.

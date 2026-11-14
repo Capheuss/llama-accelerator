@@ -231,6 +231,7 @@ static int soc_accel_release(struct inode *inode, struct file *f)
 	struct soc_accel_file *sf = f->private_data;
 	struct soc_accel *sa = sf->sa;
 	struct soc_accel_pending *p = NULL;
+	bool leak = false;
 	size_t total;
 
 	mutex_lock(&sa->lock);
@@ -240,10 +241,17 @@ static int soc_accel_release(struct inode *inode, struct file *f)
 		if (!soc_accel_ip_idle(sa)) {
 			p = kmalloc(struct_size(p, bufs, sf->n_bufs), GFP_KERNEL);
 			if (!p) {
-				/* No memory for the bookkeeping: wait for the IP here instead. */
-				mutex_unlock(&sa->lock);
-				msleep(SOC_ACCEL_REMOVE_WAIT_MS);
-				mutex_lock(&sa->lock);
+				/* No memory for the bookkeeping: wait for the IP here instead, with
+				 * the same rule as remove(): up to 2 s, then leak rather than free
+				 * memory a running job may still write. */
+				unsigned long deadline = jiffies + msecs_to_jiffies(SOC_ACCEL_REMOVE_WAIT_MS);
+
+				while (!soc_accel_ip_idle(sa) && time_before(jiffies, deadline)) {
+					mutex_unlock(&sa->lock);
+					msleep(10);
+					mutex_lock(&sa->lock);
+				}
+				leak = !soc_accel_ip_idle(sa);
 			}
 		}
 	}
@@ -258,6 +266,8 @@ static int soc_accel_release(struct inode *inode, struct file *f)
 			soc_accel_settle(sa);   /* the device is gone: no deferred work, wait here */
 		else
 			schedule_delayed_work(&sa->reap, msecs_to_jiffies(10));
+	} else if (leak) {
+		dev_warn(sa->dev, "IP still busy: leaving %u buffers allocated until a reboot\n", sf->n_bufs);
 	} else if (sf->n_bufs) {
 		total = soc_accel_free_bufs(sa, sf->bufs, sf->n_bufs);
 		dev_info(sa->dev, "freed %u buffers, %zu MiB\n", sf->n_bufs, total >> 20);
