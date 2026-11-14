@@ -319,6 +319,11 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
     - So the design places the weights in **several buffers**, 128 MB first and halving on failure,
       with matrices split by rows across them (PLAN.md section 5.4). The grader's board loads a
       bitstream for every team's job, so it is likely at least as fragmented.
+    - How much that is, in Q8_0 with scales (1.0625 bytes per weight; #3's tensor tables): model M's
+      197 matrices are about 307 MiB, the largest its output projection at about 60 MiB, so every
+      matrix fits whole in one 128 MB buffer and none is split. Qwen2.5-0.5B's 169 are about
+      500 MiB; its output projection, about 138 MiB, is the one matrix over 128 MB. The 700 MB used
+      in the tests is Qwen's whole GGUF file, an upper bound for both.
   - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
     `uEnv.txt` from the SD card's FAT boot partition on any computer.
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
