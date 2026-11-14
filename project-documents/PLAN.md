@@ -185,7 +185,8 @@ Model decisions use at least the full 50 items and, where time allows, a second 
 
 Lab 1's gprof run was single-threaded at 300 MHz, which is the MRD configuration, so it is the
 right profile for the MRD argument: about 89% of time in the Q8_0 dot product, all of it called from
-`mul_mat`. Nothing else exceeds 1.4%.
+`mul_mat`. Nothing else exceeds 1.4%. Re-measured in #3 on this revision (one thread, MRD, gprof): **92.3%** for Qwen2.5-0.5B and 91.9% for MNN-Pocket-0.3B
+([soc/model/profile.md](../soc/model/profile.md)).
 
 Estimated work per decoded token for Qwen2.5-0.5B (hidden 896, FFN 4864, 24 layers, vocabulary
 151,936) [E, from the published architecture; verify with a GGUF dump]:
@@ -208,6 +209,21 @@ Profiling still owed (first tasks in the loop):
    the multi-threaded run spends time.
 3. Split prefill (prompt processing) from decode. Forty of the fifty benchmark items are
    prompt-only (one token with log-probabilities), so prefill decides whether items time out.
+
+Done in #3 for MNN-Pocket-0.3B Q8_0 (chosen for profiling in `soc/model/baseline.md`) and compared with
+Qwen2.5-0.5B; details in [soc/model/profile.md](../soc/model/profile.md).
+
+- The Q8_0 path is the plain `vec_dot` loop: the tiled path is x86-only and `sgemm` and weight repacking need
+  `dotprod` or `i8mm`, which the A53 lacks. All 197 matrix products per token reach `ggml_compute_forward_mul_mat`.
+- The GGUF dump confirms 493,961,216 MACs per token for Qwen2.5-0.5B Q8_0 (output projection 136,134,656, 27.6%), so the
+  494 M estimate stands. MNN-Pocket-0.3B needs 302,776,320 MACs per token, 19.4% in the output projection.
+- Per-op timers at four threads: `MUL_MAT` is 94 to 96% of decode, with a matmul rate of about 3.0 GMAC/s (0.20 GMAC/s in MRD) for
+  both models. The non-matmul ops cost 6 to 7 ms per token at full speed and about 40 ms in MRD for both, against the 0.28 s [E]
+  above, so `T_cpu_rest` is about 7 times smaller than estimated. CPU-only MRD decode is 0.40 tok/s for Qwen2.5-0.5B and 0.64 for
+  MNN-Pocket-0.3B.
+- Prefill costs 71 ms per token against 107 ms for decode at full speed. At the MRD prefill rate (0.82 tok/s), 38 of the
+  50 benchmark prompts need more than 60 s of prefill alone, so the default item timeout would fail most items in a
+  CPU-only MRD run. This is a projection from rates, not a measured run.
 
 ### 4.3 Should we go beyond the Q8_0 dot product?
 
