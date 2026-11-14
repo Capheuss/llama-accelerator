@@ -1,0 +1,45 @@
+Flat profile:
+
+Each sample counts as 0.01 seconds.
+  %   cumulative   self              self     total
+ time   seconds   seconds    calls   s/call   s/call  name
+ 92.32    157.77   157.77 30894848     0.00     0.00  ggml_vec_dot_q8_0_q8_0
+  1.25    159.91     2.14       42     0.05     3.92  ggml_compute_forward_mul_mat
+  1.10    161.79     1.88     1008     0.00     0.00  ggml_compute_forward_flash_attn_ext
+  0.80    163.15     1.36        3     0.45     1.30  llama_vocab::impl::load(llama_model_loader&, LLM_KV const&)
+  0.53    164.05     0.90  1037232     0.00     0.00  ggml_vec_dot_f16_f32
+  0.51    164.93     0.88     1928     0.00     0.00  ggml_vec_swiglu_f32
+  0.26    165.38     0.45   455808     0.00     0.00  std::__detail::_Map_base<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, int>, std::allocator<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const, int> >, std::__detail::_Select1st, std::equal_to<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::hash<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, false, true>, true>::operator[](std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+  0.22    165.75     0.37  2281863     0.00     0.00  gguf_reader::read_raw(void*, unsigned long) const
+  0.22    166.12     0.37   462542     0.00     0.00  llama_vocab::impl::token_to_piece(int, char*, int, int, bool) const
+  0.22    166.49     0.37   454428     0.00     0.00  std::_Hashtable<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::pair<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > const, int>, std::allocator<std::pair<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > const, int> >, std::__detail::_Select1st, std::equal_to<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >, llama_vocab::impl::pair_hash, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<true, false, true> >::_M_find_before_node(unsigned long, std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > const&, unsigned long) const
+  0.20    166.84     0.35  3088276     0.00     0.00  unicode_cpt_from_utf8(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, unsigned long&)
+  0.16    167.11     0.27  3087507     0.00     0.00  unicode_cpt_to_byte(unsigned int)
+  0.15    167.37     0.26     2058     0.00     0.00  ggml_compute_forward_rms_norm_mul_fused
+  0.14    167.61     0.24   461588     0.00     0.00  unicode_cpts_from_utf8(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+  0.14    167.85     0.24    13698     0.00     0.00  quantize_row_q8_0
+  0.13    168.08     0.23  2281863     0.00     0.00  gguf_file_reader_callback(void*, void*, unsigned long, unsigned long)
+  0.13    168.31     0.23        3     0.08     0.08  llama_vocab::~llama_vocab()
+  0.11    168.49     0.18       40     0.00     0.00  llama_token_data_array_partial_sort_inplace(llama_token_data_array*, int)
+  0.11    168.67     0.18                             ggml_vec_dot_q5_1_q8_1
+  0.09    168.83     0.16   910011     0.00     0.00  gguf_get_arr_str
+  0.09    168.98     0.15   911043     0.00     0.00  gguf_buffer_reader_callback(void*, void*, unsigned long, unsigned long)
+  0.08    169.12     0.14       40     0.00     0.01  common_sampler_sample(common_sampler*, llama_context*, int, bool)
+  0.08    169.25     0.13   454428     0.00     0.00  llama_vocab::find_bpe_rank(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const
+  0.06    169.36     0.11     5040     0.00     0.00  ggml_compute_forward_add_non_quantized
+  0.06    169.46     0.10   910947     0.00     0.00  gguf_reader::read(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >&) const
+  0.06    169.56     0.10     2016     0.00     0.00  void ggml_compute_forward_rope_flt<float>(ggml_compute_params const*, ggml_tensor*, bool)
+  0.06    169.66     0.10       33     0.00     0.03  bool gguf_read_emplace_helper<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >(gguf_reader const&, std::vector<gguf_kv, std::allocator<gguf_kv> >&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, bool, unsigned long)
+  0.04    169.73     0.07   461672     0.00     0.00  std::vector<unsigned int, std::allocator<unsigned int> >::reserve(unsigned long)
+  0.03    169.78     0.05      620     0.00     0.00  std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >::~vector()
+  0.03    169.83     0.05   455808     0.00     0.00  llama_vocab::impl::token_to_piece_for_cache[abi:cxx11](int, bool) const
+  0.02    169.87     0.04   404452     0.00     0.00  ggml_row_size
+  0.02    169.91     0.04   382480     0.00     0.00  ggml_is_contiguous
+  0.02    169.95     0.04       50     0.00     0.00  ggml_cpu_init
+  0.02    169.99     0.04                             __aarch64_ldadd4_relax
+  0.02    170.02     0.03   462031     0.00     0.00  llama_vocab::impl::token_to_piece(int, char*, int, int, bool) const::{lambda(char const*, unsigned long)#1}::operator()(char const*, unsigned long) const
+  0.02    170.05     0.03    18312     0.00     0.00  ggml_cpu_extra_compute_forward
+  0.02    170.08     0.03     3624     0.00     0.00  ggml_visit_parents_graph
+  0.02    170.11     0.03       42     0.00     0.00  ggml_graph_plan
+  0.02    170.14     0.03        3     0.01     0.05  bool gguf_read_emplace_helper<int>(gguf_reader const&, std::vector<gguf_kv, std::allocator<gguf_kv> >&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, bool, unsigned long)
+  0.02    170.17     0.03        3     0.01     0.01  std::vector<llama_vocab::token_data, std::allocator<llama_vocab::token_data> >::_M_default_append(unsigned long)

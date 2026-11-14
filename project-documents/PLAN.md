@@ -29,8 +29,9 @@ read-only inspection of the team board on 2026-11-10.
    and its hash check.
 4. **Board flow:** run the course tutorial example unchanged first, then our IP with the same
    structure (HLS IP, AXI-Lite control on HPM0) plus an AXI master on HP0. A small kernel driver,
-   which the grader loads with the bitstream, gives the HAL one contiguous CMA buffer for the
-   weights and maps the registers; software polls for completion (section 5.4).
+   which the grader loads with the bitstream, gives the HAL the weights' memory as several
+   contiguous CMA buffers (not one block) and maps the registers; software polls for completion
+   (section 5.4).
    Script Vivado in Tcl.
 5. **Prove the pipeline first:** a CPU-only `llama-server` built from this repo goes through the
    benchmark on the board and through the autograder in the first days. The first design iteration,
@@ -59,7 +60,7 @@ The two findings that shape the plan:
 | CPU frequency steps | 300, 400, 600, 1200 MHz; governor `userspace` |
 | **Current state** | **CPU 0 only online, at 300 MHz** (the Lab 1 profiling setting; uptime 67 days) |
 | Memory | 1986 MB total, about 1640 MB available, no swap |
-| CMA | Was 128 MB (`CONFIG_CMA_SIZE_MBYTES=128`, no `cma=`). **Now 1 GB, like the grader's**, through `cma=1024M` in `/boot/uEnv.txt` (2026-11-13). A single 700 MB buffer allocates in 0.27 s; 960 MB fails (FINAL_PROJECT_CONTEXT.md) |
+| CMA | Was 128 MB (`CONFIG_CMA_SIZE_MBYTES=128`, no `cma=`). **Now 1 GB, like the grader's**, through `cma=1024M` in `/boot/uEnv.txt` (2026-11-13). A single 700 MB buffer allocated in 0.27 s after a reboot; after about five hours of uptime the region was fragmented and the largest single buffer was under 512 MB (#64), so the weights go in several buffers (FINAL_PROJECT_CONTEXT.md, section 5.4) |
 | OS | PYNQ Linux 3.0 (Ubuntu 22.04 base), kernel `5.15.19-xilinx-v2022.1`, image "Ultra96-PYNQ 2023_03_18" |
 | Python | 3.10.4; PYNQ 3.0.1 in `/usr/local/share/pynq-venv` (system `python3` cannot import it) |
 | FPGA loading | `fpga_manager/fpga0` present; device-tree overlay configfs present; `CONFIG_OF_OVERLAY=y` |
@@ -185,7 +186,8 @@ Model decisions use at least the full 50 items and, where time allows, a second 
 
 Lab 1's gprof run was single-threaded at 300 MHz, which is the MRD configuration, so it is the
 right profile for the MRD argument: about 89% of time in the Q8_0 dot product, all of it called from
-`mul_mat`. Nothing else exceeds 1.4%.
+`mul_mat`. Nothing else exceeds 1.4%. Re-measured in #3 on this revision (one thread, MRD, gprof): **92.3%** for Qwen2.5-0.5B and 91.9% for MNN-Pocket-0.3B
+([soc/model/profile.md](../soc/model/profile.md)).
 
 Estimated work per decoded token for Qwen2.5-0.5B (hidden 896, FFN 4864, 24 layers, vocabulary
 151,936) [E, from the published architecture; verify with a GGUF dump]:
@@ -208,6 +210,21 @@ Profiling still owed (first tasks in the loop):
    the multi-threaded run spends time.
 3. Split prefill (prompt processing) from decode. Forty of the fifty benchmark items are
    prompt-only (one token with log-probabilities), so prefill decides whether items time out.
+
+Done in #3 for MNN-Pocket-0.3B Q8_0 (chosen for profiling in `soc/model/baseline.md`) and compared with
+Qwen2.5-0.5B; details in [soc/model/profile.md](../soc/model/profile.md).
+
+- The Q8_0 path is the plain `vec_dot` loop: the tiled path is x86-only and `sgemm` and weight repacking need
+  `dotprod` or `i8mm`, which the A53 lacks. All 197 matrix products per token reach `ggml_compute_forward_mul_mat`.
+- The GGUF dump confirms 493,961,216 MACs per token for Qwen2.5-0.5B Q8_0 (output projection 136,134,656, 27.6%), so the
+  494 M estimate stands. MNN-Pocket-0.3B needs 302,776,320 MACs per token, 19.4% in the output projection.
+- Per-op timers at four threads: `MUL_MAT` is 94 to 96% of decode, with a matmul rate of about 3.0 GMAC/s (0.20 GMAC/s in MRD) for
+  both models. The non-matmul ops cost 6 to 7 ms per token at full speed and about 40 ms in MRD for both, against the 0.28 s [E]
+  above, so `T_cpu_rest` is about 7 times smaller than estimated. CPU-only MRD decode is 0.40 tok/s for Qwen2.5-0.5B and 0.64 for
+  MNN-Pocket-0.3B.
+- Prefill costs 71 ms per token against 107 ms for decode at full speed. At the MRD prefill rate (0.82 tok/s), 38 of the
+  50 benchmark prompts need more than 60 s of prefill alone, so the default item timeout would fail most items in a
+  CPU-only MRD run. This is a projection from rates, not a measured run.
 
 ### 4.3 Should we go beyond the Q8_0 dot product?
 
@@ -246,7 +263,7 @@ Profiling still owed (first tasks in the loop):
 | Lab 2 part 3 | Scalar golden reference `quants_modified.c` and its testbench style | Extend to a GEMV golden model (rows x columns) |
 | Lab 2 part 6 V3 | Arithmetic, including the subnormal FP16 handling; split value / scale interface; test vectors | Widen from 4 elements per cycle to one 32-element block per cycle. Replace the 128-entry partial-sum array with a few interleaved accumulators. Replace BRAM array inputs with a weight stream. Make the MAC width a parameter |
 | Lab 3 accelerator model | Register map conventions (CTRL / STATUS / ERROR / N, sticky DONE, IRQ enable), activation reuse across rows, error codes, the lesson that request count dominates | No per-row jobs, no 8-row limit, no local weight banks. One job is a whole matrix |
-| Lab 3 driver | Probe, `mmap` and error paths; interrupt handling pattern | The base for `soc_accel.ko`, which only allocates the buffer and maps the registers: no per-job system call and no interrupt (section 5.4) |
+| Lab 3 driver | Probe, `mmap` and error paths; interrupt handling pattern | The base for `soc_accel.ko`, which only allocates the buffers and maps the registers: no per-job system call and no interrupt (section 5.4) |
 | Lab 3 HAL | Eligibility checks, validation mode (compare against the CPU kernel), counters | Hook moves to `mul_mat`. Fallback instead of abort. No `llama-arg.patch` |
 | Lab 3 virtual platform | Cited as prior co-verification; its test suites remain the reference for protocol tests | Not extended (section 8) |
 
@@ -277,8 +294,8 @@ The tutorial's structure is kept: an HLS IP with an AXI-Lite slave on `M_AXI_HPM
 `0xA0000000`, an AXI master to `S_AXI_HP0_FPD` (`S_AXI_HP1_FPD` later, #24), and PL clock 0 from the
 PS at `SOC_PL_MHZ` (section 9.1). Since 2026-11-13 the grader can load a kernel module and a device
 tree overlay with the bitstream (section 13). So a small driver of ours, `soc_accel.ko` (#64), owns the
-device's memory: it gives `llama-server` one physically contiguous buffer from CMA and maps the
-registers. Everything else (building jobs, polling, fallback) stays in the HAL, in user space.
+device's memory: it gives `llama-server` physically contiguous buffers from CMA, as many as the
+weights need, and maps the registers. Everything else (building jobs, polling, fallback) stays in the HAL, in user space.
 
 **On the graded path:**
 
@@ -287,26 +304,37 @@ registers. Everything else (building jobs, polling, fallback) stays in the HAL, 
    our board, #8).
 2. It `insmod`s `soc_accel.ko` and applies `soc_accel.dtbo`, both named in `submission.json`'s
    `kernel` block. The overlay adds one node, compatible `team2,soc-accel`, with the register window
-   (`0xA0000000`, 64 KiB). The probe records the window and creates `/dev/soc_accel`. It touches no
-   hardware, so it is safe whatever order the grader uses for the three steps.
-3. At start, the HAL opens `/dev/soc_accel` and asks for a buffer of the size the model needs. The
-   driver allocates it from CMA and returns its physical address; `mmap` maps the buffer and the
-   register window. The HAL copies and repacks the weights into the buffer once.
+   (`0xA0000000`, 64 KiB). The probe records the window and creates `/dev/soc_accel`. The grader
+   loads the bitstream before these two steps (confirmed 2026-11-13), but the probe still touches
+   no hardware, so it is also safe on a board where no bitstream is loaded.
+3. At start, the HAL opens `/dev/soc_accel` and places the weights in buffers (about 309 MiB in the
+   accelerator's record layout for model M, about 500 MiB for Qwen2.5-0.5B; the 0.7 GB figure used in tests is Qwen's
+   whole GGUF file, a generous upper bound): it
+   asks for 128 MB buffers and halves the size whenever one fails, down to 4 MB, until all the
+   weights fit. The driver allocates each from CMA and returns its physical address and `mmap`
+   offset. A weight matrix that does not fit in one buffer is split by rows across buffers: GEMV
+   rows are independent, so each piece is its own job with its own weight address and its own slice
+   of the output. The HAL copies and repacks the weights into the buffers once.
 4. Each GEMV: the HAL writes the job registers and polls the status register.
-5. When `llama-server` exits, closing the device frees the buffer. Nothing stays reserved for the
-   next run, and no system setting is changed.
+5. When `llama-server` exits, closing the device frees every buffer, except while the IP is still
+   busy: if the process mapped the registers, the driver reads `AP_CTRL` first and keeps the buffers
+   until the IP is idle (soc/sw/BRINGUP.md section 4.2). Nothing stays reserved for the next run,
+   and no system setting is changed.
+6. The grader then removes the module (confirmed 2026-11-13). Its remove path frees anything still
+   allocated (waiting up to 2 s for a busy IP) and deletes `/dev/soc_accel`, so the next team's run
+   starts clean.
 
 | Decision | Recommendation | Tradeoff |
 | --- | --- | --- |
-| Where weights live | **Copy all eligible weight tensors once at model load into the pinned buffer, in an accelerator-friendly layout** (row-aligned, scales separated from values). The accelerator reads them by physical address | Costs load time (about 0.7 GB copied once) and memory (the GGUF stays in page cache, which the kernel can evict). In return the hot path has no copies, and the hardware needs no 34-byte block parser |
-| Pinned memory | **One contiguous buffer from CMA, allocated by `soc_accel.ko`** (`dma_alloc_coherent` on the overlay's device), sized by the HAL when it opens the device, freed when it closes it. One base address in a job register, plain bursts, no chunk table | Both boards have 1 GB of CMA. A 700 MB buffer allocates in 0.27 s on an idle board, 0.72 s with the model in page cache, and 1.23 s with `llama-server` running the model at `CmaFree` 227 MB, close to the grader's 267 MB; 960 MB does not allocate [M 2026-11-13]. So there is about 150 to 250 MB of headroom over the weights, and the allocation works under the grader's memory pressure, at the cost of reclaiming some file cache. The buffer takes CMA that movable memory would otherwise borrow; the remaining RAM, about 1.2 GB including the rest of CMA, holds the kernel, `llama-server`, the tensors that stay on the CPU and the KV cache [E, measure at G1]. The module must match the grader's kernel exactly (vermagic; built the way `soc/sw/build_fpga_drv.sh` builds the tutorial's, #6) |
-| CPU caching of the buffer | **v1: coherent (uncached for the CPU) for everything** | The hot path is unaffected: the CPU never reads the weights, and the activation and result buffers are a few KB per job, with no cache maintenance to get wrong. The one-time 0.7 GB copy into uncached memory is slower [E]; the grader allows 300 s to start and our CPU-only server took 41.6 s. If the copy is too slow: a cached weight region with one cache clean after the copy, or the coherent HPC ports |
+| Where weights live | **Copy all eligible weight tensors once at model load into the pinned buffers, in an accelerator-friendly layout** (row-aligned, scales separated from values). The accelerator reads them by physical address | Costs load time (about 309 MiB for model M or 500 MiB for Qwen2.5-0.5B, copied once; 700 MiB took 0.6 s on the board [M 2026-11-14]) and memory (the GGUF stays in page cache, which the kernel can evict). In return the hot path has no copies, and the hardware needs no 34-byte block parser |
+| Pinned memory | **Several contiguous buffers from CMA, allocated by `soc_accel.ko`** (`dma_alloc_attrs` on the overlay's device, up to 128 per open, at most 256 MB each), freed when the device is closed. The 0.7 GB of weights is **not one contiguous block**: the HAL asks for 128 MB buffers, halves the size on failure, and splits a matrix by rows when it spans buffers. Each job carries its own weight address, so the accelerator needs no chunk table | Both boards have 1 GB of CMA, but it fragments: drivers' allocations that cannot be moved stay scattered through it. A single 700 MB buffer allocated on a freshly booted board (0.27 s idle, 1.23 s with `llama-server` running at `CmaFree` 227 MB [M 2026-11-13]), but not later. After about five hours of uptime on our board, 700 MB no longer allocated in one piece (the largest clean stretch was 391 MB; about 10 MB of immovable driver pages split the region), although 929 MB was free [M 2026-11-14, #64]. The grader runs every team's jobs and loads a bitstream for each, so its region is likely fragmented too. Several buffers need only gaps of a few MB, so placement fails only if free CMA itself runs out. Sizes in Q8_0, scales included (1.0625 bytes per weight; #3's tensor tables): the largest matrix is the output projection, **about 60 MiB for model M** (896 x 65,536) and about 138 MiB for Qwen2.5-0.5B (896 x 151,936); every layer matrix is under 2.5 MB for M and under 4.7 MB for Qwen. So model M needs about 309 MiB in all as records (INTERFACE.md 3.1; size buffers with `SOC_ACCEL_RECORD_BYTES`, not ggml's 307 MiB) and **no matrix is ever split**: whole matrices pack into 128 MB buffers. Qwen's output projection is the one matrix over 128 MB: the HAL tries one buffer of up to 256 MB for it first and splits it by rows only if that fails, at a cost of one extra job per token. Allocating reclaims some file cache. The buffer takes CMA that movable memory would otherwise borrow; the remaining RAM, about 1.2 GB including the rest of CMA, holds the kernel, `llama-server`, the tensors that stay on the CPU and the KV cache [E, measure at G1]. The module must match the kernel exactly; the grader runs the same Ultra96-PYNQ v3.0.1 image and kernel as our board (`5.15.19-xilinx-v2022.1`, confirmed 2026-11-13), so we build against ours, the way `soc/sw/build_fpga_drv.sh` builds the tutorial's (#6) |
+| CPU caching of the buffers | **v1: coherent (uncached for the CPU) for everything** | The hot path is unaffected: the CPU never reads the weights, and the activation and result buffers are a few KB per job, with no cache maintenance to get wrong. The one-time 0.7 GB copy into uncached memory is slower [E]; the grader allows 300 s to start and our CPU-only server took 41.6 s. If the copy is too slow: a cached weight region with one cache clean after the copy, or the coherent HPC ports |
 | Control | **Registers through the driver's `mmap`** of the overlay's register window | One device node for memory and registers; `/dev/mem` is no longer needed. The driver must not hold the register region exclusively (see the next row) |
 | PYNQ's existing PL node | Leave it alone: our overlay adds its own node with its own compatible string | PYNQ's base device tree already has `a0000000.fabric` (generic UIO) at the same address, holding Linux IRQ 53 (BRINGUP.md section 2.4). Our driver requests no interrupt and maps the window without claiming it exclusively, so both can coexist. To verify on the board at the first driver test; the fallback is an overlay fragment that disables the `fabric` node |
 | Completion | **Poll the status register** in the submitting thread, for DMA and compute alike | Burns one core while waiting, which in MRD mode has nothing else to do; the course confirmed polling is acceptable. An interrupt is now possible, but it costs a system call and interrupt latency per job, and IRQ 53 is already held by the UIO node. Revisit only if the profile shows polling costs anything |
 | Threads | Thread 0 submits the whole GEMV; other threads skip the op | Simple and correct. A hybrid split (CPU threads take some rows) would compete for the same DDR bandwidth; leave it as a late experiment. The grader runs one thread anyway |
 | Failure | `/dev/soc_accel` missing, the allocation failing, or a job error or timeout: log once, run on the CPU (whole model at start, the one op at run time) | Lab 3 aborted on failure, which is right for a lab and wrong for an unattended grader. A strict mode (`SOC_ACCEL_STRICT=1`) restores abort for tests, and counters printed at exit show whether any fallback happened. Losing the accelerator costs the score, since CPU-only cannot finish in the hour (below), so the start-up log must make the cause visible |
-| Fallback for the memory | **Huge pages plus `/proc/self/pagemap`** (#11, #48), kept as a contingency | Only if the driver path fails on the grader. It needs a chunk table in the IP to map a job's offset onto 2 MB pages, which v1 does not have, and writing `nr_hugepages` is a system setting whose acceptability the staff have not confirmed. Huge pages can also be taken from inside the CMA region (#48), so a process must not use both |
+| Fallback for the memory | **Huge pages plus `/proc/self/pagemap`** (#11, #48), kept as a contingency | Only if the driver path fails on the grader. With row-split jobs, 2 MB pages work like small buffers (one job per piece), so no chunk table is needed, but each job then covers few rows; and writing `nr_hugepages` is a system setting whose acceptability the staff have not confirmed. Huge pages can also be taken from inside the CMA region (#48), so a process must not use both |
 
 **What the grader provides (our `soc_diag.txt`, shared by the staff 2026-11-13):** `llama-server`
 runs as `root`; `/dev/mem` and `/proc/self/pagemap` open; `nr_hugepages` is writable; CMA is 1 GB;
@@ -314,12 +342,15 @@ runs as `root`; `/dev/mem` and `/proc/self/pagemap` open; `nr_hugepages` is writ
 
 **Still open, each with an owner:**
 
-- The grader's kernel release (`uname -r`), so our module's vermagic matches. Asked the staff for
-  the first lines of our `soc_diag.txt`. Ours is `5.15.19-xilinx-v2022.1`.
-- The order of bitstream load, `insmod` and overlay, and whether the module is removed after each
-  run. Asked. The driver must survive repeated load and unload either way.
-- Whether our node and PYNQ's `fabric` UIO node coexist (above): the first board test of the driver (#64).
-- The uncached copy time against the 300 s start limit: measured at G1.
+- ~~The grader's kernel release.~~ Resolved 2026-11-13: the same Ultra96-PYNQ v3.0.1 image and kernel
+  as our board, `5.15.19-xilinx-v2022.1` (FINAL_PROJECT_CONTEXT.md).
+- ~~The load order, and whether the module is removed after each run.~~ Resolved 2026-11-13: the
+  bitstream first, then `insmod` and the overlay; the module is removed after the run. Every graded
+  run is one load and unload cycle, so repeated cycles must leave nothing behind (#64 tests three).
+- ~~Whether our node and PYNQ's `fabric` UIO node coexist.~~ Resolved by #64's board tests: the
+  `fabric` node stays on `uio_pdrv_genirq` and reads the same registers as our driver.
+- ~~The uncached copy time against the 300 s start limit.~~ Resolved by #64's board tests: 700 MiB
+  in about 0.5 to 0.6 s (1.2 to 1.36 GB/s), so the one-time weight copy is far inside the limit.
 
 **The CPU-only run timed out** (FINAL_PROJECT_CONTEXT.md): 22 of 50 items in an hour, 160 s per
 item. So the accelerator is not only for the speed score: without at least 2.25x the CPU-only speed,
@@ -348,8 +379,9 @@ Plan:
    - `soc_accel.c`: eligibility (Q8_0 weights, F32 activation, supported sizes), job build from the
      Q8_0 activation that ggml has already quantized into `params->wdata`, result copy, fallback,
      counters, validation mode. It does not quantize the activation.
-   - `soc_accel_arena.c`: the weight buffer from `/dev/soc_accel` (one CMA buffer, section 5.4),
-     weight repacking, tensor-to-offset map.
+   - `soc_accel_arena.c`: the weight buffers from `/dev/soc_accel` (several CMA buffers, 128 MB
+     first, halving on failure; section 5.4), weight repacking, splitting a matrix by rows across
+     buffers, and the map from each tensor to its pieces (buffer, offset, rows).
    - `soc_accel_dev.c`: register access through the driver's `mmap`, and polling. A second backend, `soc_accel_model.c`, runs
      the C golden model in software so the whole HAL path runs on the x86 host and in tests.
 2. One hook inside `ggml_compute_forward_mul_mat` in `ggml-cpu.c`, **right after the barrier that follows
@@ -360,7 +392,10 @@ Plan:
    Profiling (#66, `soc/model/profile.md`) shows every Q8_0 weight matmul on the Cortex-A53 reaches it
    (197 of 197 for MNN-Pocket-0.3B, 169 of 169 for Qwen2.5-0.5B). The hook takes multi-column matmuls
    (`ne11` > 1, prefill) as well as decode (`ne11` = 1): 40 of the 50 benchmark items generate a single
-   token, so graded time is mostly prefill. Every thread arrives at the hook, so one thread issues the
+   token, so graded time is mostly prefill. The interface spec (#42, `soc/docs/INTERFACE.md`) batches
+   prefill with its `VECS` register: one job carries up to `max_vecs` activation vectors (provisionally
+   8) and the hardware reads each weight row once for all of them, so a matrix takes
+   `pieces x ceil(ne11 / max_vecs)` jobs instead of one per prompt token. Every thread arrives at the hook, so one thread issues the
    job and the others wait at the next barrier.
 3. CMake option `GGML_SOC_ACCEL`, **default ON**, because the grader builds with our CMake defaults
    and passes no flags (section 13). The HAL finds no device on a host or a board without our
@@ -384,9 +419,11 @@ Tradeoff: an in-tree hook means a conflict if we later cherry-pick upstream chan
 of the function, after the quantization block, so a cherry-pick that touches that block or the barrier needs a
 recheck. We do not plan to track upstream.
 
-Port checks that become acceptance criteria: the hook is reached for every Q8_0 weight matrix in
-Qwen2.5-0.5B (neither tiled, `sgemm`, repack nor KleidiAI takes it first); multi-threaded runs do
-not deadlock on the op barrier; `SOC_ACCEL=validate` reports zero out-of-tolerance rows.
+Port checks that become acceptance criteria: the hook is reached for every Q8_0 weight matrix of the
+chosen model (neither tiled, `sgemm`, repack nor KleidiAI takes it first; #66 found all 197 for model M
+and all 169 for Qwen2.5-0.5B reach `ggml_compute_forward_mul_mat`); both prefill (`ne11` > 1, in
+multi-vector jobs) and decode go through it; multi-threaded runs do not deadlock on the op barrier;
+`SOC_ACCEL=validate` reports zero out-of-tolerance rows.
 
 ---
 
@@ -432,7 +469,7 @@ projects go under `/misc/scratch`, logs under the project `logs/` directory, bot
    failure. Our `/boot` has no `system.dtb` or `system.bit`, so the tutorial's copy step does not
    apply to this image as written. PetaLinux, if we need it, runs on `yoshi`.
 4. **Linux side:** `insmod soc_accel.ko` and apply `soc_accel.dtbo`, as the grader does; then
-   `llama-server` opens `/dev/soc_accel`, gets the CMA buffer and the registers, and builds the
+   `llama-server` opens `/dev/soc_accel`, gets the CMA buffers and the registers, and builds the
    arena. The module is cross-built on LRC for the board's kernel, as `soc/sw/build_fpga_drv.sh`
    does for the tutorial's `fpga_drv.ko` (#6).
 
@@ -445,7 +482,7 @@ Each step has one new thing in it. Every step that changes the board needs the o
 | --- | --- | --- |
 | B0 | CPU-only `llama-server` from this repo, benchmark at full speed and in MRD mode | Cross-build, harness, baselines |
 | B1 | Tutorial `hls_macc` example (`github.com/gerstl/Board_demo`) end to end. Its `fpga_drv.c` has a `NO_DTS` build with a hard-coded base address and interrupt, so it can run against a run-time-loaded bitstream without a new device tree | HLS export, Vivado, bitstream load, driver, interrupt on this board image |
-| B2 | DDR reader test IP: AXI master reads N bytes from a physical address and checksums them; software checks the sum and times it | HP port config, physical addresses from a CMA buffer, **measured read bandwidth** (one port, then two) |
+| B2 | DDR reader test IP: AXI master reads N bytes from a physical address and checksums them; software checks the sum and times it | HP port config, physical addresses from the driver's CMA buffers, **measured read bandwidth** (one port, then two) |
 | B3 | GEMV accelerator v1 with a standalone test program (no llama.cpp): random and real weight rows against the golden model | Datapath on hardware, register protocol, post-route timing |
 | B4 | HAL on the board in `validate` mode with TinyStories, then Qwen2.5-0.5B | Whole path, numerics on real tensors |
 | B5 | Benchmark harness with the accelerated `llama-server`, both modes | The deliverable pipeline |
@@ -602,8 +639,8 @@ Three parallel tracks so each of us can work independently from day one (week 1 
 | 1 | The accelerator does not beat four NEON cores at full speed | The leaderboard compares speed; Q8_0 traffic is near the DDR limit [E] | B2 measures bandwidth in week 1. Q4_0 and a second HP port are the levers. Worst case we submit the best of CPU-only and accelerated, and the MRD claim, made in MRD mode, still holds |
 | 2 | ~~Two grader details unknown: source build or committed binary, and root for our process~~ Resolved 2026-11-13: built from source, runs as root (section 13) | | |
 | 2a | CPU-only does not finish the benchmark in the 1-hour limit at the graded speed (measured: 22 of 50 items) | No score at all until the accelerator gives at least 2.25x | The first accelerated submission is the first one that can score. Prioritise end-to-end speed over features for G1 |
-| 3 | Pinned memory for 0.7 GB of weights | Without it there is no zero-copy path | One CMA buffer from our driver: 1 GB of CMA on both boards, 700 MB allocates [M]. Fallbacks: huge pages (#48, needs a chunk table in the IP), or the smaller Q4_0 model |
-| 3a | Our kernel module does not load on the grader (kernel release, load order, a clash with PYNQ's UIO node) | No accelerator, so no score | Build against the grader's exact kernel once the staff confirm it; probe touches no hardware; test `insmod`, overlay and repeated unload on our board; the HAL falls back to the CPU and logs why |
+| 3 | Pinned memory for the weights (about 309 MiB for model M, 500 MiB for Qwen2.5-0.5B) | Without it there is no zero-copy path | Several CMA buffers from our driver, matrices split by rows across them, so a fragmented region still works: 1 GB of CMA on both boards, and a single 700 MB block no longer allocates after a few hours of uptime [M 2026-11-14]. Fallbacks: huge pages (#48, needs a chunk table in the IP), or the smaller Q4_0 model |
+| 3a | Our kernel module does not load on the grader (a clash with PYNQ's UIO node), or leaves something behind when the grader removes it | No accelerator, so no score | The kernel is the same build on both boards (confirmed 2026-11-13), so we build against ours; probe touches no hardware; test `insmod`, overlay and repeated unload on our board; the HAL falls back to the CPU and logs why |
 | 4 | PS configuration after run-time bitstream load (HP width, clocks) | Silent data corruption or a hung master | B2 is a checksum test for exactly this. The tutorial's boot-time flow is the fallback |
 | 5 | Vendor FP cores block ASIC synthesis | Area and power numbers are a graded requirement | Start the DC flow in week 2 on the v1 RTL, not at the end |
 | 6 | One shared board, three people | A bad overlay or a hung job blocks everyone | Board etiquette, a load and unload script, a short booking note in the team channel, host-side tests for everything that does not need hardware |
@@ -621,7 +658,7 @@ Three parallel tracks so each of us can work independently from day one (week 1 
 | Accelerator boundary | Whole Q8_0 GEMV per job | More hardware control logic than a dot product |
 | More kernels | Only when the accelerated profile shows one above 5% | May leave some speed unused |
 | Weight access | Accelerator reads repacked weights from pinned DDR as AXI master | Load-time copy, extra memory, needs root |
-| Pinned memory | One CMA buffer from our kernel driver; huge pages as contingency | A module to build for the grader's kernel |
+| Pinned memory | Several CMA buffers from our kernel driver, matrices split by rows across them; huge pages as contingency | A kernel module to maintain (same kernel on both boards) |
 | Control and completion | Registers through the driver's `mmap`, polling | One busy core during jobs |
 | HAL location | In-tree `ggml/src/ggml-cpu/soc-accel/`, one hook, CMake option | Small conflict surface on upstream cherry-picks |
 | Failure policy | Fall back to CPU, count it, strict mode for tests | A silent fallback could hide a broken accelerator; counters and tests cover it |
@@ -673,7 +710,7 @@ Answered on 2026-11-10 and folded into the sections above:
 | ASIC method | DC with FreePDK45 is acceptable | Section 9 |
 | Availability | Everyone available remotely throughout | Three tracks run in parallel from day one |
 | Grader privileges (2026-11-12) | No sudo, no setup, no kernel module; the bitstream is loaded as a PYNQ overlay (a `.dtbo` may be arranged with the staff). `llama-server` runs as root and may allocate contiguous CMA. The accelerator is a bus master; everything inside the `llama-server` that `benchmark.py` builds and runs; polling is fine for DMA and completion | At the time: `/dev/mem`, huge pages, `pagemap`, polling, no driver. **Superseded** by the kernel-module row below (2026-11-13) |
-| Kernel module (2026-11-13) | Allowed: commit a `.ko` and a `.dtbo` and name them, with their sha256, in an optional `kernel` block of `submission.json`. The grader `insmod`s the module, then applies the overlay | Section 5.4 is now built on it: a driver that allocates the weight buffer from CMA (1 GB on both boards) and gives `llama-server` its physical address, with no `nr_hugepages` change and no chunk table. Still unknown: the grader's kernel release, the load order, and whether the module is removed after a run. Our schema and scripts accept the block (FINAL_PROJECT_CONTEXT.md) |
+| Kernel module (2026-11-13) | Allowed: commit a `.ko` and a `.dtbo` and name them, with their sha256, in an optional `kernel` block of `submission.json`. The grader `insmod`s the module, then applies the overlay | Section 5.4 is now built on it: a driver that allocates the weight buffers from CMA (1 GB on both boards; several buffers, since the region fragments) and gives `llama-server` their physical addresses, with no `nr_hugepages` change and no chunk table. The grader runs the same kernel as our board, `5.15.19-xilinx-v2022.1` (confirmed 2026-11-13). The grader loads the bitstream first, then `insmod`s the module and applies the overlay, and removes the module after the run (confirmed 2026-11-13). Our schema and scripts accept the block (FINAL_PROJECT_CONTEXT.md) |
 | Grader build (2026-11-12) | The default CMake flow of our repository; no extra defines | `GGML_SOC_ACCEL` defaults ON (section 6) |
 | Time limit (2026-11-12) | 1 hour per run, not counting download and build (was 30 minutes) | Sections 3.1 and 9.1 |
 | Grader CPU (2026-11-12) | One core at 300 MHz, the MRD configuration; the harness passes `-t 1 -tb 1` | Section 1: the CPU alone is expected to miss 0.5 tok/s here, so the accelerator carries the speed score. Compare against our board's MRD-mode runs |
