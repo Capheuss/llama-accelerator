@@ -1,0 +1,943 @@
+{
+  "schema_version": 3,
+  "team": "t1",
+  "split": "public",
+  "timestamp": "2026-11-11T23:45:38",
+  "quality": {
+    "score_100": 19.3,
+    "points": 9.667,
+    "max_points": 50,
+    "items": 50,
+    "sections": {
+      "hellaswag": {
+        "n": 20,
+        "points": 4.676,
+        "pct": 23.38,
+        "raw_mean": 0.0888,
+        "accuracy_pct": 45.0,
+        "errors": 0
+      },
+      "arc_easy": {
+        "n": 20,
+        "points": 4.991,
+        "pct": 24.96,
+        "raw_mean": 0.2496,
+        "accuracy_pct": 30.0,
+        "errors": 12
+      },
+      "ifeval": {
+        "n": 10,
+        "points": 0.0,
+        "pct": 0.0,
+        "raw_mean": 0.0,
+        "accuracy_pct": 0.0,
+        "errors": 10
+      }
+    },
+    "accuracy_pct": 30.0,
+    "abstentions": 0,
+    "errors": 22
+  },
+  "performance": {
+    "wall_clock_s": 1298.13,
+    "load_s": 27.91,
+    "peak_rss_mb": 1684.6,
+    "requests": 28,
+    "prompt_tokens": 2759,
+    "generated_tokens": 28,
+    "prefill_tok_s": 3.88,
+    "decode_tok_s": 1000000.0,
+    "decode_tok_s_wall": null,
+    "ttft_ms_median": null,
+    "ttft_ms_p95": null,
+    "server": {
+      "model_path": "../models/Qwen3.5-0.8B-Q4_K_M.gguf",
+      "total_slots": 4,
+      "build_info": "b12285-e539c6d08",
+      "chat_template": "{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count %}\n                    {%- set image_count.value = image_count.value + 1 %}\n                {%- endif %}\n                {%- if add_vision_id %}\n                    {{- 'Picture ' ~ image_count.value ~ ': ' }}\n                {%- endif %}\n                {{- '<|vision_start|><|image_pad|><|vision_end|>' }}\n            {%- elif 'video' in item or item.type == 'video' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain videos.') }}\n                {%- endif %}\n                {%- if do_vision_count %}\n                    {%- set video_count.value = video_count.value + 1 %}\n                {%- endif %}\n                {%- if add_vision_id %}\n                    {{- 'Video ' ~ video_count.value ~ ': ' }}\n                {%- endif %}\n                {{- '<|vision_start|><|video_pad|><|vision_end|>' }}\n            {%- elif 'text' in item %}\n                {{- item.text }}\n            {%- else %}\n                {{- raise_exception('Unexpected item type in content.') }}\n            {%- endif %}\n        {%- endfor %}\n    {%- elif content is none or content is undefined %}\n        {{- '' }}\n    {%- else %}\n        {{- raise_exception('Unexpected content type.') }}\n    {%- endif %}\n{%- endmacro %}\n{%- if not messages %}\n    {{- raise_exception('No messages provided.') }}\n{%- endif %}\n{%- if tools and tools is iterable and tools is not mapping %}\n    {{- '<|im_start|>system\\n' }}\n    {{- \"# Tools\\n\\nYou have access to the following functions:\\n\\n<tools>\" }}\n    {%- for tool in tools %}\n        {{- \"\\n\" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- \"\\n</tools>\" }}\n    {{- '\\n\\nIf you choose to call a function ONLY reply in the following format with NO suffix:\\n\\n<tool_call>\\n<function=example_function_name>\\n<parameter=example_parameter_1>\\nvalue_1\\n</parameter>\\n<parameter=example_parameter_2>\\nThis is the value for the second parameter\\nthat can span\\nmultiple lines\\n</parameter>\\n</function>\\n</tool_call>\\n\\n<IMPORTANT>\\nReminder:\\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\\n- Required parameters MUST be specified\\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\\n</IMPORTANT>' }}\n    {%- if messages[0].role == 'system' %}\n        {%- set content = render_content(messages[0].content, false, true)|trim %}\n        {%- if content %}\n            {{- '\\n\\n' + content }}\n        {%- endif %}\n    {%- endif %}\n    {{- '<|im_end|>\\n' }}\n{%- else %}\n    {%- if messages[0].role == 'system' %}\n        {%- set content = render_content(messages[0].content, false, true)|trim %}\n        {{- '<|im_start|>system\\n' + content + '<|im_end|>\\n' }}\n    {%- endif %}\n{%- endif %}\n{%- set ns = namespace(multi_step_tool=true, last_query_index=messages|length - 1) %}\n{%- for message in messages[::-1] %}\n    {%- set index = (messages|length - 1) - loop.index0 %}\n    {%- if ns.multi_step_tool and message.role == \"user\" %}\n        {%- set content = render_content(message.content, false)|trim %}\n        {%- if not(content.startswith('<tool_response>') and content.endswith('</tool_response>')) %}\n            {%- set ns.multi_step_tool = false %}\n            {%- set ns.last_query_index = index %}\n        {%- endif %}\n    {%- endif %}\n{%- endfor %}\n{%- if ns.multi_step_tool %}\n    {{- raise_exception('No user query found in messages.') }}\n{%- endif %}\n{%- for message in messages %}\n    {%- set content = render_content(message.content, true)|trim %}\n    {%- if message.role == \"system\" %}\n        {%- if not loop.first %}\n            {{- raise_exception('System message must be at the beginning.') }}\n        {%- endif %}\n    {%- elif message.role == \"user\" %}\n        {{- '<|im_start|>' + message.role + '\\n' + content + '<|im_end|>' + '\\n' }}\n    {%- elif message.role == \"assistant\" %}\n        {%- set reasoning_content = '' %}\n        {%- if message.reasoning_content is string %}\n            {%- set reasoning_content = message.reasoning_content %}\n        {%- else %}\n            {%- if '</think>' in content %}\n                {%- set reasoning_content = content.split('</think>')[0].rstrip('\\n').split('<think>')[-1].lstrip('\\n') %}\n                {%- set content = content.split('</think>')[-1].lstrip('\\n') %}\n            {%- endif %}\n        {%- endif %}\n        {%- set reasoning_content = reasoning_content|trim %}\n        {%- if loop.index0 > ns.last_query_index %}\n            {{- '<|im_start|>' + message.role + '\\n<think>\\n' + reasoning_content + '\\n</think>\\n\\n' + content }}\n        {%- else %}\n            {{- '<|im_start|>' + message.role + '\\n' + content }}\n        {%- endif %}\n        {%- if message.tool_calls and message.tool_calls is iterable and message.tool_calls is not mapping %}\n            {%- for tool_call in message.tool_calls %}\n                {%- if tool_call.function is defined %}\n                    {%- set tool_call = tool_call.function %}\n                {%- endif %}\n                {%- if loop.first %}\n                    {%- if content|trim %}\n                        {{- '\\n\\n<tool_call>\\n<function=' + tool_call.name + '>\\n' }}\n                    {%- else %}\n                        {{- '<tool_call>\\n<function=' + tool_call.name + '>\\n' }}\n                    {%- endif %}\n                {%- else %}\n                    {{- '\\n<tool_call>\\n<function=' + tool_call.name + '>\\n' }}\n                {%- endif %}\n                {%- if tool_call.arguments is defined %}\n                    {%- for args_name, args_value in tool_call.arguments|items %}\n                        {{- '<parameter=' + args_name + '>\\n' }}\n                        {%- set args_value = args_value | tojson | safe if args_value is mapping or (args_value is sequence and args_value is not string) else args_value | string %}\n                        {{- args_value }}\n                        {{- '\\n</parameter>\\n' }}\n                    {%- endfor %}\n                {%- endif %}\n                {{- '</function>\\n</tool_call>' }}\n            {%- endfor %}\n        {%- endif %}\n        {{- '<|im_end|>\\n' }}\n    {%- elif message.role == \"tool\" %}\n        {%- if loop.previtem and loop.previtem.role != \"tool\" %}\n            {{- '<|im_start|>user' }}\n        {%- endif %}\n        {{- '\\n<tool_response>\\n' }}\n        {{- content }}\n        {{- '\\n</tool_response>' }}\n        {%- if not loop.last and loop.nextitem.role != \"tool\" %}\n            {{- '<|im_end|>\\n' }}\n        {%- elif loop.last %}\n            {{- '<|im_end|>\\n' }}\n        {%- endif %}\n    {%- else %}\n        {{- raise_exception('Unexpected message role.') }}\n    {%- endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n    {%- if enable_thinking is defined and enable_thinking is true %}\n        {{- '<think>\\n' }}\n    {%- else %}\n        {{- '<think>\\n\\n</think>\\n\\n' }}\n    {%- endif %}\n{%- endif %}",
+      "n_ctx": 27136
+    }
+  },
+  "items": [
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -1.0851323972926812,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 0,
+        "p_gold": 0.0502,
+        "probs": [
+          0.8045,
+          0.1175,
+          0.0502,
+          0.0278
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 15.252008176000118,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.5126606275586065,
+      "raw_score": 0.5126606275586065,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.4814,
+        "probs": [
+          0.4814,
+          0.2332,
+          0.1155,
+          0.1699
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.427188419999993,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0838477029470942,
+      "raw_score": 0.0838477029470942,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 0,
+        "p_gold": 0.3409,
+        "probs": [
+          0.4878,
+          0.3409,
+          0.0893,
+          0.0821
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 18.405800089999957,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.2746076212409303,
+      "raw_score": 0.2746076212409303,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 3,
+        "p_gold": 0.3794,
+        "probs": [
+          0.2027,
+          0.3323,
+          0.0857,
+          0.3794
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 11.884336636999933,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.2811437671455006,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 1,
+        "p_gold": 0.1528,
+        "probs": [
+          0.2619,
+          0.3332,
+          0.2521,
+          0.1528
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 17.036847908000027,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.45980350914956303,
+      "raw_score": 0.45980350914956303,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.4682,
+        "probs": [
+          0.4682,
+          0.3116,
+          0.132,
+          0.0882
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.13686695399997,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.13492733749016828,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 0,
+        "p_gold": 0.2337,
+        "probs": [
+          0.4686,
+          0.2337,
+          0.1548,
+          0.1429
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 15.8272272480001,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.4106519029466138,
+      "raw_score": 0.4106519029466138,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.443,
+        "probs": [
+          0.443,
+          0.2674,
+          0.0493,
+          0.2404
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 19.772112587000038,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.25870973439714806,
+      "raw_score": 0.25870973439714806,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 1,
+        "p_gold": 0.3824,
+        "probs": [
+          0.3818,
+          0.3824,
+          0.096,
+          0.1397
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 16.2015787429998,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.08360731872317229,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 3,
+        "p_gold": 0.2293,
+        "probs": [
+          0.1735,
+          0.2293,
+          0.2272,
+          0.3701
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 21.07764900699999,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.09539766395641391,
+      "raw_score": 0.09539766395641391,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 0,
+        "p_gold": 0.3447,
+        "probs": [
+          0.4828,
+          0.3447,
+          0.0639,
+          0.1086
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 16.698005685999988,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.37474950756159686,
+      "raw_score": 0.37474950756159686,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.4232,
+        "probs": [
+          0.1547,
+          0.3188,
+          0.4232,
+          0.1033
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 16.11804994199997,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.40267828614077206,
+      "raw_score": 0.40267828614077206,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.4212,
+        "probs": [
+          0.2231,
+          0.1791,
+          0.4212,
+          0.1765
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 20.340245485000196,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.6404947393035059,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 1,
+        "p_gold": 0.0962,
+        "probs": [
+          0.1578,
+          0.6078,
+          0.0962,
+          0.1382
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 13.57356566999988,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.8808848648697675,
+      "raw_score": 0.8808848648697675,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.7459,
+        "probs": [
+          0.7459,
+          0.131,
+          0.0558,
+          0.0673
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 16.8517320200001,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.5467922558163876,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 1,
+        "p_gold": 0.0797,
+        "probs": [
+          0.2172,
+          0.4487,
+          0.2543,
+          0.0797
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 17.976882724000006,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.12767724387203772,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 0,
+        "p_gold": 0.2503,
+        "probs": [
+          0.4772,
+          0.2503,
+          0.0394,
+          0.2332
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.389485358,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.6250883549428528,
+      "raw_score": 0.6250883549428528,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.5611,
+        "probs": [
+          0.2586,
+          0.1421,
+          0.5611,
+          0.0382
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 25.629533334000143,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.052912779592577563,
+      "raw_score": 0.052912779592577563,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 2,
+        "p_gold": 0.2937,
+        "probs": [
+          0.1674,
+          0.1311,
+          0.4078,
+          0.2937
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 36.84642665599995,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.24364569121177582,
+      "raw_score": 0.24364569121177582,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 1,
+        "p_gold": 0.3793,
+        "probs": [
+          0.3793,
+          0.39,
+          0.1558,
+          0.0749
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 34.562597804999996,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_182158",
+      "score": 0.08778557037476153,
+      "raw_score": 0.08778557037476153,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 1,
+        "p_gold": 0.3515,
+        "probs": [
+          0.3515,
+          0.5031,
+          0.0708,
+          0.0746
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 31.503116256000112,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7216668",
+      "score": 0.9882978592807005,
+      "raw_score": 0.9882978592807005,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.9208,
+        "probs": [
+          0.0141,
+          0.0228,
+          0.9208,
+          0.0423
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 38.719821981999985,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "MCAS_2001_5_19",
+      "score": 0.9880298699451524,
+      "raw_score": 0.9880298699451524,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.9197,
+        "probs": [
+          0.0125,
+          0.0398,
+          0.9197,
+          0.028
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 37.425281955999935,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_415412",
+      "score": 0.25475100909323,
+      "raw_score": 0.25475100909323,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 1,
+        "p_gold": 0.4245,
+        "probs": [
+          0.0734,
+          0.4704,
+          0.0318,
+          0.4245
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 45.64097843799982,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7126840",
+      "score": 0.30354841134640154,
+      "raw_score": 0.30354841134640154,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.3943,
+        "probs": [
+          0.2593,
+          0.0545,
+          0.3943,
+          0.292
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 43.595386307000126,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2015_8_21",
+      "score": 0.9834379296203656,
+      "raw_score": 0.9834379296203656,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 1,
+        "p_gold": 0.9036,
+        "probs": [
+          0.0294,
+          0.9036,
+          0.031,
+          0.0361
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 41.956214561000024,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_LBS10680",
+      "score": 0.9605103400909916,
+      "raw_score": 0.9605103400909916,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.8517,
+        "probs": [
+          0.8517,
+          0.0632,
+          0.0418,
+          0.0433
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 45.54268903299999,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "MCAS_2000_4_29",
+      "score": 0.4248579800239384,
+      "raw_score": 0.4248579800239384,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.4437,
+        "probs": [
+          0.4437,
+          0.2815,
+          0.0879,
+          0.1869
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 45.636725396999964,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7235953",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "TimeoutError('timed out')"
+      },
+      "wall_s": 0.0,
+      "error": "TimeoutError('timed out')"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7241063",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "TimeoutError('timed out')"
+      },
+      "wall_s": 0.0,
+      "error": "TimeoutError('timed out')"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7168350",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2010_8_2",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2012_4_17",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7026495",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_178710",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2013_8_12",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_409142",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_400364",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_406012",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_407192",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if01",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if02",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if03",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if04",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if05",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if06",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if07",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if08",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if09",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if10",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+      },
+      "wall_s": 0.0,
+      "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+    }
+  ]
+}

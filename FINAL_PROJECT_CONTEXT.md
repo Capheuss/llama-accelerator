@@ -56,12 +56,92 @@ and don't guess what it would contain.
   - A top-level **`submission.json`** must point to the chosen `*.gguf` model and the bitstream.
     The course provides an example, a generator and a schema on the LRC machines:
     `/home/projects/gerstl/ece382m/project/{submission.json,make_submission.py,submission.schema.json}`.
-    These were *not readable* from the `crodolph` account on 2026-11-10 (permission denied),
-    so they need checking from the right account or host.
+    **Resolved 2026-11-11:** they are now readable from the `crodolph` account (owner `jboyle`,
+    group `soc`, dated 2026-10-27), and `cmp` shows all three are byte-identical to the copies
+    in this repo (`submission.json`, `submission.schema.json`, `scripts/make_submission.py`).
+    Re-run that `cmp` if the course announces a schema change.
+    **Extended 2026-11-13:** the grader now accepts an optional `kernel` block (below), which the
+    course copies do not have yet. Our `submission.schema.json`, `scripts/make_submission.py`
+    (`--ko`, `--dtbo`, `--no-kernel`) and `scripts/check_submission.py` add it, so `cmp` against
+    the course copies no longer matches, by design. Take the course's version when it is updated.
+  - **Model in `submission.json` (verified 2026-11-11):** Qwen2.5-0.5B-Instruct Q8_0, the
+    official file, pinned to Hugging Face commit `9217f5db` so a re-upload cannot change it.
+    An anonymous download is 675,710,816 bytes with SHA-256 `ca59ca7f…844e`, matching the
+    Hub's metadata. `scripts/check_submission.py --model` repeats that check. The `bitstream`
+    part stays a placeholder until `soc/overlay/llama_accel.bit` exists.
   - The autograder runs the **Lab 1 benchmark scripts** on the **`main` branch** of the
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
-    branch to skip grading. Every benchmark must finish within **30 minutes**. Scores are
+    branch to skip grading. A run must finish within **1 hour**, not counting download and build
+    (raised from the spec's 30 minutes; course discussion, 2026-11-12). Scores are
     published daily.
+  - **Results:** <https://github.com/ECE382M-20/results> (public). `README.md` has the Pareto plot
+    and each team's fastest passing run, `summary/` has `leaderboard.json` and `results.csv`, and
+    `results/group-N/` has each team's runs. Ours appear under `results/group-2/` once graded; the
+    first push (master `334bc973f`, 2026-11-12) was not listed yet when this was written. Record each
+    score, with the commit it graded, on the issue for that submission.
+  - **Graded-path constraints (course administrators and course discussion, 2026-11-12):**
+    - We get **no sudo** and no setup step: the grader loads our `.bit` and `.hwh` as a PYNQ
+      overlay, and nothing else unless `submission.json` asks for it.
+    - **Kernel module and device tree overlay: allowed since 2026-11-13** (course staff, by email).
+      Commit the `.ko` and `.dtbo` and add the optional block to `submission.json`:
+      ```json
+      "kernel": {
+        "module_path": "driver/accel.ko",
+        "module_sha256": "<64 lowercase hex>",
+        "devicetree_path": "driver/accel.dtbo",
+        "devicetree_sha256": "<64 lowercase hex>"
+      }
+      ```
+      The grader then `insmod`s the module and applies the `.dtbo`. So a driver, an interrupt
+      handler and driver-allocated DMA memory are possible on the graded path. Not yet known:
+      the grader's exact kernel release (the module's vermagic must match), the order relative
+      to the bitstream load, and whether the module is removed after each run (asked).
+    - **`llama-server` itself runs as root.** So `/dev/mem`, huge pages and `/proc/self/pagemap`
+      work from inside it, and it may allocate contiguous CMA regions.
+    - The accelerator must be a **bus master** that does the work from DDR on its own, and all of
+      its software must be inside the `llama-server` that the benchmark builds and runs
+      (`benchmark.py`). Polling is fine for both DMA and accelerator completion: the CPU is idle
+      while the accelerator works, apart from setting up each job.
+    - **Build:** the grader runs the default CMake flow of our repository: our `CMakeLists.txt`
+      defaults, no extra defines. Anything that must be on in the graded build has to default ON.
+    - PLAN.md sections 5.4, 6 and 13 have the effect on the design.
+  - **How the grader runs us [M, from its own logs in the results repository, 2026-11-12]:**
+    each published run (`results/group-N/<commit>.json`) keeps the grader's environment and a
+    log excerpt. group-9's run at `480ea321` started:
+    `/home/xilinx/grader/jobs/<job>/llama-server -m /home/xilinx/grader/models/<sha256>_<name>.gguf -t 1 -tb 1 --host 127.0.0.1 --port 8080 --no-warmup`.
+    - It is the Lab 1 harness: `llama-server` over HTTP, chat mode (`/v1/chat/completions`).
+    - **One core at 300 MHz** (the MRD configuration, confirmed by the course 2026-11-12), and
+      the harness passes one thread (`-t 1 -tb 1`). No warm-up run.
+    - The server took 75.7 s to become ready, against the 300 s boot timeout.
+    - The model is fetched once into a cache named by its SHA-256.
+    - The grader loads our bitstream using the `.hwh` (`hwh_used`) and applies its clocks: group-9's
+      `fclk0` came up at 187.5 MHz. It also records the IP blocks and the board temperatures.
+    - An accelerator inside `llama-server` reaches the PL there: group-9's bitstream has `gemv_0`
+      and `attn_0`, and scored 41.5 at 7.30 tok/s.
+    - The log is the harness's stdout only (`"source": "stdout"`). The server's stderr and files it
+      writes in the job directory (such as `soc_diag.txt`) are not published, but the staff shared
+      ours on request (next item).
+  - **Our first graded run [M, log and `soc_diag.txt` from the course staff, 2026-11-13]:** job
+    `group-2-334bc973-15`, the CPU-only submission (#5). It built from source (about 8 minutes),
+    the server was ready in 41.6 s, and it then **timed out at the 1-hour limit** with no score:
+    - 22 of 50 items done: HellaSwag 20/20 (mean score 0.349), ARC-Easy 2/20. They took 97 to
+      226 s each, 160 s on average, so all 50 would need about 2.2 hours. **Finishing in time needs
+      at least 2.25x the CPU-only speed**, before any margin. group-9 averaged about 12 s per item.
+    - Items far longer than 60 s still scored, so the grader does not enforce the public harness's
+      60 s per-item timeout. The 1-hour run limit is what binds.
+    - The process: `USER`/`HOME` `root`, `PWD` `/home/xilinx/grader`. Its grandparent is the
+      grader's agent, `uvicorn agent.server:app` in the PYNQ venv.
+    - The CPU: 1 of 4 cores online, at 299999 kHz, governor `userspace`.
+    - Memory:
+      - `MemTotal` 2,034,432 kB, `MemAvailable` 1,620,424 kB.
+      - **`CmaTotal` 1,048,576 kB (1 GB), `CmaFree` 267,160 kB.** Our team board had 128 MB; it
+        now matches, with `cma=1024M` (2026-11-13, see the team-board item below). `CmaFree` is
+        not the usable limit: idle CMA is lent to movable pages (such as the model's page cache)
+        and migrated back on demand.
+      - `HugePages_Total` 0 (none reserved), `Hugepagesize` 2048 kB.
+    - Access: `nr_hugepages` and `nr_overcommit_hugepages` writable, `/dev/mem` and
+      `/proc/self/pagemap` open, `/dev/dma_heap` has `reserved` and `system`.
+    - `fpga_manager`: `operating`.
   - **Decided:** all development happens here (`Capheuss/llama-accelerator`) on branch `dev`.
     `master` is the release branch: a reviewed pull request from `dev` into `master` is a
     submission. The `Submit` workflow then validates `submission.json` and pushes that commit,
@@ -162,9 +242,11 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
   and warns. It also warns about reasoning models. Use a non-reasoning instruct model.
 - Speed: `decode_tok_s` = total generated tokens / total `predicted_ms` from the server's
   `timings` block. Also reported: prefill tok/s, TTFT, load time and peak RSS (the board has 2 GB).
-- **Each item times out after 60 s and scores 0**, and the hard boot timeout is 300 s. IFEval items generate up to
-  256 tokens, so slow decode costs quality points as well as speed. The spec adds a
-  30-minute limit for the whole run.
+- In the public harness **each item times out after 60 s and scores 0**, and the hard boot timeout is 300 s. The
+  grader does not enforce the 60 s item limit: our graded items took up to 226 s and still scored (above). IFEval
+  items generate up to 256 tokens, so slow decode costs quality points as well as speed. The whole run must finish in
+  1 hour, not counting download and build (the spec said 30 minutes; raised on 2026-11-12); our CPU-only run did
+  not.
 - Item selection uses a fixed seed (42) over `data/public/`. The autograder's `run.sh` uses a
   `private` split and calls `benchmark.py` with `--chat/--url/--launch-cmd`, plus a per-team
   `submissions/<team>/serve.sh` that starts llama-server on `$PORT`. **This `benchmark.py`
@@ -198,6 +280,30 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
   `/misc/scratch/crodolph/tailscale-run/tailscaled.sock`) via
   `ProxyCommand tailscale nc %h %p`. The daemon stops when koopa reboots. If `pgrep tailscaled`
   shows nothing, or the board doesn't answer, ask the user before restarting it.
+- **Team board CMA is 1 GB, like the grader's (2026-11-13):** the kernel image has
+  `CONFIG_CMA_SIZE_MBYTES=128`, so `/boot/uEnv.txt` on the boot partition (`mmcblk0p1`) sets the
+  whole kernel command line, the original one plus `cma=1024M`:
+  `bootargs=root=/dev/mmcblk0p2 rw earlyprintk rootfstype=ext4 rootwait devtmpfs.mount=1 uio_pdrv_genirq.of_id="generic-uio" clk_ignore_unused cma=1024M`.
+  `boot.scr` imports that file if it exists; nothing else on the boot partition changed (copy
+  of `boot.scr` in `~/crodolph/boot-backup-20261113/` on the board).
+  - At boot: `cma: Reserved 1024 MiB at 0x000000003d800000`, so the region spans about
+    0x3D800000 to 0x7D800000, inside the 2 GB of DDR the HP ports address.
+  - [M 2026-11-13, `soc/sw/cma_alloc_test.py` (run as root), one buffer at a time from `/dev/dma_heap/reserved`, with
+    `hls_macc` loaded, **idle board, one run each**]: 128 MB in 0.04 s, 512 MB in 0.17 s, **700 MB in 0.27 s**, and 960 MB
+    failed with `-EBUSY`, which means some pages in the region could not be migrated. A likely
+    holder is XRT, which logs that it allocates from CMA when a bitstream loads (`[drm] ... Will
+    allocate memory from CMA`); not confirmed. The usable maximum lies between 700 and 960 MB.
+  - [M 2026-11-13 22:28 UTC, under grader-like load, `hls_macc` loaded, the submission's Qwen2.5-0.5B
+    Q8_0 GGUF on the board]:
+    - Model read into page cache (`CmaFree` 366 MB): **700 MB in 0.72 s**.
+    - `llama-server -m <qwen> -t 1 -tb 1` running, ready, about 990 MB resident (`CmaFree`
+      227 MB, close to the grader's 267 MB): **700 MB in 1.23 s**. The server kept running.
+    - The allocation reclaims file cache to make room: `Cached` fell from 874 to 412 MB, likely
+      including some of the model file's pages, which are reread from disk if needed. With the
+      weights copied into the buffer, the CPU no longer needs those for the copied tensors.
+    - After the server stopped, `CmaFree` was back to 884 MB: nothing stays held.
+  - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
+    `uEnv.txt` from the SD card's FAT boot partition on any computer.
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
   memory, installed packages, existing files) is fine. **Ask before** loading bitstreams or overlays,
   inserting kernel modules, rebooting, installing packages, or deleting or overwriting files.

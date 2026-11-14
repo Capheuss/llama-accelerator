@@ -89,7 +89,7 @@ PY
 typecheck() {
     local paths=()
     local p
-    for p in soc scripts/make_submission.py; do
+    for p in soc scripts/make_submission.py scripts/check_submission.py scripts/test_check_submission.py; do
         [ -e "$p" ] && paths+=("$p")
     done
     [ ${#paths[@]} -eq 0 ] && return 0
