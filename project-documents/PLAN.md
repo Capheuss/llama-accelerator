@@ -376,7 +376,10 @@ Plan:
    Profiling (#66, `soc/model/profile.md`) shows every Q8_0 weight matmul on the Cortex-A53 reaches it
    (197 of 197 for MNN-Pocket-0.3B, 169 of 169 for Qwen2.5-0.5B). The hook takes multi-column matmuls
    (`ne11` > 1, prefill) as well as decode (`ne11` = 1): 40 of the 50 benchmark items generate a single
-   token, so graded time is mostly prefill. Every thread arrives at the hook, so one thread issues the
+   token, so graded time is mostly prefill. The interface spec (#42, `soc/docs/INTERFACE.md`) batches
+   prefill with its `VECS` register: one job carries up to `max_vecs` activation vectors (provisionally
+   8) and the hardware reads each weight row once for all of them, so a matrix takes
+   `pieces x ceil(ne11 / max_vecs)` jobs instead of one per prompt token. Every thread arrives at the hook, so one thread issues the
    job and the others wait at the next barrier.
 3. CMake option `GGML_SOC_ACCEL`, **default ON**, because the grader builds with our CMake defaults
    and passes no flags (section 13). The HAL finds no device on a host or a board without our
@@ -400,9 +403,11 @@ Tradeoff: an in-tree hook means a conflict if we later cherry-pick upstream chan
 of the function, after the quantization block, so a cherry-pick that touches that block or the barrier needs a
 recheck. We do not plan to track upstream.
 
-Port checks that become acceptance criteria: the hook is reached for every Q8_0 weight matrix in
-Qwen2.5-0.5B (neither tiled, `sgemm`, repack nor KleidiAI takes it first); multi-threaded runs do
-not deadlock on the op barrier; `SOC_ACCEL=validate` reports zero out-of-tolerance rows.
+Port checks that become acceptance criteria: the hook is reached for every Q8_0 weight matrix of the
+chosen model (neither tiled, `sgemm`, repack nor KleidiAI takes it first; #66 found all 197 for model M
+and all 169 for Qwen2.5-0.5B reach `ggml_compute_forward_mul_mat`); both prefill (`ne11` > 1, in
+multi-vector jobs) and decode go through it; multi-threaded runs do not deadlock on the op barrier;
+`SOC_ACCEL=validate` reports zero out-of-tolerance rows.
 
 ---
 
