@@ -29,6 +29,7 @@
 /soc/sw/test_ps_check.py        # #8 @Capheuss host test for ps_check.py
 /soc/sw/restore_overlay.sh      # #8 @Capheuss reload the idle design after a test
 /soc/sw/cma_alloc_test.py       # #64 @Capheuss one-shot CMA allocation sizes on the board (PLAN.md 5.4)
+/soc/driver/                    # #64 @Capheuss soc_accel.ko: CMA weight buffer and register window
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.
