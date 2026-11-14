@@ -361,6 +361,14 @@ above (700 MiB in 6 buffers in 0.11 s, copy 1.24 to 1.31 GB/s). Then, with `fake
   1008 ms`).
 - Nothing leaked.
 
+**After #68's review** [M 2026-11-14, `soc_accel.ko` sha256 `d22e3502...` (the committed build:
+the bookkeeping-failure path now polls then leaks), `board_test.sh` with kernel-log markers
+(`d25a25249`), board up about 10 hours]: **PASS, 3 cycles plus the deferred-free cases.** 700 MiB
+in 6 buffers in 0.12 to 0.14 s, copy about 1.3 GB/s; with registers never mapped, freed at once;
+busy at close, kept, then freed after 304 ms; `rmmod` while pending, waited 1.00 s, then freed;
+nothing leaked. The earlier run of this build failed only in the test: it found new kernel
+messages by line count, which stops moving once the log buffer is full.
+
 The deferred free costs nothing on a graded run: it only runs when the device is closed (once, at
 `llama-server` exit), the HAL waits for idle before exiting, so the check is one register read, and
 the driver is not in the per-job path at all.
