@@ -26,6 +26,10 @@ ok() { echo "ok    $*"; }
 section() { echo; echo "== $*"; }
 cma() { awk '$1 == "CmaFree:" { print $2 }' /proc/meminfo; }
 loaded() { lsmod | grep -q '^soc_accel '; }
+# Kernel messages since a mark. A mark is a unique line written to the kernel log, not a line count:
+# once the log buffer is full (after hours of uptime) old lines drop off and a count stops moving.
+kmark() { echo "board_test mark $$ $1" > /dev/kmsg; }
+ksince() { dmesg | sed -n "/board_test mark $$ $1\$/,\$p"; }
 
 cleanup() {
     [ -n "${holder:-}" ] && kill "$holder" 2>/dev/null
@@ -48,7 +52,7 @@ loaded && { echo "FAIL: soc_accel is already loaded"; exit 2; }
 [ -e /dev/soc_accel ] && { echo "FAIL: /dev/soc_accel already exists"; exit 2; }
 [ -d "$CFG" ] || { echo "FAIL: no $CFG (configfs overlays)"; exit 2; }
 sha256sum soc_accel.ko soc_accel.dtbo
-mark=$(dmesg | wc -l)
+kmark start
 
 for cycle in 1 2 3; do
     section "cycle $cycle"
@@ -63,7 +67,7 @@ for cycle in 1 2 3; do
     [ "$status" = applied ] && ok "overlay applied" || { fail "overlay status '$status'"; break; }
     sleep 0.5
     [ -c /dev/soc_accel ] && ok "/dev/soc_accel $(stat -c '%t:%T %a' /dev/soc_accel)" || { fail "no /dev/soc_accel after the overlay"; break; }
-    dmesg | tail -n +$((mark + 1)) | grep -E "soc_accel" | tail -2
+    ksince start | grep -E "soc_accel" | tail -2
 
     python3 test_soc_accel.py --regs || fail "test_soc_accel.py"
 
@@ -115,23 +119,23 @@ if sys.argv[1] == "1":
 os.close(fd)
 PY
     }
-    m=$(dmesg | wc -l)
+    kmark d1
     echo 300 > $P; use 0; sleep 0.1
-    dmesg | tail -n +$((m + 1)) | grep -q "freed 1 buffers, 64 MiB" \
+    ksince d1 | grep -q "freed 1 buffers, 64 MiB" \
         && ok "registers never mapped: freed at once, the driver did not read AP_CTRL" || fail "no-registers case"
-    m=$(dmesg | wc -l); c0=$(cma)
+    kmark d2; c0=$(cma)
     use 1; sleep 0.1; c1=$(cma)
-    dmesg | tail -n +$((m + 1)) | grep -q "IP busy at close: keeping 1 buffers" && [ "$c1" -le $((c0 - 60000)) ] \
+    ksince d2 | grep -q "IP busy at close: keeping 1 buffers" && [ "$c1" -le $((c0 - 60000)) ] \
         && ok "busy at close: buffers kept (CmaFree $c0 -> $c1 kB)" || fail "busy at close: not kept (CmaFree $c0 -> $c1 kB)"
     sleep 0.6; c2=$(cma)
-    dmesg | tail -n +$((m + 1)) | grep -q "IP idle after .* ms: freed 1 buffers, 64 MiB" && [ "$c2" -ge $((c1 + 60000)) ] \
-        && ok "freed once idle: $(dmesg | tail -n +$((m + 1)) | grep -o 'IP idle after [0-9]* ms') (CmaFree $c2 kB)" || fail "not freed after idle"
-    echo 1000 > $P; m=$(dmesg | wc -l); c0=$(cma)
+    ksince d2 | grep -q "IP idle after .* ms: freed 1 buffers, 64 MiB" && [ "$c2" -ge $((c1 + 60000)) ] \
+        && ok "freed once idle: $(ksince d2 | grep -o 'IP idle after [0-9]* ms') (CmaFree $c2 kB)" || fail "not freed after idle"
+    echo 1000 > $P; kmark d3; c0=$(cma)
     use 1; t0=$(date +%s.%N); rmmod soc_accel; t1=$(date +%s.%N); sleep 0.2; c1=$(cma)
-    dmesg | tail -n +$((m + 1)) | grep -q "IP idle after .* ms: freed 1 buffers, 64 MiB" && ! loaded && [ "$c1" -ge $((c0 - 16384)) ] \
+    ksince d3 | grep -q "IP idle after .* ms: freed 1 buffers, 64 MiB" && ! loaded && [ "$c1" -ge $((c0 - 16384)) ] \
         && ok "rmmod while pending: waited $(python3 -c "print(f'{$t1 - $t0:.2f}')") s for idle, then freed (CmaFree $c0 -> $c1 kB)" \
         || fail "rmmod while pending (CmaFree $c0 -> $c1 kB)"
-    dmesg | tail -n +$((m + 1)) | grep -q "leaving" && fail "a buffer was leaked" || ok "nothing leaked"
+    ksince d3 | grep -q "leaving" && fail "a buffer was leaked" || ok "nothing leaked"
 else
     fail "deferred-free setup: no /dev/soc_accel"
 fi
@@ -139,7 +143,7 @@ loaded && rmmod soc_accel
 [ -d "$OV" ] && rmdir "$OV"
 
 section "kernel log"
-dmesg | tail -n +$((mark + 1)) | grep -i -E "soc_accel|cma|overlay|bug|oops|warn" | tail -30
+ksince start | grep -i -E "soc_accel|cma|overlay|bug|oops|warn" | tail -30
 section "result"
 [ $fails -eq 0 ] && echo "board_test: PASS (3 cycles, deferred free)" || echo "board_test: FAIL ($fails)"
 exit $fails
