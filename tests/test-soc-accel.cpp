@@ -120,7 +120,7 @@ int main() {
     auto fb = run(be, small, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_ON, &backend_fail);
     api->get_stats(&st);
     expect_close(fb, stock, "backend fallback");
-    CHECK(st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND] == 2, "backend fallbacks %lld", (long long) st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND]);
+    CHECK(st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND] == 99, "backend fallbacks %lld", (long long) st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND]);
 
     // ineligible weights take the stock path and are counted
     auto q4 = run(be, small, GGML_TYPE_Q4_0, 2, 4, GGML_SOC_ACCEL_ON);
