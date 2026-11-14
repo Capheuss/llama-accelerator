@@ -1,0 +1,38 @@
+gguf v3 arch: qwen2 {'block_count': 24, 'embedding_length': 896, 'feed_forward_length': 4864, 'attention.head_count': 14, 'attention.head_count_kv': 2, 'context_length': 32768, 'vocab_size': None}
+tensors: 291 {'Q8_0': 170, 'F32': 121}
+non-Q8_0 tensors (layer 0 + globals; other layers repeat the same):
+  blk.0.attn_norm.weight             F32   [896]
+  blk.0.ffn_norm.weight              F32   [896]
+  blk.0.attn_k.bias                  F32   [128]
+  blk.0.attn_q.bias                  F32   [896]
+  blk.0.attn_v.bias                  F32   [128]
+  output_norm.weight                 F32   [896]
+non-Q8_0 per-layer kinds: ['blk.N.attn_k.bias:F32', 'blk.N.attn_norm.weight:F32', 'blk.N.attn_q.bias:F32', 'blk.N.attn_v.bias:F32', 'blk.N.ffn_norm.weight:F32']
+output tied to token_embd: False
+group                     type   tensors      MACs/token   share
+output.weight             Q8_0         1     136,134,656   27.6%
+token_embd.weight         Q8_0         1               0    0.0%
+ffn_down                  Q8_0        24     104,595,456   21.2%
+ffn_gate                  Q8_0        24     104,595,456   21.2%
+ffn_up                    Q8_0        24     104,595,456   21.2%
+attn_k                    Q8_0        24       2,752,512    0.6%
+attn_output               Q8_0        24      19,267,584    3.9%
+attn_q                    Q8_0        24      19,267,584    3.9%
+attn_v                    Q8_0        24       2,752,512    0.6%
+TOTAL                                170     493,961,216
+layer-0 and global tensors:
+  output.weight                      Q8_0  [896, 151936]       136,134,656
+  token_embd.weight                  Q8_0  [896, 151936]       136,134,656
+  blk.0.attn_norm.weight             F32   [896]                       896
+  blk.0.ffn_down.weight              Q8_0  [4864, 896]           4,358,144
+  blk.0.ffn_gate.weight              Q8_0  [896, 4864]           4,358,144
+  blk.0.ffn_up.weight                Q8_0  [896, 4864]           4,358,144
+  blk.0.ffn_norm.weight              F32   [896]                       896
+  blk.0.attn_k.bias                  F32   [128]                       128
+  blk.0.attn_k.weight                Q8_0  [896, 128]              114,688
+  blk.0.attn_output.weight           Q8_0  [896, 896]              802,816
+  blk.0.attn_q.bias                  F32   [896]                       896
+  blk.0.attn_q.weight                Q8_0  [896, 896]              802,816
+  blk.0.attn_v.bias                  F32   [128]                       128
+  blk.0.attn_v.weight                Q8_0  [896, 128]              114,688
+  output_norm.weight                 F32   [896]                       896
