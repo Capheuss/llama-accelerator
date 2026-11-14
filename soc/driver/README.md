@@ -7,11 +7,11 @@ the module after the run.
 
 | File | What |
 | --- | --- |
-| `soc_accel.c` | Platform driver for compatible `team2,soc-accel`. Gives one open file at a time one physically contiguous buffer from CMA (`SOC_ACCEL_IOC_ALLOC`, returns the bus address), and maps the buffer (non-cacheable) or the register window. Frees the buffer when the file and its mappings are gone. Requests no interrupt and never touches the registers |
+| `soc_accel.c` | Platform driver for compatible `team2,soc-accel`. Gives one open file at a time up to 128 physically contiguous buffers from CMA, at most 256 MB each (`SOC_ACCEL_IOC_ALLOC` returns each one's bus address and `mmap` offset), and maps them (non-cacheable) or the register window. Frees every buffer when the file and its mappings are gone, so `rmmod` leaves nothing behind. Requests no interrupt and never touches the registers |
 | `soc_accel_uapi.h` | ioctl numbers, structs and `mmap` offsets, shared with the HAL |
 | `soc_accel.dts` | The overlay: one node at the root, next to PYNQ's `fabric@A0000000`, register window `0xA0000000`, 64 KiB |
 | `build.sh` | Cross-builds both on LRC for the board's kernel, outside the repository; checks the vermagic. `--install` copies them here for committing |
-| `test_soc_accel.py` | User-space test on the board: INFO, a 700 MiB ALLOC, refusals, copy speed, physical address proof through `/dev/mem`, registers (`--regs`), CmaFree after close |
+| `test_soc_accel.py` | User-space test on the board: INFO and refusals; 700 MiB placed in buffers the way the HAL will (128 MiB first, halving on failure); copy speed; physical address proof through `/dev/mem` for every buffer; registers (`--regs`); CmaFree after close |
 | `board_test.sh` | Three grader-order cycles: bitstream, `insmod`, overlay, test, UIO coexistence, `rmmod` refused while open, removal in both orders, nothing left behind |
 
 Build, from the repository root (after `soc/sw/build_fpga_drv.sh` has prepared the kernel tree once):
@@ -27,6 +27,12 @@ files plus #8's `restore_overlay.sh`, `load_overlay.sh`, `ps_check.py` and `hls_
 ```sh
 sudo ./board_test.sh
 ```
+
+**Why several buffers and not one.** CMA fragments over a board's uptime: drivers' allocations that
+cannot be moved stay scattered through it. On our board, after about five hours, 929 MB of the
+1 GB region was free but the largest clean stretch was 391 MB, so a single 700 MB buffer failed
+(FINAL_PROJECT_CONTEXT.md). The 0.7 GB of weights is therefore not one contiguous block. GEMV rows
+are independent, so the HAL splits a matrix by rows across buffers, one job per piece.
 
 The kernel is the same on our board and the grader's (Ultra96-PYNQ v3.0.1,
 `5.15.19-xilinx-v2022.1`), so the module built here is the one we submit.

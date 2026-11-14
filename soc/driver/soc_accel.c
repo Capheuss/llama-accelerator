@@ -5,10 +5,12 @@
  * Binds to the device tree node "team2,soc-accel" that soc_accel.dtbo adds. The grader loads the
  * bitstream, then insmods this module and applies the overlay, and removes the module after the
  * run (PLAN.md section 5.4). The driver does three things and nothing else:
- *   - SOC_ACCEL_IOC_ALLOC: one physically contiguous buffer from CMA per open file, returning its
- *     bus address (the address the accelerator's AXI masters use).
- *   - mmap: that buffer (non-cacheable for the CPU), or the register window (device memory).
- *   - release: frees the buffer once the file and every mapping of it are gone.
+ *   - SOC_ACCEL_IOC_ALLOC: up to SOC_ACCEL_MAX_BUFFERS physically contiguous buffers from CMA per
+ *     open file, each returning its bus address (the address the accelerator's AXI masters use) and
+ *     its mmap offset. Several moderate buffers rather than one large one: CMA fragments over a
+ *     board's uptime, and GEMV rows are independent, so the HAL splits matrices across buffers.
+ *   - mmap: one of those buffers (non-cacheable for the CPU), or the register window (device memory).
+ *   - release: frees every buffer once the file and every mapping of it are gone.
  * It requests no interrupt (completion is polled, and PYNQ's generic-UIO "fabric" node already
  * holds the PL interrupt), does not claim the register region exclusively (the UIO node covers the
  * same window), and never touches the registers itself, so probing is safe with or without a
@@ -31,7 +33,7 @@
 /* The accelerator's masters see DDR low (0 to 2 GB) only: soc/vivado/build.tcl assigns them that
  * window. The board has 2 GB, and CMA (1 GB at 0x3D800000) lies inside it. */
 #define SOC_ACCEL_PL_WINDOW (2ULL << 30)
-#define SOC_ACCEL_MAX_ALLOC (1ULL << 30)
+#define SOC_ACCEL_MAX_ALLOC (256ULL << 20)
 /* No kernel mapping: nothing in the kernel touches the buffer, so there is no need to map up to
  * 1 GB into vmalloc space. The buffer is not zeroed; the HAL fills all of it. */
 #define SOC_ACCEL_DMA_ATTRS DMA_ATTR_NO_KERNEL_MAPPING
@@ -46,12 +48,17 @@ struct soc_accel {
 	resource_size_t reg_size;
 };
 
-struct soc_accel_file {
-	struct soc_accel *sa;
-	struct mutex lock;        /* the buffer fields */
-	void *cookie;             /* from dma_alloc_attrs(); NULL until SOC_ACCEL_IOC_ALLOC */
+struct soc_accel_buf {
+	void *cookie;             /* from dma_alloc_attrs() */
 	dma_addr_t dma;
 	size_t size;
+};
+
+struct soc_accel_file {
+	struct soc_accel *sa;
+	struct mutex lock;        /* n_bufs and bufs */
+	unsigned int n_bufs;
+	struct soc_accel_buf bufs[SOC_ACCEL_MAX_BUFFERS];
 };
 
 static void soc_accel_free_state(struct kref *ref)
@@ -69,13 +76,13 @@ static int soc_accel_open(struct inode *inode, struct file *f)
 	struct soc_accel *sa = container_of(f->private_data, struct soc_accel, misc);
 	struct soc_accel_file *sf;
 
-	sf = kzalloc(sizeof(*sf), GFP_KERNEL);
+	sf = kvzalloc(sizeof(*sf), GFP_KERNEL);
 	if (!sf)
 		return -ENOMEM;
 	mutex_lock(&sa->lock);
 	if (sa->in_use) {
 		mutex_unlock(&sa->lock);
-		kfree(sf);
+		kvfree(sf);
 		return -EBUSY;
 	}
 	sa->in_use = true;
@@ -94,15 +101,21 @@ static int soc_accel_release(struct inode *inode, struct file *f)
 {
 	struct soc_accel_file *sf = f->private_data;
 	struct soc_accel *sa = sf->sa;
+	size_t total = 0;
+	unsigned int i;
 
-	if (sf->cookie) {
-		dma_free_attrs(sa->dev, sf->size, sf->cookie, sf->dma, SOC_ACCEL_DMA_ATTRS);
-		dev_info(sa->dev, "freed %zu MiB at %pad\n", sf->size >> 20, &sf->dma);
+	for (i = 0; i < sf->n_bufs; i++) {
+		struct soc_accel_buf *b = &sf->bufs[i];
+
+		dma_free_attrs(sa->dev, b->size, b->cookie, b->dma, SOC_ACCEL_DMA_ATTRS);
+		total += b->size;
 	}
+	if (sf->n_bufs)
+		dev_info(sa->dev, "freed %u buffers, %zu MiB\n", sf->n_bufs, total >> 20);
 	mutex_lock(&sa->lock);
 	sa->in_use = false;
 	mutex_unlock(&sa->lock);
-	kfree(sf);
+	kvfree(sf);
 	kref_put(&sa->ref, soc_accel_free_state);
 	return 0;
 }
@@ -111,6 +124,7 @@ static long soc_accel_alloc(struct soc_accel_file *sf, void __user *arg)
 {
 	struct soc_accel *sa = sf->sa;
 	struct soc_accel_alloc req;
+	struct soc_accel_buf *b;
 	long ret = 0;
 
 	if (copy_from_user(&req, arg, sizeof(req)))
@@ -119,31 +133,35 @@ static long soc_accel_alloc(struct soc_accel_file *sf, void __user *arg)
 		return -EINVAL;
 
 	mutex_lock(&sf->lock);
-	if (sf->cookie) {
-		ret = -EEXIST;
+	if (sf->n_bufs == SOC_ACCEL_MAX_BUFFERS) {
+		ret = -ENOSPC;
 		goto out;
 	}
-	sf->size = PAGE_ALIGN(req.size);
-	sf->cookie = dma_alloc_attrs(sa->dev, sf->size, &sf->dma, GFP_KERNEL | __GFP_NOWARN,
+	b = &sf->bufs[sf->n_bufs];
+	b->size = PAGE_ALIGN(req.size);
+	/* No warning on failure: the HAL retries with smaller sizes, so a failure is expected. */
+	b->cookie = dma_alloc_attrs(sa->dev, b->size, &b->dma, GFP_KERNEL | __GFP_NOWARN,
 					SOC_ACCEL_DMA_ATTRS);
-	if (!sf->cookie) {
-		dev_warn(sa->dev, "no contiguous %zu MiB buffer available\n", sf->size >> 20);
+	if (!b->cookie) {
+		dev_dbg(sa->dev, "no contiguous %zu KiB buffer available\n", b->size >> 10);
 		ret = -ENOMEM;
 		goto out;
 	}
-	if ((u64)sf->dma + sf->size > SOC_ACCEL_PL_WINDOW) {
-		dev_warn(sa->dev, "buffer at %pad is outside the PL masters' 2 GB window\n", &sf->dma);
-		dma_free_attrs(sa->dev, sf->size, sf->cookie, sf->dma, SOC_ACCEL_DMA_ATTRS);
-		sf->cookie = NULL;
+	if ((u64)b->dma + b->size > SOC_ACCEL_PL_WINDOW) {
+		dev_warn(sa->dev, "buffer at %pad is outside the PL masters' 2 GB window\n", &b->dma);
+		dma_free_attrs(sa->dev, b->size, b->cookie, b->dma, SOC_ACCEL_DMA_ATTRS);
 		ret = -ENOMEM;
 		goto out;
 	}
-	dev_info(sa->dev, "allocated %zu MiB at %pad\n", sf->size >> 20, &sf->dma);
 
-	req.size = sf->size;
-	req.dma_addr = sf->dma;
+	req.size = b->size;
+	req.dma_addr = b->dma;
+	req.index = sf->n_bufs;
+	req.mmap_offset = (u64)(sf->n_bufs + 1) * SOC_ACCEL_MMAP_STRIDE;
+	req.reserved = 0;
+	sf->n_bufs++;   /* counted before copy_to_user, so a fault still frees it on release */
 	if (copy_to_user(arg, &req, sizeof(req)))
-		ret = -EFAULT;  /* the buffer stays allocated and is freed on release */
+		ret = -EFAULT;
 out:
 	mutex_unlock(&sf->lock);
 	return ret;
@@ -157,10 +175,11 @@ static long soc_accel_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 	switch (cmd) {
 	case SOC_ACCEL_IOC_INFO: {
 		struct soc_accel_info info = {
-			.version   = SOC_ACCEL_UAPI_VERSION,
-			.reg_base  = sa->reg_base,
-			.reg_size  = sa->reg_size,
-			.max_alloc = SOC_ACCEL_MAX_ALLOC,
+			.version     = SOC_ACCEL_UAPI_VERSION,
+			.max_buffers = SOC_ACCEL_MAX_BUFFERS,
+			.reg_base    = sa->reg_base,
+			.reg_size    = sa->reg_size,
+			.max_alloc   = SOC_ACCEL_MAX_ALLOC,
 		};
 
 		return copy_to_user((void __user *)arg, &info, sizeof(info)) ? -EFAULT : 0;
@@ -188,16 +207,27 @@ static int soc_accel_mmap(struct file *f, struct vm_area_struct *vma)
 					vma->vm_page_prot);
 	}
 
-	mutex_lock(&sf->lock);
-	if (!sf->cookie) {
-		ret = -ENXIO;
-	} else {
-		/* dma_mmap_attrs() checks vm_pgoff and the length against the buffer, and maps it
-		 * with the same non-cacheable attributes the device uses. */
-		vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
-		ret = dma_mmap_attrs(sa->dev, vma, sf->cookie, sf->dma, sf->size, SOC_ACCEL_DMA_ATTRS);
+	/* Buffer i is at offset (i + 1) * SOC_ACCEL_MMAP_STRIDE; the rest of the offset is a page
+	 * offset within it. */
+	{
+		const unsigned long stride = SOC_ACCEL_MMAP_STRIDE >> PAGE_SHIFT;
+		unsigned long slot = vma->vm_pgoff / stride;
+		struct soc_accel_buf *b;
+
+		mutex_lock(&sf->lock);
+		if (slot == 0 || slot > sf->n_bufs) {
+			ret = -ENXIO;
+		} else {
+			b = &sf->bufs[slot - 1];
+			/* dma_mmap_attrs() reads vm_pgoff as the page offset into the buffer and checks it
+			 * and the length against the buffer; it maps with the device's non-cacheable
+			 * attributes. */
+			vma->vm_pgoff -= slot * stride;
+			vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
+			ret = dma_mmap_attrs(sa->dev, vma, b->cookie, b->dma, b->size, SOC_ACCEL_DMA_ATTRS);
+		}
+		mutex_unlock(&sf->lock);
 	}
-	mutex_unlock(&sf->lock);
 	return ret;
 }
 

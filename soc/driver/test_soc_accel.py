@@ -3,13 +3,16 @@
 
     sudo python3 test_soc_accel.py [--mb 700] [--regs]
 
-1. INFO: the register window is the one the overlay gives (0xA0000000, 64 KiB).
-2. ALLOC: one buffer of --mb MiB; its bus address and end lie inside the PL masters' 2 GB window.
-   A second ALLOC on the same file is refused (EEXIST), and a second open is refused (EBUSY).
-3. Copy time: fill the whole buffer through its mapping from a cached 1 MiB source, as the HAL's
-   one-time weight copy will (the mapping is non-cacheable).
-4. Address proof: write an offset-unique pattern at sample offsets (start, every 64 MiB, end)
-   through the mapping, and read each back through /dev/mem at the reported bus address.
+1. INFO: the register window is the one the overlay gives (0xA0000000, 64 KiB); a second open is
+   refused (EBUSY); a buffer above max_alloc is refused (EINVAL).
+2. ALLOC: --mb MiB in total, placed the way the HAL will: ask for --chunk MiB buffers and halve the
+   size whenever one fails, down to 4 MiB, until the total is reached. The memory is not one
+   contiguous block: CMA fragments over a board's uptime, and the HAL splits matrices by rows across
+   buffers (PLAN.md section 5.4). Every buffer lies inside the PL masters' 2 GB window.
+3. Copy time: fill every buffer through its mapping from a cached 1 MiB source, as the HAL's
+   one-time weight copy will (the mappings are non-cacheable).
+4. Address proof: write an offset-unique pattern at the start, middle and end of every buffer
+   through its mapping, and read each back through /dev/mem at the buffer's bus address.
 5. --regs, only with a bitstream holding the IP loaded (an unconfigured PL address can hang the
    bus): map the register window, write and read back hls_macc's argument register A (0x10).
 6. Close, and CmaFree comes back.
@@ -27,7 +30,7 @@ import time
 DEVICE = "/dev/soc_accel"
 MAGIC = 0xA7
 INFO_FMT = "IIQQQ"    # struct soc_accel_info
-ALLOC_FMT = "QQ"      # struct soc_accel_alloc
+ALLOC_FMT = "QQQII"   # struct soc_accel_alloc
 MMAP_REGS = 1 << 40
 PL_WINDOW = 2 << 30
 REG_BASE, REG_SIZE = 0xA0000000, 0x10000
@@ -70,67 +73,97 @@ def pattern(offset: int, length: int) -> bytes:
     return struct.pack(f"<{length // 8}Q", *words)
 
 
+def alloc(fd: int, size: int) -> tuple[int, int, int] | None:
+    """One ALLOC: (size, bus address, mmap offset), or None if no contiguous block of that size."""
+    req = bytearray(struct.pack(ALLOC_FMT, size, 0, 0, 0, 0))
+    try:
+        fcntl.ioctl(fd, IOC_ALLOC, req, True)
+    except OSError as e:
+        if e.errno == errno.ENOMEM:
+            return None
+        raise
+    got, dma, off, _, _ = struct.unpack(ALLOC_FMT, req)
+    return got, dma, off
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--mb", type=int, default=700, help="buffer size in MiB (default 700)")
+    ap.add_argument("--mb", type=int, default=700, help="total MiB to place (default 700)")
+    ap.add_argument("--chunk", type=int, default=128, help="first buffer size to try, MiB (default 128)")
     ap.add_argument("--regs", action="store_true", help="also test the register window (bitstream loaded)")
     args = ap.parse_args()
-    size = args.mb * MIB
+    total = args.mb * MIB
 
     cma0 = cma_free_kb()
-    out(f"test_soc_accel: {args.mb} MiB, CmaFree before {cma0} kB")
+    out(f"test_soc_accel: {args.mb} MiB in buffers of up to {args.chunk} MiB, CmaFree before {cma0} kB")
     fd = os.open(DEVICE, os.O_RDWR | os.O_CLOEXEC)
 
     info = bytearray(struct.calcsize(INFO_FMT))
     fcntl.ioctl(fd, IOC_INFO, info, True)
-    version, _, reg_base, reg_size, max_alloc = struct.unpack(INFO_FMT, info)
-    check(version == 1 and reg_base == REG_BASE and reg_size == REG_SIZE,
-          f"INFO: version {version}, registers {reg_base:#x} size {reg_size:#x}, max_alloc {max_alloc >> 20} MiB")
+    version, max_buffers, reg_base, reg_size, max_alloc = struct.unpack(INFO_FMT, info)
+    check(version == 2 and reg_base == REG_BASE and reg_size == REG_SIZE,
+          f"INFO: version {version}, registers {reg_base:#x} size {reg_size:#x}, "
+          f"up to {max_buffers} buffers of {max_alloc >> 20} MiB")
 
     try:
         os.open(DEVICE, os.O_RDWR | os.O_CLOEXEC)
         check(False, "a second open is refused")
     except OSError as e:
         check(e.errno == errno.EBUSY, f"a second open is refused ({e.strerror})")
-
-    req = bytearray(struct.pack(ALLOC_FMT, size, 0))
-    t0 = time.time()
-    fcntl.ioctl(fd, IOC_ALLOC, req, True)
-    got, dma = struct.unpack(ALLOC_FMT, req)
-    check(got >= size and dma % mmap.PAGESIZE == 0 and dma + got <= PL_WINDOW,
-          f"ALLOC: {got >> 20} MiB at {dma:#x} to {dma + got:#x} in {time.time() - t0:.2f} s, "
-          f"inside the 2 GB PL window; CmaFree now {cma_free_kb()} kB")
     try:
-        fcntl.ioctl(fd, IOC_ALLOC, bytearray(struct.pack(ALLOC_FMT, MIB, 0)), True)
-        check(False, "a second ALLOC is refused")
+        alloc(fd, max_alloc + MIB)
+        check(False, "a buffer above max_alloc is refused")
     except OSError as e:
-        check(e.errno == errno.EEXIST, f"a second ALLOC is refused ({e.strerror})")
+        check(e.errno == errno.EINVAL, f"a buffer above max_alloc is refused ({e.strerror})")
 
-    buf = mmap.mmap(fd, got, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=0)
+    bufs = []                       # (size, bus address, mmap offset)
+    chunk = min(args.chunk * MIB, max_alloc)
+    placed = 0
+    t0 = time.time()
+    while placed < total and chunk >= 4 * MIB and len(bufs) < max_buffers:
+        b = alloc(fd, min(chunk, total - placed))
+        if b is None:
+            chunk //= 2
+            continue
+        bufs.append(b)
+        placed += b[0]
+    dt = time.time() - t0
+    sizes = sorted({b[0] >> 20 for b in bufs}, reverse=True)
+    inside = all(b[1] % mmap.PAGESIZE == 0 and b[1] + b[0] <= PL_WINDOW for b in bufs)
+    check(placed >= total and inside,
+          f"ALLOC: {placed >> 20} MiB in {len(bufs)} buffers (sizes {sizes} MiB) in {dt:.2f} s, "
+          f"all inside the 2 GB PL window; CmaFree now {cma_free_kb()} kB")
+    for size, dma, off in bufs:
+        out(f"      {size >> 20:4d} MiB at {dma:#x}")
+
+    maps = [mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=off)
+            for size, _, off in bufs]
 
     src = bytes(range(256)) * (MIB // 256)
     t0 = time.time()
-    for off in range(0, got, MIB):
-        buf[off:off + MIB] = src
+    for m, (size, _, _) in zip(maps, bufs):
+        for o in range(0, size, MIB):
+            n = min(MIB, size - o)
+            m[o:o + n] = src[:n]
     dt = time.time() - t0
-    check(buf[got - MIB:got] == src, f"copy: {got >> 20} MiB in {dt:.2f} s, {got / MIB / dt:.0f} MiB/s into the uncached buffer")
+    check(all(m[0:MIB] == src for m in maps),
+          f"copy: {placed >> 20} MiB in {dt:.2f} s, {placed / MIB / dt:.0f} MiB/s into the uncached buffers")
 
-    step = 64 * MIB
-    samples = sorted(set(list(range(0, got, step)) + [got - 64 * 1024]))
-    chunk = 64 * 1024
-    for off in samples:
-        buf[off:off + chunk] = pattern(off, chunk)
+    chunk_b = 64 * 1024
     mem = os.open("/dev/mem", os.O_RDONLY | os.O_SYNC)
-    bad = []
-    for off in samples:
-        page = (dma + off) & ~(mmap.PAGESIZE - 1)
-        delta = dma + off - page
-        with mmap.mmap(mem, delta + chunk, mmap.MAP_SHARED, mmap.PROT_READ, offset=page) as m:
-            if m[delta:delta + chunk] != pattern(off, chunk):
-                bad.append(off)
+    bad, n_samples = [], 0
+    for m, (size, dma, _) in zip(maps, bufs):
+        for o in sorted({0, (size // 2) & ~(mmap.PAGESIZE - 1), size - chunk_b}):
+            m[o:o + chunk_b] = pattern(dma + o, chunk_b)
+            page = (dma + o) & ~(mmap.PAGESIZE - 1)
+            delta = dma + o - page
+            with mmap.mmap(mem, delta + chunk_b, mmap.MAP_SHARED, mmap.PROT_READ, offset=page) as pm:
+                if pm[delta:delta + chunk_b] != pattern(dma + o, chunk_b):
+                    bad.append(hex(dma + o))
+            n_samples += 1
     os.close(mem)
-    check(not bad, f"address proof: {len(samples)} samples of 64 KiB read back through /dev/mem at {dma:#x}+offset"
-          + (f"; mismatches at {[hex(b) for b in bad]}" if bad else ""))
+    check(not bad, f"address proof: {n_samples} samples of 64 KiB (start, middle, end of every buffer) "
+          f"read back through /dev/mem" + (f"; mismatches at {bad}" if bad else ""))
 
     if args.regs:
         regs = mmap.mmap(fd, REG_SIZE, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=MMAP_REGS)
@@ -140,7 +173,8 @@ def main() -> int:
         check(back == 0x1234_5678, f"registers: AP_CTRL {ctrl:#x}; wrote 0x12345678 to A (0x10), read back {back:#x}")
         regs.close()
 
-    buf.close()
+    for m in maps:
+        m.close()
     os.close(fd)
     time.sleep(0.5)
     cma1 = cma_free_kb()
