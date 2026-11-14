@@ -26,6 +26,7 @@ Rows are grouped by model (LFM2.5, MNN-Pocket, SmolLM2, Gemma 3, Qwen3), then by
 | E | SmolLM2-135M-Instruct (second run) | Q8_0 | SmolLM2-135M-Instruct-Q8_0.gguf | not recorded |
 | F | Gemma 3 270M IT | Q8_0 | gemma-3-270m-it-Q8_0.gguf | not recorded |
 | G | Qwen3-0.6B | Q4_0 | Qwen3-0.6B-Q4_0.gguf | not recorded |
+| P | Qwen2.5-0.5B-Instruct (Lab 1 reference model) | Q8_0 | qwen2.5-0.5b-instruct-q8_0.gguf | ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e |
 | L | LFM2.5-350M (LiquidAI) | BF16 | LFM2.5-350M-BF16.gguf | 8da576155e67ae093f49e4ebf638c025a04c0d28d5ec42bd28617ca18a52539d (**dropped, see below**) |
 
 ## 1. Full-speed mode (4 cores, 1.2 GHz): `benchmark.py --report --out`
@@ -44,12 +45,13 @@ Rows are grouped by model (LFM2.5, MNN-Pocket, SmolLM2, Gemma 3, Qwen3), then by
 | E | 14.8 | 5.20 | 7.79 | 4.06 | 6.23 | 471.0 | 681.29 | 0 |
 | F | 23.7 | 0.16 | 3.76 | 14.07 | 13.21 | 620.8 | 5260.07 | 0 |
 | G | 47.0 | 1.34 | 2.04 | 131.23 | 8.14 | 1602.3 | 3577.06 | 5 |
+| P | 51.9 | 5.59 | 9.53 | 3.17 | 7.63 | 963.8 | 522.06 | 0 |
 | Lab 1 reference (Qwen2.5-0.5B Q8_0) | 51.4 | 5.40 | | | | | | |
 | L | **23.7** | **0.88** | 1.13 | 32.60 | 6.72 | 1006.5 | **3551.97** | **36 (errors)** |
 
 Rows B and C were re-measured on 2026-11-13 with `soc/tests/run_bench.sh full` (4 threads, 1199999 kHz, build b12285-e539c6d08).
 Their scores are unchanged (52.2, 45.1) but their speeds are about 3.7x higher than the first run (2.57 and 2.75 tok/s in 1415 s and 1292 s),
-which was probably not taken at full speed (its report has no `nproc`). **Rows D to G were produced the same unlogged way, so their speed columns are suspect; their scores are not affected.**
+which was probably not taken at full speed (its report has no `nproc`). **Rows D to G were run by hand by vinle0 in full-speed mode (their statement); `nproc`, frequency and model hash were not logged, so they cannot be confirmed. Because the unlogged first runs of B and C were 3.7x too slow, treat the D to G speeds with care. Their scores are not affected.**
 
 Rows H to K (with B) are the LFM2.5-350M quantisation sweep, measured 2026-11-13 with `soc/tests/run_bench.sh full` (4 threads,
 1199999 kHz, build b12285-e539c6d08, default 60 s `--item-timeout`). Each model was downloaded from Hugging Face, run
@@ -60,6 +62,8 @@ Rows M and N are the MNN-Pocket-0.3B Q8_0 and F16 runs, measured the same way on
 no errors. Their scores (43.2 and 43.8) sit slightly below the Q4_1 run (C, 45.1), so for this model too a higher precision
 buys no accuracy, and F16 decodes at half the speed of Q8_0 (4.65 vs 9.18 tok/s). F16's slowest item took 63.7 s and still
 reported no error, so the 60 s `--item-timeout` is not a strict per-item wall-clock cutoff.
+
+**Lab 1 check (row P).** The same model as Lab 1 (Qwen2.5-0.5B-Instruct Q8_0), run with `soc/tests/run_bench.sh full` on 2026-11-13 (`nproc` 4, 1199999 kHz, 4 threads, `llama-server` b12285-e539c6d08, 0 errors, 522 s), scored 51.9 and decoded at 5.59 tok/s (report: `results-t8.json`), against Lab 1's 51.4 and 5.40: +0.5 points and +3.5%. Repeated runs in section 3 reproduced scores exactly and decode speed to within 6%, so this is within noise, even though Lab 1 used an older llama.cpp and the course's prebuilt server.
 
 Row F (Gemma 3 270M) decoded at 0.16 tok/s and took 5260 s (87.7 min), far over the 30 minute limit for the whole run, so it is not usable even though it had no errors.
 

@@ -25,3 +25,20 @@ Rules that apply here:
   `/misc/scratch/$USER/soc-design/`, or anywhere under `/misc/scratch/$USER/`. Logs go in `logs/`. `.gitignore` catches the usual Vivado and Vitis leftovers as a safety net.
 - Shared files here are listed in [CODEOWNERS](../CODEOWNERS) and need a teammate's review.
   Add your own new directories to it as AGENTS.md section 1 describes.
+
+## Building llama-server and llama-cli for the board
+
+Cross-build static aarch64 binaries with the repo's toolchain file. On the course servers the default
+`cmake` is 3.3, which is too old: use `cmake3`. Run from a build directory outside the source tree
+(see the rules above). This exact command was run on 2026-11-13 from commit 05bcd6783 (build 12369) and produced
+both binaries (they link dynamically only libstdc++, libm, libgcc_s and libc):
+
+```
+cmake3 -DCMAKE_TOOLCHAIN_FILE=<repo>/ultra96_toolchain.cmake -DBUILD_SHARED_LIBS=OFF \
+       -DCMAKE_BUILD_TYPE=Release -DLLAMA_OPENSSL=OFF <repo>
+make -j8 llama-server llama-cli
+```
+
+`llama-cli` is only defined when the server component is built, so do not pass `-DLLAMA_BUILD_SERVER=OFF`.
+For a gprof build add `-DCMAKE_C_FLAGS=-pg -DCMAKE_CXX_FLAGS=-pg` and `-DLLAMA_CURL=OFF` (see
+[model/baseline.md](model/baseline.md) section 5), then copy `bin/llama-cli` to the board.
