@@ -165,9 +165,15 @@ for (b = 0; b < nb; b++) {
 }
 ```
 
-The source must be the GGUF layout. On ARM, ggml's CPU repack (`GGML_CPU_REPACK`) may interleave
-Q8_0 tensors at load; the arena must copy from the original data or keep those tensors out of the
-repack buffer. (On the A53, without `dotprod` or `i8mm`, the repack declines Q8_0 [M: #66 section 2].)
+The source must be the GGUF layout. ggml's CPU repack (`GGML_CPU_REPACK`) may interleave Q8_0 tensors
+at load, and it does so in place: the repack buffer's `set_tensor` writes the interleaved form straight
+into `tensor->data` from the loader's source, and its `get_tensor` is `nullptr`
+(`ggml-cpu/repack.cpp`), so the GGUF layout of such a tensor is gone after load. **A tensor in a
+CPU_REPACK buffer (`tensor->extra != NULL`) is therefore not eligible**, and its matmuls stay on the CPU.
+On the A53, without `dotprod` or `i8mm`, the repack declines Q8_0 [M: #66 section 2], so on the board
+every Q8_0 weight is eligible. On x86 the repack (and `sgemm`, PLAN section 6) can take the matmul
+first, so the host tests of #13 and #15 turn repack off at load; otherwise a round trip on an
+interleaved tensor fails with no obvious cause.
 
 ### 3.3 Activations
 
@@ -176,8 +182,13 @@ vector `v` starts at `ACT_ADDR + v*RB`. Size `vecs * RB`, at most `SOC_ACCEL_MAX
 SOC_ACCEL_MAX_RECORD_BYTES` = 43,520 bytes.
 
 The source is ggml's own Q8_0 activation. The HAL hooks into `ggml_compute_forward_mul_mat` after
-ggml has quantised `src1` to Q8_0 (#66 section 7), so the activation is already in `params->wdata`:
-column `v` is `nb` `block_q8_0` at `wdata + v * ggml_row_size(GGML_TYPE_Q8_0, cols)`. Software copies
+ggml has quantised `src1` to Q8_0: after the `ggml_barrier` that follows the `wdata` fill
+(`ggml-cpu.c` line 1396 in this tree), before the second `llamafile_sgemm` try (#66 section 7, PLAN
+section 6). At the top of the function `wdata` is not filled yet. The activation is then in
+`params->wdata`: column `v` is `nb` `block_q8_0` at `wdata + v * ggml_row_size(GGML_TYPE_Q8_0, cols)`.
+That offset holds only for one plane (ggml's general offset is `(i12*ne11 + i13*ne12*ne11) *
+row_size`, line 1409), so a matmul is eligible only with `ne02 = ne03 = 1` and `ne12 = ne13 = 1`;
+any other falls back to the CPU. Every weight matrix has one plane. Software copies
 each column into the I/O buffer (section 4.2) and repacks it on the way, as in section 3.2. The copy is
 needed anyway, since `wdata` is ordinary memory the hardware cannot read; software does not quantise.
 
@@ -233,10 +244,20 @@ clean stretch 391 MB]. So:
   the repacked matrices in them back to back, each 16-byte aligned. A matrix that does not fit in the space left
   is split by whole rows: the rows that fit go here, the rest start the next buffer. Each run of rows inside one
   buffer is a **piece**. Hardware never sees buffer boundaries: one job never spans two buffers.
-- **The I/O buffer.** One more buffer, 2 MB, holds the activation records and the result area of the current
-  job. The largest need is the output matrix with one vector: 65,536 rows x 4 bytes = 256 KB for model M
-  (151,936 rows = 608 KB for the baseline), plus at most 43,520 bytes of activations.
-- **Jobs per matmul** = pieces of the matrix x `ceil(ne11 / max_vecs)`.
+- **The I/O buffer.** One more buffer, `SOC_ACCEL_IO_BYTES` = 2 MB, holds the activation records and the
+  result area of the current job: `vecs * RB + vecs * SOC_ACCEL_RESULT_BYTES(rows)` bytes
+  (`soc_accel_io_bytes()`).
+- **Job size rule.** Every job satisfies `soc_accel_job_fits(rows, cols, vecs)`: it fits the I/O buffer, and
+  its timeout (section 6.2) is at most `SOC_ACCEL_STARTUP_WAIT_NS`, so a job a killed process left running
+  always ends within the start-up wait (6.1 step 4). For a piece that does not fit with `vecs =
+  min(ne11, max_vecs)`, the HAL lowers `vecs` first, then splits the piece by rows into **row splits** of
+  equal size until it fits.
+- **Jobs per matmul** = pieces x row splits x `ceil(ne11 / vecs)`.
+
+Only the output matrix is ever cut by this rule. Model M's (65,536 rows, 896 columns) takes at most 7 vectors
+per job: 8 need 2,104,832 bytes. The baseline's (151,936 rows) takes 1: its I/O need allows 2, but 2 vectors
+give a timeout of 2.013 s. Every other matrix of either model takes 8. The output matrix sees `ne11 > 1` only
+when a batch asks for more than one logit row.
 
 Sizes for model M [M: #66 tensor table, record sizes from section 3.1]: 302,776,320 weights in the 197 matrices
 the accelerator takes (`token_embd` is a table lookup and stays on the CPU; M's `output.weight` is a separate
@@ -315,7 +336,7 @@ Software only sends jobs that meet these limits. Hardware checks them anyway (se
    run on the CPU only.
 3. `mmap` the register window through the driver (#64). Failure -> CPU only.
 4. Wait up to `SOC_ACCEL_STARTUP_WAIT_NS` (2 s) for `ap_idle`. A process killed mid-job can leave a job
-   running; 2 s is above the timeout of the largest job of either model (section 6.2). Still busy -> CPU only.
+   running; the job size rule (section 4.2) keeps every job's timeout at or below 2 s. Still busy -> CPU only.
 5. Write `GIE = 0`, `IER = 0`, `FLAGS = 0`, `VECS = 1`.
 6. **Probe job:** `ROWS = 0`, `COLS = 32`, then start and wait as in 6.2. Hardware does no memory
    access and returns `SOC_ACCEL_OK`. Check `HW_VERSION >> 16 == 1` and read `HW_CAPS`: `max_blocks`
@@ -390,7 +411,7 @@ What software does (strict mode is `SOC_ACCEL_STRICT=1`, for tests):
 | Timeout | Log, compute this op on the CPU, disable the accelerator for the rest of the process. Do not write any register again: there is no software reset in v1, and a late `ap_start` would queue a job. Do not reuse the I/O buffer, since the job may still write to it | Abort |
 | Validate mode, a row out of tolerance (section 8) | Log row and error, count it, use the CPU result | Abort |
 | `SIGINT` / `SIGTERM` / normal exit, no timeout earlier | Wait up to the job timeout for idle, then close the device, which frees the buffers | Same |
-| Exit after a timeout | The late job may still write into the buffers. Wait for `ap_idle` with no time limit before closing the device. If it never comes, the board needs the bitstream reloaded; log that | Same |
+| Exit after a timeout | The late job may still write into the buffers. Wait up to `SOC_ACCEL_STARTUP_WAIT_NS` (2 s) for `ap_idle`, then close the device either way. If it is still busy, log that the bitstream needs reloading. A timeout is the case where the IP may never go idle (hardware cannot see bus errors, and v1 has no reset), so an unbounded wait would hang shutdown until the harness kills the server. Waiting longer protects nothing: the driver's release keeps the buffers while `AP_CTRL` shows busy, as in the `SIGKILL` row | Same |
 | Killed with `SIGKILL` mid-job | The kernel closes the device anyway, so the HAL cannot protect the buffers. The job ends within its run time: at 1.6 GB/s, about 40 ms for model M's output matrix and 90 ms for the baseline's [E]. The driver's release reads `AP_CTRL` and keeps the buffers allocated, not returned to CMA, while the IP is busy (#68, if the process mapped the registers). That covers every exit path above too. The next process waits for idle (6.1 step 4) | Same |
 
 Only reloading the bitstream resets the IP. The robustness tests in #35 exercise each row of this table.
