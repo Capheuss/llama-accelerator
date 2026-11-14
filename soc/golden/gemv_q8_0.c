@@ -149,11 +149,19 @@ float soc_gemv_row_cpu_neon(uint32_t cols, const uint8_t * w, const uint8_t * a,
     return sum;
 }
 
-void soc_gemv_hw(uint32_t rows, uint32_t cols, const uint8_t * w, const uint8_t * a, float * res) {
+void soc_gemv_hw_job(uint32_t rows, uint32_t cols, uint32_t vecs, const uint8_t * w, const uint8_t * a, float * res) {
     const size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
+    const size_t stride = SOC_GEMV_RES_STRIDE(rows);
+    /* Each result depends only on its row and its vector (INTERFACE.md section 8), so the loop order is free. */
     for (uint32_t r = 0; r < rows; r++) {
-        res[r] = soc_gemv_row_hw(cols, w + rb * r, a);
+        for (uint32_t v = 0; v < vecs; v++) {
+            res[stride * v + r] = soc_gemv_row_hw(cols, w + rb * r, a + rb * v);
+        }
     }
+}
+
+void soc_gemv_hw(uint32_t rows, uint32_t cols, const uint8_t * w, const uint8_t * a, float * res) {
+    soc_gemv_hw_job(rows, cols, 1, w, a, res);
 }
 
 /* Sum of |w_j * a_j| * |scale_b| over all elements. Bounds every partial sum of every grouping. */

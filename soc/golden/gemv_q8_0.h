@@ -33,7 +33,14 @@ float soc_gemv_row_cpu_generic(uint32_t cols, const uint8_t * w, const uint8_t *
 #define SOC_GEMV_FUSED_TAIL  2
 float soc_gemv_row_cpu_neon(uint32_t cols, const uint8_t * w, const uint8_t * a, int fused);
 
-/* Whole job in hardware order. w holds rows records with stride SOC_ACCEL_RECORD_BYTES(cols). */
+/* One job in hardware order (INTERFACE.md sections 1, 3.2 to 3.4).
+ * w:   rows weight records, stride SOC_ACCEL_RECORD_BYTES(cols)
+ * a:   vecs activation records, stride SOC_ACCEL_RECORD_BYTES(cols)
+ * res: vecs result arrays; array v starts SOC_GEMV_RES_STRIDE(rows) floats after array v-1.
+ * Writes only res[v][0 .. rows-1]; the tail of each array (hardware: undefined) is left as it was. */
+#define SOC_GEMV_RES_STRIDE(rows) (SOC_ACCEL_RESULT_BYTES(rows) / 4u)
+void soc_gemv_hw_job(uint32_t rows, uint32_t cols, uint32_t vecs, const uint8_t * w, const uint8_t * a, float * res);
+/* Single-vector job: soc_gemv_hw_job with vecs = 1. */
 void soc_gemv_hw(uint32_t rows, uint32_t cols, const uint8_t * w, const uint8_t * a, float * res);
 
 /* Tolerance between two summation orders (INTERFACE.md section 8):

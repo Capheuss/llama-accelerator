@@ -110,6 +110,13 @@ class Model:
         return [a + b for a, b in zip(y, bias)] if bias is not None and len(bias) == rows else y
 
 
+def activation_key(name: str) -> tuple[str, str]:
+    """Tensors with the same key share their input: (block, norm) or (block, "ffn_down")."""
+    blk = ".".join(name.split(".")[:2]) if name.startswith("blk.") else ""
+    kind = name.split(".")[-2] if blk else "output"
+    return blk, "ffn_down" if kind == "ffn_down" else NORM_OF.get(kind, "output_norm")
+
+
 def activation(model: Model, name: str, token: int) -> tuple[list[float], str]:
     e = rms_norm(dequant(model.row("token_embd.weight", token), model.shape("token_embd.weight")[1]))
     blk = ".".join(name.split(".")[:2]) if name.startswith("blk.") else ""
@@ -153,25 +160,41 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # Checked before any file is opened: struct.pack("<4I") needs 0 <= value < 2^32.
+    if not 0 <= args.seed < 2**32:
+        raise SystemExit(f"--seed must be in 0 .. 2^32-1, got {args.seed}")
+    if not 0 <= args.rows < 2**32:
+        raise SystemExit(f"--rows must be in 0 .. 2^32-1, got {args.rows}")
 
     model = Model(args.gguf)
     if not model.is_q8_0_2d("token_embd.weight"):
         raise SystemExit("model has no Q8_0 token_embd.weight")
     token = args.token % model.shape("token_embd.weight")[0]
     args.out.mkdir(parents=True, exist_ok=True)
+    # Tensors of one block that read the same input share one activation (the ffn_down one costs two matvecs).
+    cache: dict[tuple[str, str], tuple[list[float], str]] = {}
     for name in args.tensor or default_tensors(model):
         if not model.is_q8_0_2d(name):
             raise SystemExit(f"{name}: not a 2D Q8_0 tensor")
         rows, cols = model.shape(name)
         sel = pick_rows(rows, args.rows, args.seed)
-        x, src = activation(model, name, token)
-        label = f"{args.gguf.stem}:{name}"[:63].encode()
+        key = activation_key(name)
+        if key not in cache:
+            cache[key] = activation(model, name, token)
+        x, src = cache[key]
+        # Encode first, then cut: a non-ASCII name can take more bytes than characters. 63 bytes keep a NUL;
+        # errors="ignore" drops a multi-byte character the cut splits.
+        label = f"{args.gguf.stem}:{name}".encode()[:63].decode(errors="ignore").encode()
         path = args.out / f"{args.gguf.stem}.{name}.bin"
-        with open(path, "wb") as f:
+        # Written under a temporary name and renamed when complete, so a failure leaves no truncated file
+        # for the next make check.
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "wb") as f:
             f.write(MAGIC + struct.pack("<4I", len(sel), cols, args.seed, 0) + label.ljust(64, b"\0"))
             for r in sel:
                 f.write(record(model.row(name, r), cols))
             f.write(quantize(x))
+        tmp.replace(path)
         log.info("%s: %d of %d rows x %d cols, activation %s -> %s", name, len(sel), rows, cols, src, path)
     return 0
 

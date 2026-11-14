@@ -27,6 +27,8 @@ enum {
     CHK_GENERIC_EXACT,
     CHK_NEON_EXACT,
     CHK_HW_GENERIC,
+    CHK_MULTI,
+    CHK_PIECES,
     CHK_LAB2,
     CHK_GGML_GENERIC,
     CHK_GGML_NATIVE_TOL,
@@ -40,6 +42,8 @@ static const char * chk_name[CHK_COUNT] = {
     "cpu-generic order, both variants, vs exact",
     "neon order, all variants, vs exact",
     "hw vs cpu-generic (tolerance)",
+    "multi-vector job vs single rows (bit exact)",
+    "row pieces vs whole job (bit exact)",
     "cpu-generic unfused vs Lab 2 part 3 (bit exact)",
     "cpu-generic vs ggml generic (bit exact)",
     "hw vs ggml native (tolerance)",
@@ -80,6 +84,16 @@ static void record(int chk, int ok, const char * what, uint32_t r, double got, d
         fprintf(stderr, "FAIL %s: %s row %u got %.9g want %.9g\n", chk_name[chk], what, r, got, want);
     }
     n_fail[chk]++;
+}
+
+/* malloc that reports and exits instead of returning NULL */
+static void * xmalloc(size_t n) {
+    void * p = malloc(n ? n : 1);
+    if (!p) {
+        fprintf(stderr, "FAIL out of memory (%zu bytes)\n", n);
+        exit(2);
+    }
+    return p;
 }
 
 static uint32_t rng_state = 0x9e3779b9u;
@@ -162,11 +176,13 @@ static void check_row(const char * what, uint32_t r, uint32_t cols, const uint8_
         gen_match[0] += memcmp(&g_gen, &gen, 4) == 0;
         gen_match[1] += memcmp(&g_gen, &genf, 4) == 0;
 #if defined(__x86_64__)
-        /* ggml's AVX2 kernel negates -128 with _mm_sign_epi8, which overflows. ggml's quantizer never makes -128. */
+        /* ggml's AVX2 kernel computes _mm256_sign_epi8(y, x) with x = weights, y = activation: an activation
+         * of -128 where the weight is negative overflows (INTERFACE.md section 8). ggml's quantizer never
+         * makes -128. A weight of -128 is computed correctly there. */
         int has_m128 = 0;
         for (uint32_t b = 0; b < cols / SOC_ACCEL_BLOCK; b++) {
             for (int j = 0; j < (int) SOC_ACCEL_BLOCK; j++) {
-                has_m128 |= wb[b].qs[j] == -128 || ab[b].qs[j] == -128;
+                has_m128 |= ab[b].qs[j] == -128 && wb[b].qs[j] < 0;
             }
         }
         if (has_m128) {
@@ -201,9 +217,9 @@ static uint16_t rand_fp16(uint32_t max_exp) {
 static void run_case(const char * what, uint32_t rows, uint32_t cols, soc_q8_0_block * wblk, const soc_q8_0_block * ablk) {
     const size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
     const uint32_t nb = cols / SOC_ACCEL_BLOCK;
-    uint8_t * w = malloc(rb * rows);
+    uint8_t * w = xmalloc(rb * rows);
     uint8_t a[SOC_ACCEL_MAX_RECORD_BYTES];
-    float * res = malloc(sizeof(float) * rows);
+    float * res = xmalloc(sizeof(float) * rows);
     soc_gemv_pack_row(cols, ablk, a);
     for (uint32_t r = 0; r < rows; r++) {
         soc_gemv_pack_row(cols, wblk + (size_t) nb * r, w + rb * r);
@@ -259,7 +275,7 @@ static void edge_cases(void) {
 static void random_cases(void) {
     static const uint32_t col_set[] = { 32, 64, 96, 256, 896, 4864, SOC_ACCEL_MAX_COLS };
     const uint32_t rows = 64;
-    soc_q8_0_block * w = malloc(sizeof(soc_q8_0_block) * SOC_ACCEL_MAX_BLOCKS * rows);
+    soc_q8_0_block * w = xmalloc(sizeof(soc_q8_0_block) * SOC_ACCEL_MAX_BLOCKS * rows);
     soc_q8_0_block a[SOC_ACCEL_MAX_BLOCKS];
     for (uint32_t c = 0; c < sizeof(col_set) / sizeof(col_set[0]); c++) {
         const uint32_t cols = col_set[c], nb = cols / SOC_ACCEL_BLOCK;
@@ -282,6 +298,74 @@ static void random_cases(void) {
     free(w);
 }
 
+/* Multi-vector jobs and row pieces (INTERFACE.md sections 1, 3.4 and 4.2). Every result must have the
+ * same bits as soc_gemv_row_hw of its row and vector alone, the tail of each result array must be left
+ * alone, and a job over rows row0 .. row0+n-1 must give the same bits as those rows of the whole job. */
+static void multi_vector_cases(void) {
+    static const uint32_t col_set[] = { 32, 896, 2560, 4864 };
+    static const uint32_t row_set[] = { 1, 3, 37 };
+    static const uint32_t vec_set[] = { 1, 2, 3, SOC_ACCEL_MAX_VECS };
+    const uint32_t vmax = SOC_ACCEL_MAX_VECS;
+    for (uint32_t c = 0; c < sizeof(col_set) / sizeof(col_set[0]); c++) {
+        const uint32_t cols = col_set[c], nb = cols / SOC_ACCEL_BLOCK;
+        const size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
+        for (uint32_t ri = 0; ri < sizeof(row_set) / sizeof(row_set[0]); ri++) {
+            const uint32_t rows = row_set[ri];
+            const size_t stride = SOC_GEMV_RES_STRIDE(rows);
+            soc_q8_0_block * blk = xmalloc(sizeof(soc_q8_0_block) * nb);
+            uint8_t * w = xmalloc(rb * rows);
+            uint8_t * a = xmalloc(rb * vmax);
+            float * res = xmalloc(sizeof(float) * stride * vmax);
+            float * part = xmalloc(sizeof(float) * stride * vmax);
+            for (uint32_t r = 0; r < rows + vmax; r++) {
+                rand_values(blk, nb, -127, 127);
+                for (uint32_t b = 0; b < nb; b++) {
+                    blk[b].d = (uint16_t) ((r < rows ? 0x1000u : 0x1c00u) + rng() % 0x1400u);
+                }
+                soc_gemv_pack_row(cols, blk, r < rows ? w + rb * r : a + rb * (r - rows));
+            }
+            for (uint32_t vi = 0; vi < sizeof(vec_set) / sizeof(vec_set[0]); vi++) {
+                const uint32_t vecs = vec_set[vi];
+                memset(res, 0xa5, sizeof(float) * stride * vmax);
+                soc_gemv_hw_job(rows, cols, vecs, w, a, res);
+                int ok = 1;
+                for (uint32_t v = 0; v < vecs; v++) {
+                    for (uint32_t r = 0; r < rows; r++) {
+                        const float want = soc_gemv_row_hw(cols, w + rb * r, a + rb * v);
+                        ok &= memcmp(&res[stride * v + r], &want, 4) == 0;
+                    }
+                    for (size_t t = rows; t < stride; t++) {
+                        uint32_t bits;
+                        memcpy(&bits, &res[stride * v + t], 4);
+                        ok &= bits == 0xa5a5a5a5u;
+                    }
+                }
+                record(CHK_MULTI, ok, "multi-vector job", rows, (double) vecs, (double) cols);
+                /* split the rows in two pieces at every possible point */
+                int pieces_ok = 1;
+                for (uint32_t cut = 1; cut < rows; cut++) {
+                    for (uint32_t pc = 0; pc < 2; pc++) {
+                        const uint32_t row0 = pc ? cut : 0, n = pc ? rows - cut : cut;
+                        const size_t ps = SOC_GEMV_RES_STRIDE(n);
+                        soc_gemv_hw_job(n, cols, vecs, w + rb * row0, a, part);
+                        for (uint32_t v = 0; v < vecs; v++) {
+                            pieces_ok &= memcmp(&part[ps * v], &res[stride * v + row0], 4 * (size_t) n) == 0;
+                        }
+                    }
+                }
+                if (rows > 1) {
+                    record(CHK_PIECES, pieces_ok, "row pieces", rows, (double) vecs, (double) cols);
+                }
+            }
+            free(blk);
+            free(w);
+            free(a);
+            free(res);
+            free(part);
+        }
+    }
+}
+
 static int vector_file(const char * path) {
     FILE * f = fopen(path, "rb");
     soc_gemv_vec_header h;
@@ -298,7 +382,18 @@ static int vector_file(const char * path) {
         return 0;
     }
     const size_t rb = SOC_ACCEL_RECORD_BYTES(h.cols);
-    uint8_t * w = malloc(rb * h.rows);
+    /* The header is untrusted: the file must hold exactly rows weight records and one activation record. */
+    long here = ftell(f), size = -1;
+    if (here >= 0 && fseek(f, 0, SEEK_END) == 0) {
+        size = ftell(f);
+    }
+    if (size < 0 || fseek(f, here, SEEK_SET) != 0 ||
+        (unsigned long long) size - (unsigned long long) here != (unsigned long long) rb * ((unsigned long long) h.rows + 1)) {
+        fprintf(stderr, "FAIL %s: size does not match %u rows x %u cols\n", path, h.rows, h.cols);
+        fclose(f);
+        return 0;
+    }
+    uint8_t * w = xmalloc(rb * h.rows);
     uint8_t a[SOC_ACCEL_MAX_RECORD_BYTES];
     const int ok = fread(w, rb, h.rows, f) == h.rows && fread(a, rb, 1, f) == 1;
     fclose(f);
@@ -312,7 +407,7 @@ static int vector_file(const char * path) {
     for (uint32_t r = 0; r < h.rows; r++) {
         check_row(what, r, h.cols, w + rb * r, a);
     }
-    printf("  %-56s %6u rows x %4u cols\n", h.name, h.rows, h.cols);
+    printf("  %-56.64s %6u rows x %4u cols\n", h.name, h.rows, h.cols);
     free(w);
     return 1;
 }
@@ -323,8 +418,10 @@ int main(int argc, char ** argv) {
 #endif
     int files_ok = 1;
     printf("SOC_ACCEL_NACC = %u\n", SOC_ACCEL_NACC);
+    printf("SOC_ACCEL_MAX_VECS = %u\n", SOC_ACCEL_MAX_VECS);
     edge_cases();
     random_cases();
+    multi_vector_cases();
     if (argc > 1) {
         printf("vector files:\n");
     }
