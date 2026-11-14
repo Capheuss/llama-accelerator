@@ -18,6 +18,10 @@
 #    comment. Remove the line (or move it to section 3) when the issue closes or others use it.
 #    Format:  /path/                        # #N @owner short description
 /soc/
+/soc/sw/*pinned_mem*            # #11 @AayushMerchant huge-page pinned memory helper and its test
+/soc/sw/Makefile                # #11 @AayushMerchant build of the soc/sw programs
+/soc/sw/.gitignore              # #11 @AayushMerchant
+/soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
 /soc/hls/hls_macc/              # #5 #6 @Capheuss course tutorial MAC demo, first submission bitstream
 /soc/sw/soc_diag.c              # #5 @Capheuss llama-server start-up diagnostic
 /soc/sw/test_soc_diag.sh        # #5 @Capheuss host test for soc_diag.c
