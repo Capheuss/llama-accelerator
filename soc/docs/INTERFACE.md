@@ -220,8 +220,10 @@ Memory has no reset value. "Before start" means the field must be in DDR (sectio
 
 The driver (#64) allocates physically contiguous buffers from CMA for the open `/dev/soc_accel`: up to 128
 buffers per open, each up to 256 MB, each with its physical address and an `mmap` offset. They are coherent
-buffers (`dma_alloc_coherent`), so the CPU maps them uncached and no cache maintenance is needed (section 6.3).
-All of them are freed when the device is closed.
+DMA buffers (`dma_alloc_attrs` with `DMA_ATTR_NO_KERNEL_MAPPING`: the same memory as `dma_alloc_coherent`, with
+no kernel mapping), so the CPU maps them uncached and no cache maintenance is needed (section 6.3). They are
+freed when the device is closed, except while the IP is still busy: then the driver keeps them until it is idle
+(#68, section 7).
 
 One buffer is rarely enough for all the weights: after hours of uptime the CMA region is split by pages that
 cannot be moved, and 700 MB in one piece failed on our board while 929 MB was free [M: #64, 2026-11-14, largest
@@ -389,7 +391,7 @@ What software does (strict mode is `SOC_ACCEL_STRICT=1`, for tests):
 | Validate mode, a row out of tolerance (section 8) | Log row and error, count it, use the CPU result | Abort |
 | `SIGINT` / `SIGTERM` / normal exit, no timeout earlier | Wait up to the job timeout for idle, then close the device, which frees the buffers | Same |
 | Exit after a timeout | The late job may still write into the buffers. Wait for `ap_idle` with no time limit before closing the device. If it never comes, the board needs the bitstream reloaded; log that | Same |
-| Killed with `SIGKILL` mid-job | The kernel closes the device anyway, so the HAL cannot protect the buffers. The job ends within its run time: at 1.6 GB/s, about 40 ms for model M's output matrix and 90 ms for the baseline's [E]. The driver's release (#64) should read `AP_CTRL` and keep the buffers allocated, not returned to CMA, while the IP is busy. That covers every exit path above too. The next process waits for idle (6.1 step 4) | Same |
+| Killed with `SIGKILL` mid-job | The kernel closes the device anyway, so the HAL cannot protect the buffers. The job ends within its run time: at 1.6 GB/s, about 40 ms for model M's output matrix and 90 ms for the baseline's [E]. The driver's release reads `AP_CTRL` and keeps the buffers allocated, not returned to CMA, while the IP is busy (#68, if the process mapped the registers). That covers every exit path above too. The next process waits for idle (6.1 step 4) | Same |
 
 Only reloading the bitstream resets the IP. The robustness tests in #35 exercise each row of this table.
 
