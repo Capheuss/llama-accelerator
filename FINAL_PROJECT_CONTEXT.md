@@ -93,9 +93,18 @@ and don't guess what it would contain.
       }
       ```
       The grader then `insmod`s the module and applies the `.dtbo`. So a driver, an interrupt
-      handler and driver-allocated DMA memory are possible on the graded path. Not yet known:
-      the grader's exact kernel release (the module's vermagic must match), the order relative
-      to the bitstream load, and whether the module is removed after each run (asked).
+      handler and driver-allocated DMA memory are possible on the graded path.
+    - **The grader's kernel is ours (2026-11-13).** James (course staff): the grader runs "a pretty
+      standard Pynq image for ultra96", with updates only on the Ubuntu side and the standard
+      kernel. It is the same image version as our team board: Ultra96-PYNQ v3.0.1
+      (`/boot/REVISION` `Release 2023_03_18 6fe74f6`), kernel `5.15.19-xilinx-v2022.1 #1 SMP Mon
+      Apr 11 17:52:14 UTC 2022`, module vermagic `5.15.19-xilinx-v2022.1 SMP mod_unload aarch64`.
+      Ubuntu updates do not touch the kernel, which is in `image.ub` on the boot partition. So a
+      module built against our board's kernel loads on the grader.
+    - **Order and lifetime (James, 2026-11-13):** the bitstream is loaded first, then the module
+      is `insmod`ed and the overlay applied ("the other two steps are linked"). **The grader
+      removes the module after the run.** So each graded run starts from a freshly loaded module,
+      and the driver's remove path must leave nothing allocated for the next team.
     - **`llama-server` itself runs as root.** So `/dev/mem`, huge pages and `/proc/self/pagemap`
       work from inside it, and it may allocate contiguous CMA regions.
     - The accelerator must be a **bus master** that does the work from DDR on its own, and all of
@@ -302,8 +311,35 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
       including some of the model file's pages, which are reread from disk if needed. With the
       weights copied into the buffer, the CPU no longer needs those for the copied tensors.
     - After the server stopped, `CmaFree` was back to 884 MB: nothing stays held.
+  - **The region fragments over uptime, so 700 MB is no longer allocated as one block** [M
+    2026-11-14 02:15 UTC, board up 4.9 h, after a day of bitstream loads; #64]:
+    - 700 MB failed from both `/dev/dma_heap/reserved` and our driver (`cma_alloc ... ret: -16`,
+      busy), with 795 to 931 MB of CMA free. The driver got 64 and 256 MB but not 512 MB.
+    - A page map of the region (`/proc/kpageflags`): 929 MB free, 83 MB movable file and process
+      memory, and about 10 MB of pages that look immovable, with no page flags, the usual sign of
+      a driver's allocation. They sit at the bottom of the region, in clusters near 0x56C00000
+      and 0x66C00000, and scattered through the top 150 MB. The largest stretch without them was
+      391 MB. The owner cannot be named from user space (no CMA debugfs on this kernel); XRT,
+      which logs that it allocates from CMA at every bitstream load, is a likely candidate.
+    - Those pages cannot be moved or reclaimed by user space (compaction and dropping caches only
+      touch movable memory); only their owner can free them, or a reboot. A driver that frees on
+      removal returns its pages: ours does (CmaFree recovered in every board-test cycle, and
+      allocations reused the same address).
+    - So the design places the weights in **several buffers**, 128 MB first and halving on failure,
+      with matrices split by rows across them (PLAN.md section 5.4). The grader's board loads a
+      bitstream for every team's job, so it is likely at least as fragmented.
+    - How much that is, in Q8_0 with scales (1.0625 bytes per weight; #3's tensor tables): model M's
+      197 matrices are about 309 MiB in the accelerator's record layout (307 MiB as ggml stores
+      them; INTERFACE.md 3.1), the largest its output projection at about 60 MiB, so every
+      matrix fits whole in one 128 MB buffer and none is split. Qwen2.5-0.5B's 169 are about
+      500 MiB; its output projection, about 138 MiB, is the one matrix over 128 MB. The 700 MB used
+      in the tests is Qwen's whole GGUF file, an upper bound for both.
   - To undo: `sudo rm /boot/uEnv.txt` and reboot. If the board does not boot, delete
     `uEnv.txt` from the SD card's FAT boot partition on any computer.
+- **Never load a bitstream while `/dev/soc_accel` is open** (a `llama-server` or test using our
+  driver is running). When that process exits, the driver reads `AP_CTRL` at the old register
+  address, and with a different design, or none, in the PL, that read can hang the bus. Stop the
+  process first, or check `fuser /dev/soc_accel` (soc/sw/BRINGUP.md section 4.2).
 - Board etiquette: the board is shared by the team. Read-only inspection (uname, nproc,
   memory, installed packages, existing files) is fine. **Ask before** loading bitstreams or overlays,
   inserting kernel modules, rebooting, installing packages, or deleting or overwriting files.
