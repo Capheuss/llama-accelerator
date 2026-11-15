@@ -4,11 +4,18 @@ USER root
 
 COPY part3 /home/xilinx/soc-sim/part3
 COPY platform.mk /home/xilinx/soc-sim/platform.mk
+COPY qemu-boot-container.sh /home/xilinx/qemu-boot-container.sh
+COPY qemu-system-wrapper.sh /usr/local/bin/qemu-system-wrapper
 
 RUN make -C /home/xilinx/soc-sim/part3/dot_product_dma platform \
     COSIM_ROOT=/home/xilinx/systemctlm-cosim-demo \
     SYSTEMC=/usr/local/packages/systemc-2.3.3 \
     SIM_OUTPUT=/home/xilinx/soc-sim/out
+
+RUN chmod 0755 /home/xilinx/qemu-boot-container.sh /usr/local/bin/qemu-system-wrapper \
+    && mkdir -p /home/xilinx/qemu-bin \
+    && ln -sf /usr/local/bin/qemu-system-wrapper /home/xilinx/qemu-bin/qemu-system-aarch64 \
+    && ln -sf /usr/local/bin/qemu-system-wrapper /home/xilinx/qemu-bin/qemu-system-microblazeel
 
 WORKDIR /home/xilinx
 CMD ["bash"]
