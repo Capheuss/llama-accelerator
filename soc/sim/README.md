@@ -28,86 +28,34 @@ For a host-side platform build, provide the Xilinx demo source path with
 
 ## QEMU/SystemC co-simulation
 
-Run this on an x86_64 Linux host with Podman. Build the ARM `llama-cli` and DMA
-driver on an LRC host with the course AArch64 compiler and matching guest kernel.
-Keep the writable disk image and logs under `/misc/scratch`, not in the repository.
-
-On this NFS-backed host, use a local overlay store with ownership squashing.
-Overlay cannot set xattrs on NFS, and rootless UID/GID mappings are not
-configured. Keep the Podman storage root and run root consistent for every
-command. Build the image from the repository root:
-
-```sh
-PODMAN="podman --root /var/tmp/podman-$USER/overlay-storage --runroot /var/tmp/podman-$USER/overlay-run --storage-driver overlay --storage-opt ignore_chown_errors=true"
-$PODMAN build -f soc/sim/Dockerfile -t llama-soc-cosim:2020.2 soc/sim
-```
-
-Build the driver and ARM CLI, then stage them with a small Q8_0 model and the
-transcript test:
-
-```sh
-make -C soc/sim/part3/dot_product_dma driver
-cmake -S . -B /misc/scratch/$USER/llama-arm \
-  -DCMAKE_TOOLCHAIN_FILE=ultra96_toolchain.cmake \
-  -DGGML_SOC_ACCEL=ON -DCMAKE_BUILD_TYPE=Release \
-  -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF
-cmake --build /misc/scratch/$USER/llama-arm --target llama-cli -j$(nproc)
-```
-
-Create a scratch QEMU work directory. Copy the writable `.wic` image; link the
-other course image files through the read-only `/course-images` mount:
-
-```sh
-COURSE_IMAGES=/home/projects/gerstl/ece382m/images/linux
-SIM_WORK=/misc/scratch/$USER/llama-cosim
-mkdir -p "$SIM_WORK/images/linux" "$SIM_WORK/tmp" "$SIM_WORK/stage"
-for file in "$COURSE_IMAGES"/*; do
-  name=$(basename "$file")
-  if [ "$name" = petalinux-sdimage.wic ]; then
-    cp --reflink=auto "$file" "$SIM_WORK/images/linux/$name"
-  else
-    ln -sfn "/course-images/$name" "$SIM_WORK/images/linux/$name"
-  fi
 done
-cp /misc/scratch/$USER/llama-arm/bin/llama-cli "$SIM_WORK/stage/"
-cp soc/sim/part3/dot_product_dma/driver/dp_accel_dma.ko "$SIM_WORK/stage/"
-cp soc/tests/hal_transcript_test.sh "$SIM_WORK/stage/"
-```
+Run this on an x86_64 Linux host with Podman and the course QEMU installation.
+Build the ARM `llama-cli` and DMA driver with the course AArch64 compiler and
+matching guest kernel. By default, `run_cosim.sh` uses the image directory at
+`/home/projects/gerstl/ece382m/images/linux` and stores writable files under
+`/misc/scratch/$USER`.
 
-Start a persistent container. The QEMU `.wic` is writable in the scratch mount;
-the other image files are read-only links to the course image directory.
-
-```sh
-PODMAN="podman --root /var/tmp/podman-$USER/overlay-storage --runroot /var/tmp/podman-$USER/overlay-run --storage-driver overlay --storage-opt ignore_chown_errors=true"
-$PODMAN run -d --name llama-cosim \
-  -v "$SIM_WORK/images/linux:/home/xilinx/images/linux" \
-  -v "$SIM_WORK/tmp:/home/xilinx/tmp" \
-  -v "$COURSE_IMAGES:/course-images:ro" \
-  -v "$SIM_WORK/stage:/home/xilinx/stage" \
-  llama-soc-cosim:2020.2 sleep infinity
-```
-
-Download TinyStories inside the container with `wget`:
+Start QEMU in terminal 1. Set `LLAMA_CLI` if your ARM binary is not in the
+default build directory:
 
 ```sh
-$PODMAN exec llama-cosim wget -O /home/xilinx/stage/model.gguf \
-  https://huggingface.co/afrideva/Tinystories-gpt-0.1-3m-GGUF/resolve/main/tinystories-gpt-0.1-3m.Q8_0.gguf
+LLAMA_CLI=/misc/scratch/$USER/llama-arm/bin/llama-cli soc/sim/run_cosim.sh start
 ```
 
-Start QEMU in the first terminal:
+In terminal 2, connect the custom SystemC DMA model:
 
 ```sh
-$PODMAN exec -it llama-cosim ./qemu-boot --cosim 1000000
+soc/sim/run_cosim.sh systemc
 ```
 
-In a second terminal, start the HTTP server and custom SystemC DMA platform:
-
-```sh
-$PODMAN exec -it llama-cosim bash -lc \
-  'cd /home/xilinx/stage && python3 -m http.server 8000 --bind 0.0.0.0 >/tmp/cosim-http.log 2>&1 &'
-$PODMAN exec -it llama-cosim /home/xilinx/soc-sim/out/zynqmp_dma \
-  unix:./tmp/qemu-rport-_amba@0_cosim@0 1000000
-```
+The first command builds the Podman image if needed, copies the writable `.wic`
+into scratch, starts the artifact server, and downloads TinyStories inside the
+container with `wget`. On this NFS-backed host, the script uses a local overlay
+store under `/var/tmp/podman-$USER`; keep those Podman paths the same in both
+terminals. The course's 2022.2 QEMU runs on the host. The custom SystemC model
+runs in Podman, and both use the same scratch remote-port socket. This pair was
+smoke-tested through guest kernel boot; the guest login and HAL transcript test
+remain to be run.
 
 At the PetaLinux guest prompt, download the staged files, load the module, and
 run the HAL transcript comparison:
@@ -123,6 +71,6 @@ OUT_DIR=/tmp/hal EXPECT_ACCEL=1 SOC_ACCEL_BACKEND=device \
   sh ./hal_transcript_test.sh ./llama-cli ./model.gguf 10
 ```
 
-The container uses the published 2020.2 QEMU image; verify compatibility with
-the course guest image on the target LRC host before relying on this run. The
-manual on-board HAL test is documented in `soc/tests/hal_board_test.sh`.
+Stop QEMU with Ctrl-A X, then remove the container with
+`soc/sim/run_cosim.sh stop`. The manual on-board HAL test is documented in
+`soc/tests/hal_board_test.sh`.
