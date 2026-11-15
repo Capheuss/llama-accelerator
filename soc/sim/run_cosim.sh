@@ -109,7 +109,7 @@ start() {
     printf 'In terminal 2, start SystemC with: %s systemc\n' "$0"
     exec "${podman_cmd[@]}" exec -it --env "QEMU_SYSROOT=$qemu_sysroot" \
         "$container_name" bash /home/xilinx/qemu-boot-container.sh --cosim "$quantum"
-        
+
 }
 
 run_systemc() {
