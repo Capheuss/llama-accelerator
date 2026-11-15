@@ -19,13 +19,16 @@ typedef ap_uint<128> soc_beat_t;
 uint32_t soc_gemv(soc_beat_t * mem,
                   uint32_t rows, uint32_t cols,
                   uint32_t w_addr, uint32_t act_addr, uint32_t res_addr,
-                  uint32_t ct_addr, uint32_t ct_len, uint32_t flags,
+                  uint32_t ct_addr, uint32_t ct_len, uint32_t flags, uint32_t vecs,
                   uint32_t * hw_version, uint32_t * hw_caps);
 
-/* Job checks of INTERFACE.md section 7, shared by the kernel and the testbench. */
-static inline uint32_t soc_gemv_check(uint32_t rows, uint32_t cols, uint32_t w_addr, uint32_t act_addr,
-                                      uint32_t res_addr, uint32_t flags) {
-    const uint64_t limit = 1ull << 32;
+/* HW_CAPS of this IP: no XLATE, log2(NACC), max_vecs, max_blocks. */
+#define SOC_GEMV_CAPS SOC_ACCEL_MAKE_CAPS(0, SOC_ACCEL_NACC_LOG2, SOC_ACCEL_MAX_VECS, SOC_ACCEL_MAX_BLOCKS)
+
+/* Job checks of INTERFACE.md section 7, in its order 1, 2, 3, 6, 4, 5. Shared by the kernel and the
+ * testbench. A probe job (rows = 0) checks only FLAGS, ROWS and the alignment: it touches no memory. */
+static inline uint32_t soc_gemv_check(uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w_addr,
+                                      uint32_t act_addr, uint32_t res_addr, uint32_t flags) {
     if (flags != 0) {
         return SOC_ACCEL_ERR_FLAGS; /* v1: reserved bits and XLATE alike (HW_CAPS.XLATE = 0) */
     }
@@ -35,13 +38,13 @@ static inline uint32_t soc_gemv_check(uint32_t rows, uint32_t cols, uint32_t w_a
     if (rows > SOC_ACCEL_MAX_ROWS) {
         return SOC_ACCEL_ERR_ROWS;
     }
+    if (rows != 0 && (vecs == 0 || vecs > SOC_ACCEL_MAX_VECS)) {
+        return SOC_ACCEL_ERR_VECS;
+    }
     if ((w_addr | act_addr | res_addr) % SOC_ACCEL_ALIGN != 0) {
         return SOC_ACCEL_ERR_ALIGN;
     }
-    /* A probe job (rows = 0) touches no memory, so it has no range to check. */
-    if (rows != 0 && ((uint64_t) w_addr + soc_accel_span_bytes(rows, cols) > limit ||
-                      (uint64_t) act_addr + SOC_ACCEL_RECORD_BYTES(cols) > limit ||
-                      (uint64_t) res_addr + SOC_ACCEL_RESULT_BYTES((uint64_t) rows) > limit)) {
+    if (rows != 0 && !soc_accel_job_in_range(rows, cols, vecs, w_addr, act_addr, res_addr)) {
         return SOC_ACCEL_ERR_RANGE;
     }
     return SOC_ACCEL_OK;

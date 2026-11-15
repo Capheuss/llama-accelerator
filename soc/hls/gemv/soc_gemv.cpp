@@ -1,15 +1,17 @@
 /* GEMV accelerator v1: y[r] = sum over blocks of w[r] . a, Q8_0 records, FP32 results.
  * Spec: soc/docs/INTERFACE.md. Bit exact with soc_gemv_row_hw() in soc/golden/gemv_q8_0.c.
  *
- * Structure (one job):
+ * Structure (one job of `vecs` activation vectors, 1 .. SOC_ACCEL_MAX_VECS):
  *   check the job (section 7), write HW_VERSION and HW_CAPS
- *   load the activation record into local memory (scales decoded to FP32)
- *   dataflow over the weight span, one 128-bit beat per cycle:
+ *   load the vecs activation records into local memory (scales decoded to FP32)
+ *   dataflow over the weight span, one 128-bit beat per cycle; the weights are read once for all vectors:
  *     read_weights   stream the span from mem, split scale beats from value beats
  *     expand_scales  one decoded FP32 weight scale per block
- *     mac            16 int8 products per beat, one block per 2 beats, SOC_ACCEL_NACC accumulators
- *     combine        pairwise tree per row; a separate stage, so it overlaps with the next row
- *     write_results  4 FP32 results per beat to mem
+ *     mac            per beat, 16 int8 products for every vector in parallel; one block per 2 beats,
+ *                    SOC_ACCEL_NACC accumulators per vector
+ *     combine        pairwise tree per row and vector, one vector per cycle; a separate stage, so it
+ *                    overlaps with the next row
+ *     write_results  4 FP32 results of one vector per beat, into that vector's result array
  */
 #include "soc_gemv.h"
 
@@ -17,11 +19,17 @@
 #include <utils/x_hls_utils.h>
 
 #define NACC        SOC_ACCEL_NACC
+#define NVEC        SOC_ACCEL_MAX_VECS
 #define BEAT_BYTES  16u
 #define MAX_VBEATS  (SOC_ACCEL_MAX_COLS / BEAT_BYTES)                       /* value beats per record */
 #define MAX_SBEATS  (SOC_ACCEL_SCALE_BYTES(SOC_ACCEL_MAX_COLS) / BEAT_BYTES) /* scale beats per record */
 #define SCALES_PER_BEAT 8u
 #define SCALE_S_DEPTH   (MAX_SBEATS + 4)
+
+/* One value per vector, moved between stages as one stream element. */
+struct vec_f {
+    float x[NVEC];
+};
 
 /* Distance, in mac loop iterations, between two updates of the same accumulator: NACC blocks of
  * 2 beats. Tells HLS the real dependence so the FP add can pipeline (INTERFACE.md section 8). */
@@ -80,20 +88,30 @@ static int32_t dot16(soc_beat_t w, soc_beat_t a) {
     return s;
 }
 
-static void load_activation(const soc_beat_t * mem, uint32_t abase, uint32_t sbeats, uint32_t vbeats,
-                            soc_beat_t act_q[MAX_VBEATS], float act_sc[MAX_SBEATS * SCALES_PER_BEAT]) {
+/* The vecs activation records, back to back at stride rbeats (INTERFACE.md section 3.3). */
+static void load_activation(const soc_beat_t * mem, uint32_t abase, uint32_t vecs, uint32_t sbeats, uint32_t vbeats,
+                            soc_beat_t act_q[NVEC][MAX_VBEATS], float act_sc[NVEC][MAX_SBEATS * SCALES_PER_BEAT]) {
+    const uint32_t rbeats = sbeats + vbeats;
+    const uint32_t total  = vecs * rbeats;
+    uint32_t       v = 0, pos = 0;
 LOAD_ACT:
-    for (uint32_t i = 0; i < sbeats + vbeats; i++) {
+    for (uint32_t i = 0; i < total; i++) {
 #pragma HLS PIPELINE II = 1
-#pragma HLS LOOP_TRIPCOUNT min = 3 max = 340
+#pragma HLS LOOP_TRIPCOUNT min = 3 max = 2720
         const soc_beat_t beat = mem[abase + i];
-        if (i < sbeats) {
+        if (pos < sbeats) {
             for (uint32_t s = 0; s < SCALES_PER_BEAT; s++) {
 #pragma HLS UNROLL
-                act_sc[SCALES_PER_BEAT * i + s] = fp16_to_fp32(beat(16 * s + 15, 16 * s));
+                act_sc[v][SCALES_PER_BEAT * pos + s] = fp16_to_fp32(beat(16 * s + 15, 16 * s));
             }
         } else {
-            act_q[i - sbeats] = beat;
+            act_q[v][pos - sbeats] = beat;
+        }
+        if (pos + 1 == rbeats) {
+            pos = 0;
+            v++;
+        } else {
+            pos++;
         }
     }
 }
@@ -135,70 +153,91 @@ EXPAND:
 }
 
 static void mac(uint32_t rows, uint32_t nb, hls::stream<soc_beat_t> & value_s, hls::stream<float> & wsc_s,
-                const soc_beat_t act_q[MAX_VBEATS], const float act_sc[MAX_SBEATS * SCALES_PER_BEAT],
-                hls::stream<float> & lane_s) {
-    /* A small RAM, not registers: HLS honours the DEPENDENCE distance on memory, but treats
-     * partitioned registers as carried with distance 1, which limits the loop to II = 3. */
-    float acc[NACC];
+                const soc_beat_t act_q[NVEC][MAX_VBEATS], const float act_sc[NVEC][MAX_SBEATS * SCALES_PER_BEAT],
+                hls::stream<vec_f> & lane_s) {
+    /* Small RAMs, not registers: HLS honours the DEPENDENCE distance on memory, but treats
+     * partitioned registers as carried with distance 1, which limits the loop to II = 3.
+     * One RAM per vector; every vector runs in every cycle, used or not (unused lanes are dropped later). */
+    float acc[NVEC][NACC];
+#pragma HLS ARRAY_PARTITION variable = acc dim = 1 complete
 #pragma HLS BIND_STORAGE variable = acc type = ram_2p impl = lutram
 #pragma HLS DEPENDENCE variable = acc type = inter dependent = true distance = ACC_DISTANCE
     const uint32_t vbeats = 2 * nb;
     const uint32_t total  = rows * vbeats;
     uint32_t       vb     = 0; /* value beat within the row */
-    int32_t        part   = 0; /* first half of the block's dot product */
+    int32_t        part[NVEC]; /* first half of the block's dot product, per vector */
+#pragma HLS ARRAY_PARTITION variable = part complete
     float          ws     = 0.0f;
 MAC:
     for (uint32_t i = 0; i < total; i++) {
 #pragma HLS PIPELINE II = 1
 #pragma HLS LOOP_TRIPCOUNT min = 2 max = 60000
-        const soc_beat_t w   = value_s.read();
-        const int32_t    d16 = dot16(w, act_q[vb]);
-        const uint32_t   b   = vb / 2;
+        const soc_beat_t w = value_s.read();
+        const uint32_t   b = vb / 2;
+        const uint32_t   k = b % NACC;
         if ((vb & 1) == 0) {
-            part = d16;
-            ws   = wsc_s.read();
-        } else {
-            const float    s     = ws * act_sc[b];
-            const float    t     = (float) (part + d16) * s;
-            const uint32_t k     = b % NACC;
-            const float    old   = b < NACC ? 0.0f : acc[k]; /* each accumulator starts at +0 per row */
-            const float    total_k = old + t;
-            acc[k]               = total_k;
-            if (b + NACC >= nb) {
-                /* last update of accumulator k in this row. They leave in the order
-                 * k = (first + i) % NACC with first = max(nb - NACC, 0), which combine relies on. */
-                lane_s.write(total_k);
+            ws = wsc_s.read();
+        }
+        vec_f lanes;
+        for (uint32_t v = 0; v < NVEC; v++) {
+#pragma HLS UNROLL
+            const int32_t d16 = dot16(w, act_q[v][vb]);
+            if ((vb & 1) == 0) {
+                part[v] = d16;
+            } else {
+                const float s       = ws * act_sc[v][b];
+                const float t       = (float) (part[v] + d16) * s;
+                const float old     = b < NACC ? 0.0f : acc[v][k]; /* each accumulator starts at +0 per row */
+                const float total_k = old + t;
+                acc[v][k]           = total_k;
+                lanes.x[v]          = total_k;
             }
+        }
+        if ((vb & 1) != 0 && b + NACC >= nb) {
+            /* last update of accumulator k in this row, for every vector at once. They leave in the
+             * order k = (first + i) % NACC with first = max(nb - NACC, 0), which combine relies on. */
+            lane_s.write(lanes);
         }
         vb = vb + 1 == vbeats ? 0 : vb + 1;
     }
 }
 
-/* One lane per cycle, only the `used` lanes a row has: min(nb, NACC) cycles per row, never more
- * than the row's sbeats + 2 * nb beats of weight stream, so this stage keeps up for every shape
- * (at II = NACC per row it fell behind for rows under 8 beats, e.g. 64 columns). */
-static void combine(uint32_t rows, uint32_t nb, hls::stream<float> & lane_s, hls::stream<float> & res_s) {
+/* Per row: `used` = min(nb, NACC) lane reads (each one accumulator of every vector), then `vecs` trees,
+ * one vector per cycle, each in the order of INTERFACE.md section 8. used + vecs cycles per row (at most 16),
+ * within the row's sbeats + 2 * nb beats of weight stream from 256 columns up; smaller rows are not
+ * throughput critical and only stall the stream briefly. Results leave row by row, vector 0 first. */
+static void combine(uint32_t rows, uint32_t nb, uint32_t vecs, hls::stream<vec_f> & lane_s, hls::stream<float> & res_s) {
     const uint32_t used  = nb < NACC ? nb : NACC;
     const uint32_t first = nb < NACC ? 0 : (nb - NACC) % NACC;
-    const uint32_t total = rows * used;
-    float          x[NACC];
-#pragma HLS ARRAY_PARTITION variable = x complete
-    uint32_t k   = 0; /* lane within the row */
+    const uint32_t steps = used + vecs;
+    const uint32_t total = rows * steps;
+    float          x[NVEC][NACC];
+#pragma HLS ARRAY_PARTITION variable = x complete dim = 0
+    uint32_t k   = 0; /* step within the row */
     uint32_t pos = first;
 COMBINE:
     for (uint32_t i = 0; i < total; i++) {
 #pragma HLS PIPELINE II = 1
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 40000
-        const float v = lane_s.read();
-        float       y[NACC];
-#pragma HLS ARRAY_PARTITION variable = y complete
-        for (uint32_t j = 0; j < NACC; j++) {
+#pragma HLS LOOP_TRIPCOUNT min = 2 max = 40000
+        if (k < used) {
+            const vec_f l = lane_s.read();
+            for (uint32_t v = 0; v < NVEC; v++) {
 #pragma HLS UNROLL
-            /* a new row starts from all +0, so lanes a short row does not use stay 0 */
-            y[j] = j == pos ? v : (k == 0 ? 0.0f : x[j]);
-            x[j] = y[j];
-        }
-        if (k + 1 == used) {
+                for (uint32_t j = 0; j < NACC; j++) {
+#pragma HLS UNROLL
+                    /* a new row starts from all +0, so lanes a short row does not use stay 0 */
+                    x[v][j] = j == pos ? l.x[v] : (k == 0 ? 0.0f : x[v][j]);
+                }
+            }
+            pos = pos + 1 == NACC ? 0 : pos + 1;
+        } else {
+            const uint32_t v = k - used;
+            float          y[NACC];
+#pragma HLS ARRAY_PARTITION variable = y complete
+            for (uint32_t j = 0; j < NACC; j++) {
+#pragma HLS UNROLL
+                y[j] = x[v][j];
+            }
             /* tree(): adjacent pairs, level by level (INTERFACE.md section 8) */
             for (uint32_t n = NACC; n > 1; n /= 2) {
 #pragma HLS UNROLL
@@ -208,38 +247,71 @@ COMBINE:
                 }
             }
             res_s.write(y[0]);
-            k = 0;
+        }
+        if (k + 1 == steps) {
+            k   = 0;
+            pos = first;
         } else {
             k++;
         }
-        pos = k == 0 ? first : (pos + 1 == NACC ? 0 : pos + 1);
     }
 }
 
-static void write_results(soc_beat_t * mem, uint32_t rbase, uint32_t rows, hls::stream<float> & res_s) {
-    const uint32_t beats = (rows + 3) / 4;
+/* Results arrive row by row, vecs per row. Array v is at rbase + v * rsb beats (INTERFACE.md section 3.4).
+ * Four rows of every vector are gathered, then written as one beat per vector: vecs reads per row, plus
+ * vecs writes per 4 rows. Bytes past 4 * rows in the last beat of an array are written as 0. */
+static void write_results(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, hls::stream<float> & res_s) {
+    const uint32_t rsb   = (rows + 3) / 4;
+    const uint32_t total = rows * vecs + rsb * vecs;
+    float          buf[NVEC][4];
+#pragma HLS ARRAY_PARTITION variable = buf complete dim = 0
+    bool     writing = false;
+    uint32_t r = 0, q = 0, v = 0, n = 0, j = 0, wv = 0;
 WRITE_R:
-    for (uint32_t j = 0; j < beats; j++) {
-#pragma HLS PIPELINE II = 4
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 1250
-        soc_beat_t beat = 0;
-        for (uint32_t q = 0; q < 4; q++) {
+    for (uint32_t i = 0; i < total; i++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 2 max = 12000
+        if (!writing) {
+            buf[v][q] = res_s.read();
+            if (v + 1 == vecs) {
+                v = 0;
+                if (q == 3 || r + 1 == rows) {
+                    writing = true;
+                    n       = q + 1;
+                    wv      = 0;
+                    q       = 0;
+                } else {
+                    q++;
+                }
+                r++;
+            } else {
+                v++;
+            }
+        } else {
+            soc_beat_t beat = 0;
+            for (uint32_t t = 0; t < 4; t++) {
 #pragma HLS UNROLL
-            if (4 * j + q < rows) {
-                beat(32 * q + 31, 32 * q) = float_bits(res_s.read());
+                beat(32 * t + 31, 32 * t) = t < n ? float_bits(buf[wv][t]) : ap_uint<32>(0);
+            }
+            mem[rbase + wv * rsb + j] = beat;
+            if (wv + 1 == vecs) {
+                writing = false;
+                j++;
+            } else {
+                wv++;
             }
         }
-        mem[rbase + j] = beat;
     }
 }
 
-static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t wbase, uint32_t rbase, uint32_t sbeats,
-                     const soc_beat_t act_q[MAX_VBEATS], const float act_sc[MAX_SBEATS * SCALES_PER_BEAT]) {
+static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t vecs, uint32_t wbase, uint32_t rbase,
+                     uint32_t sbeats, const soc_beat_t act_q[NVEC][MAX_VBEATS],
+                     const float act_sc[NVEC][MAX_SBEATS * SCALES_PER_BEAT]) {
 #pragma HLS DATAFLOW
     hls::stream<soc_beat_t> scale_s("scale_s");
     hls::stream<soc_beat_t> value_s("value_s");
     hls::stream<float>      wsc_s("wsc_s");
-    hls::stream<float>      lane_s("lane_s");
+    hls::stream<vec_f>      lane_s("lane_s");
     hls::stream<float>      res_s("res_s");
     /* read_weights pushes all of a row's scale beats before its values, while mac may still be on
      * the previous row: scale_s must hold a whole row's scale beats, at any SOC_ACCEL_MAX_COLS. */
@@ -247,18 +319,18 @@ static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t wbas
 #pragma HLS STREAM variable = value_s depth = 64
 #pragma HLS STREAM variable = wsc_s depth = 32
 #pragma HLS STREAM variable = lane_s depth = 32
-#pragma HLS STREAM variable = res_s depth = 32
+#pragma HLS STREAM variable = res_s depth = 64
     read_weights(mem, wbase, rows, sbeats, 2 * nb, scale_s, value_s);
     expand_scales(rows, nb, scale_s, wsc_s);
     mac(rows, nb, value_s, wsc_s, act_q, act_sc, lane_s);
-    combine(rows, nb, lane_s, res_s);
-    write_results(mem, rbase, rows, res_s);
+    combine(rows, nb, vecs, lane_s, res_s);
+    write_results(mem, rbase, rows, vecs, res_s);
 }
 
 uint32_t soc_gemv(soc_beat_t * mem,
                   uint32_t rows, uint32_t cols,
                   uint32_t w_addr, uint32_t act_addr, uint32_t res_addr,
-                  uint32_t ct_addr, uint32_t ct_len, uint32_t flags,
+                  uint32_t ct_addr, uint32_t ct_len, uint32_t flags, uint32_t vecs,
                   uint32_t * hw_version, uint32_t * hw_caps) {
 #pragma HLS INTERFACE mode = m_axi port = mem offset = off bundle = gmem depth = SOC_GEMV_COSIM_BEATS max_read_burst_length = 256 max_write_burst_length = 256 num_read_outstanding = 8 num_write_outstanding = 8
 #pragma HLS INTERFACE mode = s_axilite port = rows
@@ -269,26 +341,29 @@ uint32_t soc_gemv(soc_beat_t * mem,
 #pragma HLS INTERFACE mode = s_axilite port = ct_addr
 #pragma HLS INTERFACE mode = s_axilite port = ct_len
 #pragma HLS INTERFACE mode = s_axilite port = flags
+#pragma HLS INTERFACE mode = s_axilite port = vecs
 #pragma HLS INTERFACE mode = s_axilite port = hw_version
 #pragma HLS INTERFACE mode = s_axilite port = hw_caps
 #pragma HLS INTERFACE mode = s_axilite port = return
     (void) ct_addr; /* v2 (XLATE) */
     (void) ct_len;
     *hw_version = SOC_ACCEL_VERSION;
-    *hw_caps    = SOC_ACCEL_MAKE_CAPS(0, SOC_ACCEL_MAX_BLOCKS);
+    *hw_caps    = SOC_GEMV_CAPS;
 
-    const uint32_t err = soc_gemv_check(rows, cols, w_addr, act_addr, res_addr, flags);
+    const uint32_t err = soc_gemv_check(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
     if (err != SOC_ACCEL_OK || rows == 0) {
         return err;
     }
 
-    static soc_beat_t act_q[MAX_VBEATS];
-    static float      act_sc[MAX_SBEATS * SCALES_PER_BEAT];
-#pragma HLS ARRAY_PARTITION variable = act_sc cyclic factor = 8
+    static soc_beat_t act_q[NVEC][MAX_VBEATS];
+    static float      act_sc[NVEC][MAX_SBEATS * SCALES_PER_BEAT];
+#pragma HLS ARRAY_PARTITION variable = act_q dim = 1 complete
+#pragma HLS ARRAY_PARTITION variable = act_sc dim = 1 complete
+#pragma HLS ARRAY_PARTITION variable = act_sc dim = 2 cyclic factor = 8
 
     const uint32_t nb     = cols / SOC_ACCEL_BLOCK;
     const uint32_t sbeats = SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES;
-    load_activation(mem, act_addr / BEAT_BYTES, sbeats, cols / BEAT_BYTES, act_q, act_sc);
-    run_rows(mem, rows, nb, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES, sbeats, act_q, act_sc);
+    load_activation(mem, act_addr / BEAT_BYTES, vecs, sbeats, cols / BEAT_BYTES, act_q, act_sc);
+    run_rows(mem, rows, nb, vecs, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES, sbeats, act_q, act_sc);
     return SOC_ACCEL_OK;
 }

@@ -9,8 +9,9 @@
 #   HLS_STEPS     any of csim csynth cosim export (default all four)
 #   HLS_VECTORS   directory of test-vector files for C simulation (soc/golden/dump_vectors.py)
 #
-# Co-simulation runs three times: the quick set (all checks, scaled-down rows) and one 64-row job each
-# at 896 and 4,864 columns for cycles per row. Each report is copied next to the project.
+# Co-simulation runs five times: the quick set (all checks, scaled-down rows), and one 64-row job each
+# at 64, 896 and 4,864 columns with one vector and at 896 columns with 8 vectors, for cycles per row.
+# Each report is copied next to the project.
 unset -nocomplain ::env(DEBUG)
 proc env_or {name default} {
     if {[info exists ::env($name)] && $::env($name) ne ""} { return $::env($name) }
@@ -67,7 +68,7 @@ if {[lsearch $steps csynth] >= 0 || [lsearch $steps cosim] >= 0 || [lsearch $ste
     puts "register map: xsoc_gemv_hw.h matches soc_accel_regs.h"
 }
 if {[lsearch $steps cosim] >= 0} {
-    foreach mode {quick perf64 perf896 perf4864} {
+    foreach mode {quick perf64 perf896 perf4864 perf896v8} {
         cosim_design -rtl verilog -ldflags $golden_obj -argv $mode
         file copy -force [file join $out soc_gemv solution1 sim report soc_gemv_cosim.rpt] [file join $out cosim_$mode.rpt]
     }
