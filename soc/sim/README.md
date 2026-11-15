@@ -9,7 +9,7 @@ QEMU/SystemC co-simulation workflow for the custom DMA model.
 | `part3/dot_product/`, `part3/timing/`, `part3/tests/` | PIO model, cycle table and Q8_0 reference |
 | `Dockerfile`, `platform.mk` | Build the project DMA platform against the QEMU/SystemC image's Xilinx library |
 
-The Docker image pins `gerstla/qemu-systemc:2020.2`, which supplies Xilinx QEMU,
+The container image pins `gerstla/qemu-systemc:2020.2`, which supplies Xilinx QEMU,
 SystemC 2.3.3 and `libsystemctlm-soc`. The guest image directory must include the
 course QEMU device trees, including `zynqmp-qemu-multiarch-pmu.dtb` and
 `zynqmp-qemu-multiarch-arm.cosim.dtb`.
@@ -28,14 +28,18 @@ For a host-side platform build, provide the Xilinx demo source path with
 
 ## QEMU/SystemC co-simulation
 
-Run this on an x86_64 Linux host with Docker. Build the ARM `llama-cli` and DMA
+Run this on an x86_64 Linux host with Podman. Build the ARM `llama-cli` and DMA
 driver on an LRC host with the course AArch64 compiler and matching guest kernel.
 Keep the writable disk image and logs under `/misc/scratch`, not in the repository.
 
-Build the container from the repository root:
+On this NFS-backed host, use a local overlay store with ownership squashing.
+Overlay cannot set xattrs on NFS, and rootless UID/GID mappings are not
+configured. Keep the Podman storage root and run root consistent for every
+command. Build the image from the repository root:
 
 ```sh
-docker build -f soc/sim/Dockerfile -t llama-soc-cosim:2020.2 soc/sim
+PODMAN="podman --root /var/tmp/podman-$USER/overlay-storage --runroot /var/tmp/podman-$USER/overlay-run --storage-driver overlay --storage-opt ignore_chown_errors=true"
+$PODMAN build -f soc/sim/Dockerfile -t llama-soc-cosim:2020.2 soc/sim
 ```
 
 Build the driver and ARM CLI, then stage them with a small Q8_0 model and the
@@ -54,7 +58,7 @@ Create a scratch QEMU work directory. Copy the writable `.wic` image; link the
 other course image files through the read-only `/course-images` mount:
 
 ```sh
-COURSE_IMAGES=/path/to/Lab3/images/linux
+COURSE_IMAGES=/home/projects/gerstl/ece382m/images/linux
 SIM_WORK=/misc/scratch/$USER/llama-cosim
 mkdir -p "$SIM_WORK/images/linux" "$SIM_WORK/tmp" "$SIM_WORK/stage"
 for file in "$COURSE_IMAGES"/*; do
@@ -67,46 +71,41 @@ for file in "$COURSE_IMAGES"/*; do
 done
 cp /misc/scratch/$USER/llama-arm/bin/llama-cli "$SIM_WORK/stage/"
 cp soc/sim/part3/dot_product_dma/driver/dp_accel_dma.ko "$SIM_WORK/stage/"
-cp /path/to/tinystories-q8_0.gguf "$SIM_WORK/stage/model.gguf"
 cp soc/tests/hal_transcript_test.sh "$SIM_WORK/stage/"
 ```
 
-Start the container and QEMU in the first terminal:
+Start a persistent container. The QEMU `.wic` is writable in the scratch mount;
+the other image files are read-only links to the course image directory.
 
 ```sh
-docker run --rm -it --name llama-cosim \
+PODMAN="podman --root /var/tmp/podman-$USER/overlay-storage --runroot /var/tmp/podman-$USER/overlay-run --storage-driver overlay --storage-opt ignore_chown_errors=true"
+$PODMAN run -d --name llama-cosim \
   -v "$SIM_WORK/images/linux:/home/xilinx/images/linux" \
   -v "$SIM_WORK/tmp:/home/xilinx/tmp" \
   -v "$COURSE_IMAGES:/course-images:ro" \
-  -v "$SIM_WORK/stage:/home/xilinx/stage:ro" \
-  llama-soc-cosim:2020.2
+  -v "$SIM_WORK/stage:/home/xilinx/stage" \
+  llama-soc-cosim:2020.2 sleep infinity
 ```
 
-At the container prompt in that terminal, start QEMU:
+Download TinyStories inside the container with `wget`:
 
 ```sh
-./qemu-boot --cosim 1000000
+$PODMAN exec llama-cosim wget -O /home/xilinx/stage/model.gguf \
+  https://huggingface.co/afrideva/Tinystories-gpt-0.1-3m-GGUF/resolve/main/tinystories-gpt-0.1-3m.Q8_0.gguf
 ```
 
-In a second terminal, open a shell in the running container:
+Start QEMU in the first terminal:
 
 ```sh
-docker exec -it llama-cosim bash
+$PODMAN exec -it llama-cosim ./qemu-boot --cosim 1000000
 ```
 
-At that container prompt, start the file server and the custom SystemC DMA
-platform:
+In a second terminal, start the HTTP server and custom SystemC DMA platform:
 
 ```sh
-cd /home/xilinx/stage
-python3 -m http.server 8000 --bind 0.0.0.0 >/tmp/cosim-http.log 2>&1 &
-cd /home/xilinx
-```
-
-Then start the SystemC DMA platform in the same container shell:
-
-```sh
-./soc-sim/out/zynqmp_dma \
+$PODMAN exec -it llama-cosim bash -lc \
+  'cd /home/xilinx/stage && python3 -m http.server 8000 --bind 0.0.0.0 >/tmp/cosim-http.log 2>&1 &'
+$PODMAN exec -it llama-cosim /home/xilinx/soc-sim/out/zynqmp_dma \
   unix:./tmp/qemu-rport-_amba@0_cosim@0 1000000
 ```
 

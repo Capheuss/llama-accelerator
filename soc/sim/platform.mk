@@ -1,7 +1,7 @@
 .RECIPEPREFIX := >
 .DEFAULT_GOAL := accel-dma-platform
 
-SYSTEMC ?= /opt/systemc-2.3.3
+SYSTEMC ?= /usr/local/packages/systemc-2.3.3
 SYSTEMC_INCLUDE ?= $(SYSTEMC)/include
 SYSTEMC_LIBDIR ?= $(SYSTEMC)/lib-linux64
 COSIM_ROOT ?= $(CURDIR)
