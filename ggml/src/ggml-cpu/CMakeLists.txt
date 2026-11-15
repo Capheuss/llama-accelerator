@@ -83,9 +83,11 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
 
     if (GGML_SOC_ACCEL)
         target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_SOC_ACCEL)
-        target_include_directories(${GGML_CPU_NAME} PRIVATE ggml-cpu/soc-accel)
+        # the device backend shares its ABI header with the driver and the SystemC model in soc/sim
+        target_include_directories(${GGML_CPU_NAME} PRIVATE ggml-cpu/soc-accel ${CMAKE_CURRENT_SOURCE_DIR}/../../soc/sim/part3/dot_product_dma)
         list(APPEND GGML_CPU_SOURCES
                     ggml-cpu/soc-accel/soc_accel.c
+                    ggml-cpu/soc-accel/soc_accel_dev.c
                     ggml-cpu/soc-accel/soc_accel.h)
     endif()
 

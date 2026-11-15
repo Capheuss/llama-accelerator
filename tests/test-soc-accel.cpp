@@ -37,8 +37,8 @@ static int failing_gemv(const void * w, size_t ws, int64_t rows, int64_t ne00, c
     (void) w; (void) ws; (void) rows; (void) ne00; (void) act; (void) out;
     return -1;
 }
-static const ggml_soc_accel_backend backend_corrupt = { "corrupt", NULL, corrupting_gemv };
-static const ggml_soc_accel_backend backend_fail    = { "fail",    NULL, failing_gemv };
+static const ggml_soc_accel_backend backend_corrupt = { "corrupt", 4864, NULL, corrupting_gemv };
+static const ggml_soc_accel_backend backend_fail    = { "fail",    4864, NULL, failing_gemv };
 
 static std::vector<float> run(ggml_backend_t be, const shape & s, ggml_type wtype, int64_t cols, int nth,
                               ggml_soc_accel_mode mode, const ggml_soc_accel_backend * b = NULL) {

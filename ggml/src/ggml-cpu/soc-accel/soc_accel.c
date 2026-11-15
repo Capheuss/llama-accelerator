@@ -40,17 +40,9 @@ static int model_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne0
     return 0;
 }
 
-static int device_init(void) {
-    return -1; // stub: the /dev/soc_accel backend arrives with the driver (#64)
-}
-
-static int device_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out) {
-    (void) w; (void) w_stride; (void) rows; (void) ne00; (void) act; (void) out;
-    return -1;
-}
-
-static const struct ggml_soc_accel_backend backend_model  = { "model",  NULL,        model_gemv };
-static const struct ggml_soc_accel_backend backend_device = { "device", device_init, device_gemv };
+static const struct ggml_soc_accel_backend backend_model  = { "model",  SOC_ACCEL_MAX_NE00, NULL,                model_gemv };
+// 4096 = ACCEL_MAX_ELEMENTS of the Lab 3 stand-in model, so Qwen's 4864-wide FFN down matrix falls back
+static const struct ggml_soc_accel_backend backend_device = { "device", 4096,               soc_accel_dev_init, soc_accel_dev_gemv };
 
 // stderr directly: the llama log callback may already be gone or muted at exit
 static void print_stats(void) {
@@ -77,7 +69,7 @@ void ggml_soc_accel_init(void) {
     } else if (e && !strcmp(e, "validate")) {
         mode = GGML_SOC_ACCEL_VALIDATE;
     } else if (e && strcmp(e, "on")) {
-        GGML_LOG_WARN("soc_accel: unknown SOC_ACCEL=%s, using on\n", e);
+        fprintf(stderr, "soc_accel: unknown SOC_ACCEL=%s, using on\n", e);
     }
     e = getenv("SOC_ACCEL_STRICT");
     strict = e && !strcmp(e, "1");
@@ -85,13 +77,13 @@ void ggml_soc_accel_init(void) {
     e = getenv("SOC_ACCEL_BACKEND");
     backend = (e && !strcmp(e, "device")) ? &backend_device : &backend_model;
     if (e && strcmp(e, "device") && strcmp(e, "model")) {
-        GGML_LOG_WARN("soc_accel: unknown SOC_ACCEL_BACKEND=%s, using model\n", e);
+        fprintf(stderr, "soc_accel: unknown SOC_ACCEL_BACKEND=%s, using model\n", e);
     }
     if (mode != GGML_SOC_ACCEL_OFF && backend->init && backend->init() != 0) {
         if (strict) {
             GGML_ABORT("soc_accel: backend %s unavailable (SOC_ACCEL_STRICT=1)", backend->name);
         }
-        GGML_LOG_WARN("soc_accel: backend %s unavailable, running on the CPU\n", backend->name);
+        fprintf(stderr, "soc_accel: backend %s unavailable, running on the CPU\n", backend->name);
         mode = GGML_SOC_ACCEL_OFF;
     }
     atexit(print_stats);
@@ -145,7 +137,8 @@ static int check_rows(const float * got, const float * want, int64_t rows) {
 }
 
 bool ggml_soc_accel_mul_mat(const struct ggml_compute_params * params, struct ggml_tensor * dst) {
-    if (mode == GGML_SOC_ACCEL_OFF) {
+    // use_ref marks the reference run of the backend tests: it must stay stock
+    if (mode == GGML_SOC_ACCEL_OFF || params->use_ref) {
         return false;
     }
 
@@ -160,7 +153,7 @@ bool ggml_soc_accel_mul_mat(const struct ggml_compute_params * params, struct gg
         reason = GGML_SOC_ACCEL_FB_SRC1_TYPE;
     } else if (!ggml_is_contiguous(src1)) {
         reason = GGML_SOC_ACCEL_FB_SRC1_NONCONT;
-    } else if (src0->ne[0] > SOC_ACCEL_MAX_NE00) {
+    } else if (src0->ne[0] > backend->max_ne00) {
         reason = GGML_SOC_ACCEL_FB_TOO_WIDE;
     }
     if (reason >= 0) {

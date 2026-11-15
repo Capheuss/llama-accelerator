@@ -41,9 +41,14 @@ struct ggml_soc_accel_stats {
 // both w and act are Q8_0 with ne00 elements per row. Returns 0 on success.
 struct ggml_soc_accel_backend {
     const char * name;
+    int64_t max_ne00;               // widest row the backend takes, wider ops use the stock path
     int  (*init)(void);
     int  (*gemv)(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
 };
+
+// Device backend (soc_accel_dev.c): the Lab 3 DMA accelerator through /dev/accel_dma.
+int soc_accel_dev_init(void);
+int soc_accel_dev_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
 
 void ggml_soc_accel_init(void);
 void ggml_soc_accel_set_mode(enum ggml_soc_accel_mode mode);
