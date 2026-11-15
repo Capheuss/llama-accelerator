@@ -2,17 +2,14 @@
 SYSTEMC ?= /usr/local/packages/systemc-2.3.4
 SYSTEMC_LIBDIR ?= $(SYSTEMC)/lib-linux64
 CXXFLAGS ?= -std=c++14 -O2 -Wall -Wextra -ffp-contract=off
-CPPFLAGS += -I$(SYSTEMC)/include -I../../systemctlm-cosim-demo/libsystemctlm-soc
+CPPFLAGS += -I$(SYSTEMC)/include
 LDLIBS += -pthread -lsystemc
 LDFLAGS += -L$(SYSTEMC_LIBDIR) -Wl,-rpath,$(SYSTEMC_LIBDIR)
 
-.PHONY: all check platform clean host-test-runner
+.PHONY: all check clean host-test-runner
 all: bin/dp_accel_tb
 check: all
 	./bin/dp_accel_tb --test pio
-platform:
-	$(MAKE) -C ../../systemctlm-cosim-demo -f ../platform.mk accel-platform VCS_HOME=
-
 bin:
 	mkdir -p $@
 # The canonical runners are built once in dot_product_dma and linked here.

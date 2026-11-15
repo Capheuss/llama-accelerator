@@ -1,8 +1,0 @@
-/bin/
-/zynqmp_demo
-/zynqmp_dma_demo
-/zynq_demo
-/trace.vcd
-/.config.mk
-*.o
-*.d

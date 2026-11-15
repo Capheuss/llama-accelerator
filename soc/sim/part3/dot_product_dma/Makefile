@@ -3,17 +3,15 @@ SYSTEMC ?= /usr/local/packages/systemc-2.3.4
 SYSTEMC_LIBDIR ?= $(SYSTEMC)/lib-linux64
 CXXFLAGS ?= -std=c++14 -O2 -Wall -Wextra -ffp-contract=off
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -ffp-contract=off
-CPPFLAGS += -I$(SYSTEMC)/include -I../../systemctlm-cosim-demo/libsystemctlm-soc
+CPPFLAGS += -I$(SYSTEMC)/include
 LDLIBS += -pthread -lsystemc
 LDFLAGS += -L$(SYSTEMC_LIBDIR) -Wl,-rpath,$(SYSTEMC_LIBDIR)
 CROSS_COMPILE ?= /usr/local/packages/Xilinx_2022.2/Vitis/2022.2/gnu/aarch64/lin/aarch64-linux/bin/aarch64-linux-gnu-
 
-.PHONY: all check platform driver clean
+.PHONY: all check driver clean
 all: bin/dp_accel_tb
 check: all
 	./bin/dp_accel_tb --test all
-platform:
-	$(MAKE) -C ../../systemctlm-cosim-demo -f ../platform.mk accel-dma-platform VCS_HOME=
 KDIR ?= /home/projects/gerstl/ece382m/linux-xlnx
 driver:
 	$(MAKE) -C $(KDIR) M=$(CURDIR)/driver ARCH=arm64 CROSS_COMPILE=$(CROSS_COMPILE) modules
