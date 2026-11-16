@@ -88,8 +88,11 @@
 /* Accumulators, power of two, 1..16. Provisional until G2; the only place this number is written (INTERFACE.md section 8). */
 #define SOC_ACCEL_NACC          8u
 #define SOC_ACCEL_NACC_LOG2     (SOC_ACCEL_NACC >= 16u ? 4u : SOC_ACCEL_NACC >= 8u ? 3u : SOC_ACCEL_NACC >= 4u ? 2u : SOC_ACCEL_NACC >= 2u ? 1u : 0u)
-/* How long start-up waits for a job left running by a killed process (above every job's timeout). */
+/* How long start-up waits for a job left running by a killed process. soc_accel_job_fits() keeps
+ * every job's timeout at or below it. */
 #define SOC_ACCEL_STARTUP_WAIT_NS 2000000000ull
+/* The driver buffer holding the current job's activations and results (INTERFACE.md section 4.2). */
+#define SOC_ACCEL_IO_BYTES      (2u * 1024u * 1024u)
 typedef char soc_accel_nacc_check[(SOC_ACCEL_NACC >= 1u && SOC_ACCEL_NACC <= 16u && (SOC_ACCEL_NACC & (SOC_ACCEL_NACC - 1u)) == 0u) ? 1 : -1];
 
 /* Record layout: [nb FP16 scales, zero pad to 16 B][cols int8 values] */
@@ -109,6 +112,18 @@ static inline uint64_t soc_accel_span_bytes(uint32_t rows, uint32_t cols) {
 /* Timeout software uses for a job: 10 ms + 10 ns per weight byte + 2 ns per MAC. */
 static inline uint64_t soc_accel_timeout_ns(uint32_t rows, uint32_t cols, uint32_t vecs) {
     return 10000000ull + 10ull * soc_accel_span_bytes(rows, cols) + 2ull * rows * cols * vecs;
+}
+
+/* I/O buffer space one job needs: vecs activation records, then vecs result arrays. */
+static inline uint64_t soc_accel_io_bytes(uint32_t rows, uint32_t cols, uint32_t vecs) {
+    return (uint64_t) vecs * SOC_ACCEL_RECORD_BYTES(cols) + SOC_ACCEL_RESULTS_BYTES(rows, vecs);
+}
+
+/* The HAL's size rule for a job (INTERFACE.md section 4.2): it fits the I/O buffer, and its timeout is
+ * at most the start-up wait, so a job a killed process left running ends within that wait. */
+static inline int soc_accel_job_fits(uint32_t rows, uint32_t cols, uint32_t vecs) {
+    return soc_accel_io_bytes(rows, cols, vecs) <= SOC_ACCEL_IO_BYTES &&
+           soc_accel_timeout_ns(rows, cols, vecs) <= SOC_ACCEL_STARTUP_WAIT_NS;
 }
 
 /* The ERR_RANGE check for XLATE=0 (INTERFACE.md section 7), in 64-bit arithmetic. */
