@@ -1,0 +1,531 @@
+/* Standalone accelerator test against the golden model (#18). No llama.cpp: hardware and interface
+ * faults show up here apart from HAL faults.
+ *
+ *   accel_test [--quick] [--repeat N] [--vectors DIR] [--seed S]
+ *
+ * Runs jobs through the device layer (accel_dev.h: the board through /dev/soc_accel, or the host stub)
+ * and compares every result bit for bit with soc_gemv_hw_job() (soc/golden), which INTERFACE.md
+ * section 8 makes the reference for the hardware's summation order. Cases:
+ *   - probe job: HW_VERSION and every HW_CAPS field
+ *   - every matrix shape of the baseline (Qwen2.5-0.5B), model M (MNN-Pocket-0.3B) and TinyStories,
+ *     at full row count (--quick scales vocabulary-sized ones down), with 1 and with the most vectors
+ *     the job size rule (soc_accel_job_fits) allows
+ *   - every vector count, rows not a multiple of 4, 32 and 5,120 columns, int8 -128
+ *   - Lab 2 edge cases: extreme and subnormal scale pairs against extreme values; every FP16 subnormal
+ *   - real-model rows from soc/golden/dump_vectors.py files (--vectors)
+ *   - every error code and the order between them; the next job after each error must pass
+ *   - back-to-back random jobs
+ * Each result is checked; so is every byte the job must not write: the activations, 64 guard bytes
+ * after the result arrays, and the first and last weight beats. Wall time per job is measured from the
+ * write of AP_START to AP_CTRL reading finished (the IP has no cycle counter); with --repeat N each job
+ * runs N times and the fastest is reported. Exit status: 0 if every check passed. */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "accel_dev.h"
+#include "gemv_q8_0.h"
+#include "soc_accel_regs.h"
+
+#define GUARD       0xA5u
+#define GUARD_BYTES 64u
+#define IO_ALLOC    (SOC_ACCEL_IO_BYTES + 4096u)
+#define W_ALLOC_MAX (160u << 20) /* the baseline's output matrix is 145.9 MB of records */
+#define W_ALLOC_MIN (8u << 20)
+
+static accel_buf wbuf, iobuf;
+static int       g_jobs, g_fail, g_skip, g_repeat = 1, g_quick;
+static uint64_t  g_rng = 0x9E3779B97F4A7C15ull;
+
+static uint32_t rnd(void) {
+    g_rng ^= g_rng << 13;
+    g_rng ^= g_rng >> 7;
+    g_rng ^= g_rng << 17;
+    return (uint32_t) (g_rng >> 16);
+}
+
+/* Random normal FP16 scale, like ggml's: either sign, exponent 2^-14 .. 2^-1. */
+static uint16_t rnd_scale(void) {
+    return (uint16_t) (((rnd() & 1) << 15) | ((1 + rnd() % 14) << 10) | (rnd() & 0x3ff));
+}
+
+static double now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
+}
+
+typedef struct {
+    uint32_t  rows, cols, vecs;
+    uint8_t * w; /* rows records */
+    uint8_t * a; /* vecs records */
+} job_t;
+
+static void job_alloc(job_t * j, uint32_t rows, uint32_t cols, uint32_t vecs) {
+    const size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
+    j->rows         = rows;
+    j->cols         = cols;
+    j->vecs         = vecs;
+    j->w            = calloc((size_t) rows, rb);
+    j->a            = calloc(vecs, rb);
+    if (!j->w || !j->a) {
+        fprintf(stderr, "out of memory for a %u x %u job\n", rows, cols);
+        exit(2);
+    }
+}
+
+static void job_free(job_t * j) {
+    free(j->w);
+    free(j->a);
+    j->w = j->a = NULL;
+}
+
+static void put_scale(uint8_t * rec, uint32_t b, uint16_t d) {
+    rec[2 * b]     = (uint8_t) d;
+    rec[2 * b + 1] = (uint8_t) (d >> 8);
+}
+
+static void random_job(job_t * j, uint32_t rows, uint32_t cols, uint32_t vecs, int vmin, int vmax) {
+    const uint32_t rb = SOC_ACCEL_RECORD_BYTES(cols), sb = SOC_ACCEL_SCALE_BYTES(cols), nb = cols / 32;
+    job_alloc(j, rows, cols, vecs);
+    for (uint32_t r = 0; r < rows + vecs; r++) {
+        uint8_t * rec = r < rows ? j->w + (size_t) r * rb : j->a + (size_t) (r - rows) * rb;
+        for (uint32_t b = 0; b < nb; b++) {
+            put_scale(rec, b, rnd_scale());
+        }
+        for (uint32_t c = 0; c < cols; c++) {
+            rec[sb + c] = (uint8_t) (int8_t) (vmin + (int) (rnd() % (uint32_t) (vmax - vmin + 1)));
+        }
+    }
+}
+
+static const char * err_name(uint32_t e) {
+    static const char * const n[] = { "OK", "ERR_FLAGS", "ERR_COLS", "ERR_ROWS", "ERR_ALIGN", "ERR_RANGE", "ERR_VECS" };
+    return e < sizeof(n) / sizeof(n[0]) ? n[e] : "unknown";
+}
+
+/* Starts a job and waits for it. Returns AP_RETURN, or -1 on a timeout (the IP is then still busy and
+ * nothing more can run). *us is the wall time from AP_START to finished. */
+static int64_t start_and_wait(uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w, uint32_t act,
+                              uint32_t res, uint32_t flags, double * us) {
+    if (!SOC_ACCEL_JOB_FINISHED(accel_rd(SOC_ACCEL_AP_CTRL))) {
+        printf("FAIL the IP is not idle before a job\n");
+        return -1;
+    }
+    accel_wr(SOC_ACCEL_ROWS, rows);
+    accel_wr(SOC_ACCEL_COLS, cols);
+    accel_wr(SOC_ACCEL_W_ADDR, w);
+    accel_wr(SOC_ACCEL_ACT_ADDR, act);
+    accel_wr(SOC_ACCEL_RES_ADDR, res);
+    accel_wr(SOC_ACCEL_CT_ADDR, 0);
+    accel_wr(SOC_ACCEL_CT_LEN, 0);
+    accel_wr(SOC_ACCEL_FLAGS, flags);
+    accel_wr(SOC_ACCEL_VECS, vecs);
+    accel_mb();
+    /* Jobs the IP refuses still get a timeout: they end in a few cycles. */
+    const uint32_t tv      = vecs >= 1 && vecs <= SOC_ACCEL_MAX_VECS ? vecs : 1;
+    const uint32_t tr      = rows <= SOC_ACCEL_MAX_ROWS ? rows : 0;
+    const uint32_t tc      = cols <= SOC_ACCEL_MAX_COLS ? cols : 0;
+    const double   timeout = soc_accel_timeout_ns(tr, tc, tv) / 1e3;
+    const double   t0      = now_us();
+    accel_wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
+    for (;;) {
+        const uint32_t ctrl = accel_rd(SOC_ACCEL_AP_CTRL);
+        const double   t    = now_us();
+        if (SOC_ACCEL_JOB_FINISHED(ctrl)) {
+            *us = t - t0;
+            break;
+        }
+        if (t - t0 > timeout) {
+            printf("FAIL timeout after %.0f us (limit %.0f us), AP_CTRL 0x%x: the IP is stuck; stopping\n", t - t0,
+                   timeout, ctrl);
+            return -1;
+        }
+    }
+    accel_mb();
+    return accel_rd(SOC_ACCEL_AP_RETURN);
+}
+
+static void finish_or_die(int64_t r) {
+    if (r < 0) {
+        printf("%d jobs, %d failed, %d skipped\nRESULT: FAIL (timeout)\n", g_jobs, g_fail + 1, g_skip);
+        exit(1);
+    }
+}
+
+static void report(int ok, const char * what, const job_t * j, double us, const char * detail) {
+    g_jobs++;
+    g_fail += !ok;
+    const double span = (double) soc_accel_span_bytes(j->rows, j->cols);
+    printf("%-4s %-38s rows %6u cols %4u vecs %u  %10.1f us  %6.3f GB/s  %s\n", ok ? "ok" : "FAIL", what, j->rows,
+           j->cols, j->vecs, us, us > 0 && j->w ? span / us / 1e3 : 0.0, detail);
+    fflush(stdout);
+}
+
+/* Runs one job and checks it. Weights go at a random 16-byte aligned offset in the weight buffer,
+ * activations at the start of the I/O buffer and the result arrays right after them (INTERFACE.md 4.2). */
+static void run_job(const char * what, const job_t * j) {
+    const uint32_t rb = SOC_ACCEL_RECORD_BYTES(j->cols);
+    const uint64_t span = soc_accel_span_bytes(j->rows, j->cols);
+    const size_t   abytes = (size_t) j->vecs * rb, rbytes = (size_t) SOC_ACCEL_RESULTS_BYTES(j->rows, j->vecs);
+    if (span > wbuf.size || abytes + rbytes + GUARD_BYTES > iobuf.size || !soc_accel_job_fits(j->rows, j->cols, j->vecs)) {
+        g_skip++;
+        printf("skip %-38s rows %6u cols %4u vecs %u  (%s)\n", what, j->rows, j->cols, j->vecs,
+               span > wbuf.size ? "weight buffer too small" : "outside the job size rule");
+        return;
+    }
+    const size_t woff = (size_t) ((rnd() % ((wbuf.size - span) / 16 + 1)) * 16);
+    memcpy(wbuf.cpu + woff, j->w, span);
+    memcpy(iobuf.cpu, j->a, abytes);
+
+    float * want = malloc(rbytes);
+    uint8_t * got = malloc(rbytes + GUARD_BYTES);
+    if (!want || !got) {
+        fprintf(stderr, "out of memory\n");
+        exit(2);
+    }
+    memset(want, 0, rbytes);
+    soc_gemv_hw_job(j->rows, j->cols, j->vecs, j->w, j->a, want);
+
+    double best = 0;
+    char   detail[160] = "";
+    int    ok = 1;
+    for (int rep = 0; rep < g_repeat && ok; rep++) {
+        memset(iobuf.cpu + abytes, GUARD, rbytes + GUARD_BYTES);
+        double  us;
+        int64_t ret = start_and_wait(j->rows, j->cols, j->vecs, wbuf.bus + (uint32_t) woff, iobuf.bus,
+                                     iobuf.bus + (uint32_t) abytes, 0, &us);
+        finish_or_die(ret);
+        best = rep == 0 || us < best ? us : best;
+        if (ret != SOC_ACCEL_OK) {
+            snprintf(detail, sizeof(detail), "AP_RETURN %" PRId64 " (%s)", ret, err_name((uint32_t) ret));
+            ok = 0;
+            break;
+        }
+        memcpy(got, iobuf.cpu + abytes, rbytes + GUARD_BYTES);
+        uint32_t bad = 0, first_v = 0, first_r = 0;
+        float    gv = 0, wv = 0;
+        for (uint32_t v = 0; v < j->vecs; v++) {
+            for (uint32_t r = 0; r < j->rows; r++) {
+                const size_t i = (size_t) SOC_GEMV_RES_STRIDE(j->rows) * v + r;
+                if (memcmp(got + 4 * i, &want[i], 4) != 0) {
+                    if (bad++ == 0) {
+                        first_v = v;
+                        first_r = r;
+                        memcpy(&gv, got + 4 * i, 4);
+                        wv = want[i];
+                    }
+                }
+            }
+        }
+        int guard_ok = 1;
+        for (uint32_t k = 0; k < GUARD_BYTES; k++) {
+            guard_ok &= got[rbytes + k] == GUARD;
+        }
+        const int act_ok = memcmp(iobuf.cpu, j->a, abytes) == 0;
+        const size_t edge = span < 16 ? (size_t) span : 16;
+        const int w_ok = memcmp(wbuf.cpu + woff, j->w, edge) == 0 &&
+                         memcmp(wbuf.cpu + woff + span - edge, j->w + span - edge, edge) == 0;
+        if (bad) {
+            snprintf(detail, sizeof(detail), "%u of %u results differ; first vec %u row %u: got %a, want %a", bad,
+                     j->rows * j->vecs, first_v, first_r, (double) gv, (double) wv);
+            ok = 0;
+        } else if (!guard_ok || !act_ok || !w_ok) {
+            snprintf(detail, sizeof(detail), "wrote outside the result arrays:%s%s%s", guard_ok ? "" : " guard",
+                     act_ok ? "" : " activations", w_ok ? "" : " weights");
+            ok = 0;
+        }
+    }
+    report(ok, what, j, best, detail);
+    free(want);
+    free(got);
+}
+
+static void run_random(const char * what, uint32_t rows, uint32_t cols, uint32_t vecs, int vmin, int vmax) {
+    job_t j;
+    random_job(&j, rows, cols, vecs, vmin, vmax);
+    run_job(what, &j);
+    job_free(&j);
+}
+
+/* The most vectors a job of this shape may carry (the HAL's size rule). */
+static uint32_t max_fitting_vecs(uint32_t rows, uint32_t cols) {
+    uint32_t v = SOC_ACCEL_MAX_VECS;
+    while (v > 1 && !soc_accel_job_fits(rows, cols, v)) {
+        v--;
+    }
+    return v;
+}
+
+static void shapes(void) {
+    /* rows x cols. Baseline: q/o, k/v, gate/up, down, output. Model M: gate/up, down, output.
+     * TinyStories-gpt-0.1-3m: cols 64 and 256. */
+    static const struct {
+        const char * name;
+        uint32_t     rows, cols;
+    } s[] = {
+        { "baseline q/o", 896, 896 },        { "baseline k/v", 128, 896 },     { "baseline gate/up", 4864, 896 },
+        { "baseline down", 896, 4864 },      { "baseline output", 151936, 896 }, { "model M gate/up", 2560, 896 },
+        { "model M down", 896, 2560 },       { "model M output", 65536, 896 },  { "tinystories 64x64", 64, 64 },
+        { "tinystories 192x64", 192, 64 },   { "tinystories 256x64", 256, 64 }, { "tinystories 64x256", 64, 256 },
+        { "tinystories output", 2048, 64 },
+    };
+    for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); i++) {
+        const uint32_t rows = g_quick && s[i].rows > 4096 ? 4096 : s[i].rows;
+        char           name[64];
+        snprintf(name, sizeof(name), "%s%s", s[i].name, rows != s[i].rows ? " (scaled)" : "");
+        run_random(name, rows, s[i].cols, 1, -127, 127);
+        const uint32_t v = max_fitting_vecs(rows, s[i].cols);
+        if (v > 1) {
+            run_random(name, rows, s[i].cols, v, -127, 127);
+        }
+    }
+    for (uint32_t v = 1; v <= SOC_ACCEL_MAX_VECS; v++) {
+        run_random("rows % 4 != 0", 37, 896, v, -128, 127);
+    }
+    run_random("32 columns", 5, 32, 1, -128, 127);
+    run_random("5,120 columns", 3, 5120, 1, -128, 127);
+    run_random("5,120 columns", 2, 5120, SOC_ACCEL_MAX_VECS, -128, 127);
+    run_random("int8 -128", 300, 896, 1, -128, 127);
+    run_random("one row", 1, 896, 1, -128, 127);
+}
+
+/* Lab 2 edge cases: row i has weight scale scales[i], block b the value pair vals[b], so every row
+ * meets every pair; vector v has activation scale act[v]. Same cases as tb_soc_gemv.cpp. */
+static const uint16_t edge_scales[] = {
+    0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3c00, 0xbc00, 0x2004, 0x7bff, 0xfbff,
+};
+#define N_EDGE (sizeof(edge_scales) / sizeof(edge_scales[0]))
+
+static void edge_job(job_t * j, const uint16_t * act, uint32_t nvec) {
+    static const int vals[][2] = { { 0, 0 }, { 127, 127 }, { -128, -128 }, { -128, 127 }, { 1, 1 }, { -1, 1 } };
+    const uint32_t   nv = sizeof(vals) / sizeof(vals[0]), ns = N_EDGE;
+    const uint32_t   cols = 32 * nv, rb = SOC_ACCEL_RECORD_BYTES(cols), sb = SOC_ACCEL_SCALE_BYTES(cols);
+    job_alloc(j, ns, cols, nvec);
+    for (uint32_t r = 0; r < ns + nvec; r++) {
+        uint8_t *      rec = r < ns ? j->w + (size_t) r * rb : j->a + (size_t) (r - ns) * rb;
+        const uint16_t d   = r < ns ? edge_scales[r] : act[r - ns];
+        for (uint32_t b = 0; b < nv; b++) {
+            put_scale(rec, b, d);
+            memset(rec + sb + 32 * b, vals[b][r < ns ? 0 : 1] & 0xff, 32);
+        }
+    }
+}
+
+static void edge_cases(void) {
+    job_t j;
+    for (uint32_t i = 0; i < N_EDGE; i++) {
+        edge_job(&j, &edge_scales[i], 1);
+        run_job("edge: scale pairs x extreme values", &j);
+        job_free(&j);
+    }
+    for (uint32_t i = 0; i < N_EDGE; i += SOC_ACCEL_MAX_VECS) {
+        edge_job(&j, &edge_scales[i], N_EDGE - i < SOC_ACCEL_MAX_VECS ? (uint32_t) (N_EDGE - i) : SOC_ACCEL_MAX_VECS);
+        run_job("edge: scale pairs, multi-vector", &j);
+        job_free(&j);
+    }
+    /* Every FP16 subnormal and zero, both signs, as a weight scale, against activation scale 1.0. */
+    const uint32_t rb = SOC_ACCEL_RECORD_BYTES(32), sb = SOC_ACCEL_SCALE_BYTES(32);
+    job_alloc(&j, 2048, 32, 1);
+    for (uint32_t r = 0; r <= j.rows; r++) {
+        uint8_t * rec = r < j.rows ? j.w + (size_t) r * rb : j.a;
+        put_scale(rec, 0, r < j.rows ? (uint16_t) (((r & 1024) << 5) | (r & 1023)) : 0x3c00);
+        for (uint32_t c = 0; c < 32; c++) {
+            rec[sb + c] = (uint8_t) (int8_t) (r < j.rows ? 1 + (int) (c % 3) : -1 - (int) (c % 5));
+        }
+    }
+    run_job("edge: every FP16 subnormal", &j);
+    job_free(&j);
+}
+
+/* An error job must return its code and write nothing; the next good job must pass. */
+static void run_error(const char * what, uint32_t want, uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w,
+                      uint32_t act, uint32_t res, uint32_t flags) {
+    const size_t n = 4096;
+    memset(iobuf.cpu, GUARD, n);
+    double  us;
+    int64_t ret = start_and_wait(rows, cols, vecs, w, act, res, flags, &us);
+    finish_or_die(ret);
+    int clean = 1;
+    for (size_t k = 0; k < n; k++) {
+        clean &= iobuf.cpu[k] == GUARD;
+    }
+    char detail[96];
+    snprintf(detail, sizeof(detail), "AP_RETURN %" PRId64 " (%s), want %u (%s)%s", ret, err_name((uint32_t) ret), want,
+             err_name(want), clean ? "" : "; wrote to memory");
+    job_t j = { rows, cols, vecs, NULL, NULL };
+    report(ret == (int64_t) want && clean, what, &j, us, detail);
+    if (want != SOC_ACCEL_OK) {
+        run_random("  next job after the error", 9, 896, 2, -128, 127);
+    }
+}
+
+static void errors(void) {
+    const uint32_t W = wbuf.bus, A = iobuf.bus, R = iobuf.bus + 2048, TOP = (uint32_t) SOC_ACCEL_DDR_TOP;
+    run_error("error: XLATE (not built)", SOC_ACCEL_ERR_FLAGS, 4, 64, 1, W, A, R, SOC_ACCEL_FLAG_XLATE);
+    run_error("error: reserved flag", SOC_ACCEL_ERR_FLAGS, 4, 64, 1, W, A, R, 0x80000000u);
+    run_error("error: cols 0", SOC_ACCEL_ERR_COLS, 4, 0, 1, W, A, R, 0);
+    run_error("error: cols 48", SOC_ACCEL_ERR_COLS, 4, 48, 1, W, A, R, 0);
+    run_error("error: cols 5,152", SOC_ACCEL_ERR_COLS, 4, 5152, 1, W, A, R, 0);
+    run_error("error: rows 2^24", SOC_ACCEL_ERR_ROWS, SOC_ACCEL_MAX_ROWS + 1, 64, 1, W, A, R, 0);
+    run_error("error: vecs 0", SOC_ACCEL_ERR_VECS, 4, 64, 0, W, A, R, 0);
+    run_error("error: vecs max + 1", SOC_ACCEL_ERR_VECS, 4, 64, SOC_ACCEL_MAX_VECS + 1, W, A, R, 0);
+    run_error("error: W_ADDR + 8", SOC_ACCEL_ERR_ALIGN, 4, 64, 1, W + 8, A, R, 0);
+    run_error("error: ACT_ADDR + 4", SOC_ACCEL_ERR_ALIGN, 4, 64, 1, W, A + 4, R, 0);
+    run_error("error: RES_ADDR + 1", SOC_ACCEL_ERR_ALIGN, 4, 64, 1, W, A, R + 1, 0);
+    run_error("error: results past DDR top", SOC_ACCEL_ERR_RANGE, 5, 64, 1, W, A, TOP - 16, 0);
+    run_error("error: weights past DDR top", SOC_ACCEL_ERR_RANGE, 2, 64, 1, TOP - 80, A, R, 0);
+    run_error("error: activations past DDR top", SOC_ACCEL_ERR_RANGE, 4, 64, 2, W, TOP - 80, R, 0);
+    /* Order 1, 2, 3, 6, 4, 5 (INTERFACE.md section 7): each pair breaks two checks. */
+    run_error("order: FLAGS before COLS", SOC_ACCEL_ERR_FLAGS, 4, 48, 1, W, A, R, 1);
+    run_error("order: COLS before ROWS", SOC_ACCEL_ERR_COLS, SOC_ACCEL_MAX_ROWS + 1, 48, 1, W, A, R, 0);
+    run_error("order: ROWS before VECS", SOC_ACCEL_ERR_ROWS, SOC_ACCEL_MAX_ROWS + 1, 64, 0, W, A, R, 0);
+    run_error("order: VECS before ALIGN", SOC_ACCEL_ERR_VECS, 4, 64, 0, W + 8, A, R, 0);
+    run_error("order: ALIGN before RANGE", SOC_ACCEL_ERR_ALIGN, 5, 64, 1, W, A, TOP - 8, 0);
+    run_error("probe: no range or vecs check", SOC_ACCEL_OK, 0, 0, 0, TOP - 16, TOP - 16, TOP - 16, 0);
+}
+
+static void back_to_back(int n) {
+    double t0 = now_us();
+    int    f0 = g_fail;
+    for (int i = 0; i < n; i++) {
+        const uint32_t cols = 32 * (1 + rnd() % 32), rows = 1 + rnd() % 512, vecs = 1 + rnd() % SOC_ACCEL_MAX_VECS;
+        run_random("back-to-back", rows, cols, vecs, -128, 127);
+    }
+    printf("back-to-back: %d jobs in %.1f ms, %d failed\n", n, (now_us() - t0) / 1e3, g_fail - f0);
+}
+
+static int load_vectors(job_t * j, const char * path) {
+    FILE *              f = fopen(path, "rb");
+    soc_gemv_vec_header h;
+    if (!f || fread(&h, sizeof(h), 1, f) != 1 || memcmp(h.magic, SOC_GEMV_VEC_MAGIC, 8) != 0 || h.rows == 0 ||
+        h.rows > SOC_ACCEL_MAX_ROWS || h.cols == 0 || h.cols % 32 || h.cols > SOC_ACCEL_MAX_COLS) {
+        if (f) {
+            fclose(f);
+        }
+        return 0;
+    }
+    const size_t rb = SOC_ACCEL_RECORD_BYTES(h.cols);
+    job_alloc(j, h.rows, h.cols, 1);
+    const int ok = fread(j->w, rb, h.rows, f) == h.rows && fread(j->a, rb, 1, f) == 1;
+    fclose(f);
+    return ok;
+}
+
+static int by_name(const void * a, const void * b) {
+    return strcmp(*(char * const *) a, *(char * const *) b);
+}
+
+static void vector_files(const char * dir) {
+    DIR * d = opendir(dir);
+    if (!d) {
+        printf("FAIL cannot open %s\n", dir);
+        g_fail++;
+        return;
+    }
+    char ** names = NULL;
+    size_t  n = 0;
+    for (struct dirent * e; (e = readdir(d));) {
+        const size_t l = strlen(e->d_name);
+        if (l > 4 && !strcmp(e->d_name + l - 4, ".bin")) {
+            names        = realloc(names, (n + 1) * sizeof(*names));
+            names[n++]   = strdup(e->d_name);
+        }
+    }
+    closedir(d);
+    qsort(names, n, sizeof(*names), by_name);
+    for (size_t i = 0; i < n; i++) {
+        char  path[4096];
+        job_t j;
+        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+        if (!load_vectors(&j, path)) {
+            printf("FAIL cannot read %s\n", path);
+            g_fail++;
+        } else {
+            run_job(names[i], &j);
+            job_free(&j);
+        }
+        free(names[i]);
+    }
+    free(names);
+    if (n == 0) {
+        printf("FAIL no .bin files in %s\n", dir);
+        g_fail++;
+    }
+}
+
+static void probe(void) {
+    double  us;
+    int64_t ret = start_and_wait(0, 0, 0, 0, 0, 0, 0, &us);
+    finish_or_die(ret);
+    const uint32_t ver = accel_rd(SOC_ACCEL_HW_VERSION), caps = accel_rd(SOC_ACCEL_HW_CAPS);
+    printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, nacc 2^%u, max_vecs %u, "
+           "max_blocks %u), %.1f us\n",
+           ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, SOC_ACCEL_CAP_NACC_LOG2(caps), SOC_ACCEL_CAP_MAX_VECS(caps),
+           SOC_ACCEL_CAP_MAX_BLOCKS(caps), us);
+    /* Field by field against the header, so this test cannot pass by matching itself. */
+    const int ok = ret == SOC_ACCEL_OK && ver == SOC_ACCEL_VERSION && !(caps & SOC_ACCEL_CAP_XLATE) &&
+                   SOC_ACCEL_CAP_NACC_LOG2(caps) == SOC_ACCEL_NACC_LOG2 &&
+                   SOC_ACCEL_CAP_MAX_VECS(caps) == SOC_ACCEL_MAX_VECS &&
+                   SOC_ACCEL_CAP_MAX_BLOCKS(caps) == SOC_ACCEL_MAX_BLOCKS && (caps & 0xE0u) == 0;
+    job_t j = { 0, 0, 0, NULL, NULL };
+    report(ok, "probe: HW_VERSION, HW_CAPS", &j, us, ok ? "" : "does not match soc_accel_regs.h");
+    if (!ok) {
+        printf("%d jobs, %d failed\nRESULT: FAIL (wrong IP or bitstream; not running jobs)\n", g_jobs, g_fail);
+        exit(1);
+    }
+}
+
+int main(int argc, char ** argv) {
+    const char * vectors = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--quick")) {
+            g_quick = 1;
+        } else if (!strcmp(argv[i], "--repeat") && i + 1 < argc) {
+            g_repeat = atoi(argv[++i]);
+            g_repeat = g_repeat < 1 ? 1 : g_repeat;
+        } else if (!strcmp(argv[i], "--vectors") && i + 1 < argc) {
+            vectors = argv[++i];
+        } else if (!strcmp(argv[i], "--seed") && i + 1 < argc) {
+            g_rng = strtoull(argv[++i], NULL, 0) | 1;
+        } else {
+            fprintf(stderr, "usage: %s [--quick] [--repeat N] [--vectors DIR] [--seed S]\n", argv[0]);
+            return 2;
+        }
+    }
+    printf("accel_test: %s, SOC_ACCEL_NACC %u, SOC_ACCEL_MAX_COLS %u, SOC_ACCEL_MAX_VECS %u, repeat %d%s\n",
+           accel_dev_name(), SOC_ACCEL_NACC, SOC_ACCEL_MAX_COLS, SOC_ACCEL_MAX_VECS, g_repeat, g_quick ? ", quick" : "");
+    char err[256];
+    if (accel_dev_open(err, sizeof(err)) != 0) {
+        printf("FAIL %s\nRESULT: FAIL\n", err);
+        return 1;
+    }
+    if (accel_dev_alloc(IO_ALLOC, &iobuf) != 0) {
+        printf("FAIL cannot allocate the %u-byte I/O buffer\nRESULT: FAIL\n", IO_ALLOC);
+        return 1;
+    }
+    /* Largest weight buffer CMA gives, halving on failure (it fragments over a board's uptime). */
+    for (size_t s = W_ALLOC_MAX; s >= W_ALLOC_MIN && accel_dev_alloc(s, &wbuf) != 0; s /= 2) {
+    }
+    if (!wbuf.cpu) {
+        printf("FAIL cannot allocate a weight buffer of %u MB or more\nRESULT: FAIL\n", W_ALLOC_MIN >> 20);
+        return 1;
+    }
+    printf("buffers: weights %zu MB at 0x%08x, I/O %zu KB at 0x%08x\n", wbuf.size >> 20, wbuf.bus,
+           iobuf.size >> 10, iobuf.bus);
+
+    probe();
+    errors();
+    shapes();
+    edge_cases();
+    if (vectors) {
+        vector_files(vectors);
+    }
+    back_to_back(g_quick ? 50 : 500);
+    printf("%d jobs, %d failed, %d skipped\nRESULT: %s\n", g_jobs, g_fail, g_skip, g_fail ? "FAIL" : "PASS");
+    return g_fail ? 1 : 0;
+}
