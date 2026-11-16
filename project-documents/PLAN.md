@@ -347,7 +347,7 @@ weights need, and maps the registers. Everything else (building jobs, polling, f
 | Control | **Registers through the driver's `mmap`** of the overlay's register window | One device node for memory and registers; `/dev/mem` is no longer needed. The driver must not hold the register region exclusively (see the next row) |
 | PYNQ's existing PL node | Leave it alone: our overlay adds its own node with its own compatible string | PYNQ's base device tree already has `a0000000.fabric` (generic UIO) at the same address, holding Linux IRQ 53 (BRINGUP.md section 2.4). Our driver requests no interrupt and maps the window without claiming it exclusively, so both can coexist. To verify on the board at the first driver test; the fallback is an overlay fragment that disables the `fabric` node |
 | Completion | **Poll the status register** in the submitting thread, for DMA and compute alike | Burns one core while waiting, which in MRD mode has nothing else to do; the course confirmed polling is acceptable. An interrupt is now possible, but it costs a system call and interrupt latency per job, and IRQ 53 is already held by the UIO node. Revisit only if the profile shows polling costs anything |
-| Threads | Thread 0 submits the whole GEMV; other threads skip the op | Simple and correct. A hybrid split (CPU threads take some rows) would compete for the same DDR bandwidth; leave it as a late experiment. The grader runs one thread anyway |
+| Threads | Thread 0 submits the whole GEMV; other threads skip the op | Simple and correct. A hybrid split (the CPU takes some rows with ggml's NEON kernel) would compete for the same DDR bandwidth; leave it as a late experiment. The grader runs one thread, but that thread could still compute CPU rows between starting a job and polling for it, where it now only waits. The gain is bounded by the CPU's 0.20 GMAC/s in MRD (#66) against the accelerator's rate, roughly 1.6 to 3 GMAC/s [E], so about 7 to 12% at best, minus the DDR contention: measure before building it (section 6, item 6) |
 | Failure | `/dev/soc_accel` missing, the allocation failing, or a job error or timeout: log once, run on the CPU (whole model at start, the one op at run time) | Lab 3 aborted on failure, which is right for a lab and wrong for an unattended grader. A strict mode (`SOC_ACCEL_STRICT=1`) restores abort for tests, and counters printed at exit show whether any fallback happened. Losing the accelerator costs the score, since CPU-only cannot finish in the hour (below), so the start-up log must make the cause visible |
 | Fallback for the memory | **Huge pages plus `/proc/self/pagemap`** (#11, #48), kept as a contingency | Only if the driver path fails on the grader. With row-split jobs, 2 MB pages work like small buffers (one job per piece), so no chunk table is needed, but each job then covers few rows; and writing `nr_hugepages` is a system setting whose acceptability the staff have not confirmed. Huge pages can also be taken from inside the CMA region (#48), so a process must not use both |
 
@@ -428,6 +428,21 @@ Plan:
    the harness launches `llama-server` itself.
 5. Leave `../Lab3/part4/vec_dot_hal` untouched. It is a submitted lab pinned to d25aae84, which is
    still in history if anyone needs to rebuild it.
+6. **NEON on the CPU side** (raised by vinle0 in the review of #43). The CPU's own matmul is already
+   NEON: on the A53, which has no dot-product extension, ggml's Q8_0 kernel uses `vmull_s8` plus
+   `vpaddlq_s16` instead of `vdotq`. #66 measured it at 0.20 GMAC/s in MRD, and the golden model
+   (#43) emulates it bit for bit. Rewriting it is unlikely to pay. NEON matters in the CPU work the
+   HAL adds, so for the HAL owner to explore and time with the per-op timers (#2):
+   - **Per-job activation repack** (on the hot path): ggml's quantized activation in `wdata`
+     (34-byte blocks) into the accelerator's record layout (scales first, padded to 16 bytes), a few
+     KB per vector, for every job and every prompt token in prefill. Write it as a NEON loop or
+     wide copies, so it stays negligible next to the job.
+   - **Result scatter**: `res[v][r]` into the `dst` rows after every job, FP32 and mostly
+     contiguous, so a vectorized copy.
+   - **The one-time weight repack** into the uncached CMA buffers at load (about 309 MiB for model
+     M): 700 MiB copied in about 0.5 s on the board (#64), so it does not need NEON, but it should
+     use wide stores. Narrow writes to uncached memory are much slower.
+   - **CPU and accelerator at once** (section 5.4, Threads): a later experiment, not a plan.
 
 Tradeoff: an in-tree hook means a conflict if we later cherry-pick upstream changes to
 `ggml_compute_forward_mul_mat`. One guarded line keeps that cost low, but the hook now sits in the middle
