@@ -116,8 +116,8 @@ start() {
     printf 'QEMU workdir: %s\n' "$sim_work"
     printf 'Guest artifact URL: http://10.0.2.2:%s\n' "$http_port"
     printf 'In terminal 2, start SystemC with: %s systemc\n' "$0"
-    # exec "${podman_cmd[@]}" exec -it --env "QEMU_SYSROOT=$qemu_sysroot" \
-    #     "$container_name" bash /home/xilinx/qemu-boot-container.sh --cosim "$quantum"
+    exec "${podman_cmd[@]}" exec -it --env "QEMU_SYSROOT=$qemu_sysroot" \
+        "$container_name" bash /home/xilinx/qemu-boot-container.sh --cosim "$quantum"
 
 }
 
