@@ -53,6 +53,10 @@ vitis_hls -f soc/hls/gemv/run_hls.tcl                                 # all step
 HLS_STEPS="csim csynth" HLS_VECTORS=/misc/scratch/$USER/soc-vectors vitis_hls -f soc/hls/gemv/run_hls.tcl
 ```
 
+The default clock is 6.667 ns (150 MHz), the clock of the committed bitstream
+(`soc/overlay/llama_accel.bit`, #17); `HLS_CLOCK_NS=10` gives the 100 MHz build of the results below.
+At 6.667 ns every loop still reaches II = 1, and Vitis HLS estimates 142 MHz; Vivado meets 150 MHz.
+
 Co-simulation uses the testbench's `quick` set (all checks, rows scaled down, 1 to 8 vectors) and four
 64-row jobs for cycles per row: 64, 896 and 4,864 columns with one vector, and 896 columns with 8.
 

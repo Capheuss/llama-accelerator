@@ -259,7 +259,8 @@ and hold).
 The tutorial's multiply-accumulate example (`Ultra96_tutorial.pdf` section 3, `gerstl/Board_demo`
 `acec4a5`), run end to end on our board image: PYNQ 3.0.1, kernel `5.15.19-xilinx-v2022.1`. It
 proves the tool flow, run-time bitstream loading, the PL interrupt and a kernel driver before our
-own IP exists. The same bitstream is the one in `submission.json` for the CPU-only submission (#5).
+own IP exists. It was the bitstream in `submission.json` for the CPU-only submission (#5), until
+#17 replaced it with `llama_accel.bit`.
 
 ### 2.1 Build on LRC
 
@@ -449,9 +450,9 @@ All run as root on the board, from one directory holding the scripts, the `.bit`
 
 There is no unload. The FPGA manager only replaces a full bitstream, and this image has no PYNQ
 base overlay for the Ultra96: its only one is `sensors96b`, which drives the mezzanine UARTs.
-So "restore" means loading a known idle design. `hls_macc.bit` is the committed tutorial design
-that `submission.json` points at: one MAC at `0xA0000000`, PL clock 0 at 100 MHz, every port
-128 bit.
+So "restore" means loading a known idle design. `hls_macc.bit` is the committed tutorial design:
+one MAC at `0xA0000000`, PL clock 0 at 100 MHz, every port 128 bit. It is not the submission's
+bitstream; since #17 `submission.json` points at `llama_accel.bit`.
 
 `soc/sw/test_ps_check.py` tests `ps_check.py` on LRC with the committed `hls_macc.hwh` and
 synthetic register dumps: a matching board, a wrong PL clock, a wrong source PLL, a bypassed or

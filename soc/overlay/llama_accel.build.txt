@@ -1,0 +1,10 @@
+name:        llama_accel
+built:       2026-11-16T04:44:00Z on mario.ece.utexas.edu, Vivado 2022.2
+commit:      6a83e9170ae96287acb46d4cc53c73544f19ce6a
+ip:          ece382m:soc:soc_gemv:1.0
+ip_repo:     /misc/scratch/akm4397/soc-design/hls-gemv/soc_gemv/solution1/impl/ip
+pl_clk0:     requested 150 MHz, actual 150.000000 MHz
+register:    0xA0000000, 64K; HP1 0
+timing:      WNS 1.470029 ns, WHS 0.009415 ns, TPWS 0.000000 ns: met
+bit sha256:  461de0fd7ce3ad4538732245f439550a03db84d9fa843175941f207a9fce3a48
+hwh sha256:  f7a55c34904bdfc9cde15b1d21f55023146babc900f00ff10312f55cac5d57bf
