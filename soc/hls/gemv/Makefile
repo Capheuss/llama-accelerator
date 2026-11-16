@@ -14,13 +14,18 @@ CXXFLAGS := -std=c++14 -O2 -ffp-contract=off -I$(GEMV_DIR) -I$(GOLDEN) -I$(HLS_I
 CFLAGS   := -std=c11 -O2 -ffp-contract=off -I$(GOLDEN)
 
 .PHONY: csim quick hls clean
+# A bare make runs the fast C simulation; without this the first rule ($(BIN)) would be the goal.
+.DEFAULT_GOAL := csim
+
 $(BIN):
 	mkdir -p $@
 
 $(BIN)/gemv_q8_0.o: $(GOLDEN)/gemv_q8_0.c $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BIN)/tb_soc_gemv: $(GEMV_DIR)/soc_gemv.cpp $(GEMV_DIR)/tb_soc_gemv.cpp $(GEMV_DIR)/soc_gemv.h $(BIN)/gemv_q8_0.o
+# Every header the kernel and testbench include, so a constants or register-map change rebuilds the testbench.
+$(BIN)/tb_soc_gemv: $(GEMV_DIR)/soc_gemv.cpp $(GEMV_DIR)/tb_soc_gemv.cpp $(GEMV_DIR)/soc_gemv.h $(GOLDEN)/soc_accel_regs.h \
+	$(GOLDEN)/gemv_q8_0.h $(BIN)/gemv_q8_0.o
 	$(CXX) $(CXXFLAGS) $(GEMV_DIR)/soc_gemv.cpp $(GEMV_DIR)/tb_soc_gemv.cpp $(BIN)/gemv_q8_0.o -o $@
 
 csim: $(BIN)/tb_soc_gemv
