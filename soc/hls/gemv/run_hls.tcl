@@ -4,7 +4,7 @@
 #
 # Environment (all optional):
 #   HLS_PART      FPGA part                      (default xczu3eg-sbva484-1-e, Ultra96)
-#   HLS_CLOCK_NS  clock period, ns               (default 10)
+#   HLS_CLOCK_NS  clock period, ns               (default 6.667: 150 MHz, the clock of soc/overlay/llama_accel.bit, #17)
 #   HLS_OUT       project directory              (default /misc/scratch/$USER/soc-design/hls-gemv)
 #   HLS_STEPS     any of csim csynth cosim export (default all four)
 #   HLS_VECTORS   directory of test-vector files for C simulation (soc/golden/dump_vectors.py)
@@ -18,7 +18,7 @@ proc env_or {name default} {
     return $default
 }
 set part     [env_or HLS_PART xczu3eg-sbva484-1-e]
-set clock_ns [env_or HLS_CLOCK_NS 10]
+set clock_ns [env_or HLS_CLOCK_NS 6.667]
 # USER may be unset (env -i, some batch launchers): only look it up when HLS_OUT is not given.
 if {[info exists ::env(HLS_OUT)] && $::env(HLS_OUT) ne ""} {
     set out $::env(HLS_OUT)

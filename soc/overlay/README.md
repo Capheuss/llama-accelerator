@@ -7,12 +7,26 @@ The committed hardware build that `submission.json` points at:
 
 The register header is not here: it is `../golden/soc_accel_regs.h` (#9).
 
-**Now committed:** `hls_macc.bit` and `hls_macc.hwh`, the course tutorial's MAC demo (#5, #6),
+**Now committed:** `llama_accel.bit` and `llama_accel.hwh` with `llama_accel.build.txt` (#17): the
+GEMV accelerator of [../hls/gemv/](../hls/gemv/) (#12) at 150 MHz, which `submission.json` points at.
+Built from a clean clone in one command, from the repository root:
+
+```sh
+SOC_PL_MHZ=150 SOC_HLS_TCL=soc/hls/gemv/run_hls.tcl \
+    SOC_IP_REPO=/misc/scratch/$USER/soc-design/hls-gemv/soc_gemv/solution1/impl/ip soc/vivado/build.sh --fg
+```
+
+`run_hls.tcl` defaults to the matching 6.667 ns clock, and `build.tcl` copies the three files here
+only if timing is met. The board test of #18 ([../tests/accel/](../tests/accel/)) passed on this
+design; `llama_accel.build.txt` and the PR that committed it have the timing and the hashes. Until the
+HAL drives it (#19), llama.cpp runs on the CPU and the bitstream sits loaded and idle.
+
+**Also committed:** `hls_macc.bit` and `hls_macc.hwh`, the course tutorial's MAC demo (#5, #6),
 built by `../hls/hls_macc/run_hls.tcl` and the tutorial-specific `soc/vivado/hls_macc_bd.tcl` as of
 commit `9cd447d4f` (WNS +6.256 ns; `.bit` sha256 `1d376cb9...2d19`). That script is retired: `../vivado/build.tcl`
-builds the same design, minus the unused `M_AXI_HPM1_FPD` (#7). It is the bitstream for
-the CPU-only submission; llama.cpp does not use it. `llama_accel.*` replaces it once our
-accelerator has a bitstream (#17).
+builds the same design, minus the unused `M_AXI_HPM1_FPD` (#7). It was the bitstream of the
+CPU-only submission. It stays as the idle design that `../sw/restore_overlay.sh` and the board tests
+load after a run.
 
 These are build outputs, committed because the grader needs them. Replace them only with the
 output of `../vivado/build.tcl` from a committed source state, and commit its `<name>.build.txt`
