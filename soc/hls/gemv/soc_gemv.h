@@ -22,8 +22,33 @@ uint32_t soc_gemv(soc_beat_t * mem,
                   uint32_t ct_addr, uint32_t ct_len, uint32_t flags, uint32_t vecs,
                   uint32_t * hw_version, uint32_t * hw_caps);
 
-/* HW_CAPS of this IP: no XLATE, log2(NACC), max_vecs, max_blocks. */
-#define SOC_GEMV_CAPS SOC_ACCEL_MAKE_CAPS(0, SOC_ACCEL_NACC_LOG2, SOC_ACCEL_MAX_VECS, SOC_ACCEL_MAX_BLOCKS)
+/* #75 experiments, compile-time; the defaults build v1 exactly.
+ *   SOC_GEMV_RES_MODE        0  one result array per vector (INTERFACE.md), one beat per vector every 4 rows
+ *                            1  the same layout, written as bursts: SOC_GEMV_CR_BEATS beats (4 rows each) of
+ *                               every vector are collected on chip, then each vector's piece is one burst
+ *                            2  EXPERIMENTAL, not INTERFACE.md: results interleaved, (row r, vector v) at float
+ *                               r * vecs + v from RES_ADDR, one sequential stream; HW_CAPS bit 5 says so
+ *   SOC_GEMV_RD_OUTSTANDING  num_read_outstanding of the m_axi port (v1: 8) */
+#ifndef SOC_GEMV_RES_MODE
+#    define SOC_GEMV_RES_MODE 0
+#endif
+#ifndef SOC_GEMV_RD_OUTSTANDING
+#    define SOC_GEMV_RD_OUTSTANDING 8
+#endif
+#ifndef SOC_GEMV_CR_BEATS
+#    define SOC_GEMV_CR_BEATS 64
+#endif
+#define SOC_GEMV_CAP_RES_INTERLEAVED (1u << 5) /* experimental, reserved bit of HW_CAPS (#75) */
+
+/* HW_CAPS of this IP: no XLATE, log2(NACC), max_vecs, max_blocks; bit 5 for the interleaved experiment. */
+#define SOC_GEMV_CAPS                                                                          \
+    (SOC_ACCEL_MAKE_CAPS(0, SOC_ACCEL_NACC_LOG2, SOC_ACCEL_MAX_VECS, SOC_ACCEL_MAX_BLOCKS) | \
+     (SOC_GEMV_RES_MODE == 2 ? SOC_GEMV_CAP_RES_INTERLEAVED : 0u))
+
+/* Float index of result (row r, vector v) from RES_ADDR, in this build's layout. */
+#define SOC_GEMV_RES_INDEX(rows, vecs, v, r)                                           \
+    (SOC_GEMV_RES_MODE == 2 ? (size_t) (r) * (vecs) + (v)                              \
+                            : (size_t) (SOC_ACCEL_RESULT_BYTES(rows) / 4u) * (v) + (r))
 
 /* Job checks of INTERFACE.md section 7, in its order 1, 2, 3, 6, 4, 5. Shared by the kernel and the
  * testbench. A probe job (rows = 0) checks only FLAGS, ROWS and the alignment: it touches no memory. */

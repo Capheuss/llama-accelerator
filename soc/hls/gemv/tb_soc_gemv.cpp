@@ -145,7 +145,6 @@ static void check_regs(uint32_t ver, uint32_t caps, int * ok) {
 static void run_job(const char * what, const job_t & j) {
     const uint32_t rb       = SOC_ACCEL_RECORD_BYTES(j.cols);
     const uint32_t res_addr = SOC_ACCEL_ROUND_UP(ACT_ADDR + j.vecs * rb, 16u) + 0x40;
-    const uint32_t stride   = SOC_ACCEL_RESULT_BYTES(j.rows); /* bytes between result arrays */
     const uint32_t res_len  = (uint32_t) SOC_ACCEL_RESULTS_BYTES(j.rows, j.vecs);
     const uint32_t w_addr   = SOC_ACCEL_ROUND_UP(res_addr + res_len, 16u) + 0x30; /* crosses 4 KB inside bursts */
     const uint64_t end      = (uint64_t) w_addr + (uint64_t) j.rows * rb + 0x100;
@@ -171,13 +170,14 @@ static void run_job(const char * what, const job_t & j) {
     int            ok  = rc == SOC_ACCEL_OK;
     check_regs(ver, caps, &ok);
 
-    /* Array v at res_addr + v * stride; only its first 4 * rows bytes are defined (INTERFACE.md 3.4). */
+    /* Array v at res_addr + v * SOC_ACCEL_RESULT_BYTES(rows); only its first 4 * rows bytes are defined (INTERFACE.md 3.4).
+     * The interleaved experiment (SOC_GEMV_RES_MODE 2) puts (r, v) at float r * vecs + v instead. */
     uint32_t bad = 0, first_bad = 0, first_vec = 0;
     for (uint32_t v = 0; v < j.vecs; v++) {
         for (uint32_t r = 0; r < j.rows; r++) {
             uint32_t got = 0, exp;
             for (int b = 0; b < 4; b++) {
-                got |= (uint32_t) get_byte(mem, res_addr + (uint64_t) v * stride + 4ull * r + b) << (8 * b);
+                got |= (uint32_t) get_byte(mem, res_addr + 4ull * SOC_GEMV_RES_INDEX(j.rows, j.vecs, v, r) + b) << (8 * b);
             }
             memcpy(&exp, &want[(size_t) SOC_GEMV_RES_STRIDE(j.rows) * v + r], 4);
             if (got != exp) {

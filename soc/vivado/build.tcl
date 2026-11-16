@@ -1,8 +1,8 @@
 # Scripted Vivado flow (#7): block design, synthesis, implementation, bitstream, hwh and xsa export,
 # timing and utilization reports. One HLS IP, wired by the interfaces it has:
 #   s_axilite slave -> M_AXI_HPM0_FPD, at SOC_REG_BASE (fixed, not left to automation)
-#   m_axi masters   -> S_AXI_HP0_FPD (128 bit), and S_AXI_HP1_FPD for a second master if SOC_HP1=1;
-#                      each sees DDR low at 0x0, 2 GB
+#   m_axi masters   -> S_AXI_HP0_FPD (128 bit), and S_AXI_HP1_FPD for a second master if SOC_HP1=1,
+#                      or the HP ports SOC_MASTER_PORTS names; each sees DDR low at 0x0, 2 GB
 #   interrupt       -> pl_ps_irq0, if the IP has one
 # PL clock 0 from the PS feeds the IP and the interconnects.
 #
@@ -20,6 +20,12 @@
 #   SOC_REG_BASE    register window base (default 0xA0000000), SOC_REG_RANGE (default 64K)
 #   SOC_PL_MHZ      PL clock 0 in MHz (default 100)
 #   SOC_HP1         1 to also enable S_AXI_HP1_FPD (default 0)
+#   SOC_MASTER_PORTS  the HP port of each m_axi master, in order, e.g. "1" for one master on HP1
+#                   (#16: HP1 reaches the DDR ceiling alone, HP0 does not) or "1 0". Default "0", or
+#                   "0 1" with SOC_HP1=1. Overrides SOC_HP1's wiring; ports listed but without a
+#                   master are enabled and left unconnected.
+#   SOC_DIRECT_HP   1 to wire each m_axi master straight to its HP port, with no SmartConnect (#75):
+#                   same clock, 128 bits on both sides. Default 0 (automation inserts a SmartConnect).
 #   SOC_JOBS        parallel jobs (default 8)
 #   SOC_BOARD_REPO  Ultra96-V2 board files (default /misc/scratch/$USER/soc-design/XilinxBoardStore/boards)
 # The board files are not installed with Vivado 2022.2 here. Get them once with:
@@ -55,6 +61,12 @@ set reg_base [env_or SOC_REG_BASE 0xA0000000]
 set reg_rng  [env_or SOC_REG_RANGE 64K]
 set pl_mhz   [env_or SOC_PL_MHZ 100]
 set hp1      [env_or SOC_HP1 0]
+set direct   [env_or SOC_DIRECT_HP 0]
+set mports   [env_or SOC_MASTER_PORTS [expr {$hp1 ? "0 1" : "0"}]]
+foreach n $mports {
+    if {$n ni {0 1 2 3}} { error "SOC_MASTER_PORTS: '$n' is not an HP port (0 to 3)" }
+}
+if {[llength [lsort -unique $mports]] != [llength $mports]} { error "SOC_MASTER_PORTS lists a port twice: $mports" }
 set jobs     [env_or SOC_JOBS 8]
 set boards   [env_or SOC_BOARD_REPO $scratch/soc-design/XilinxBoardStore/boards]
 set proj     $build/vivado_$name
@@ -83,7 +95,7 @@ foreach f {vendor library name version} {
     if {![regexp "<spirit:$f>(\[^<\]+)</spirit:$f>" $xml -> v($f)]} { error "no spirit:$f in $ip_repo/component.xml" }
 }
 set vlnv "$v(vendor):$v(library):$v(name):$v(version)"
-puts "build.tcl: IP $vlnv from $ip_repo, output $name, PL clock $pl_mhz MHz, HP1 $hp1"
+puts "build.tcl: IP $vlnv from $ip_repo, output $name, PL clock $pl_mhz MHz, master ports HP[join $mports { HP}]"
 
 # --- project and block design ---------------------------------------------------------------
 set_param board.repoPaths [list $boards]
@@ -140,20 +152,21 @@ set ip [create_bd_cell -type ip -vlnv $vlnv ${v(name)}_0]
 set slaves  [get_bd_intf_pins -of_objects $ip -filter {MODE == Slave && VLNV =~ "*:aximm_rtl:*"}]
 set masters [get_bd_intf_pins -of_objects $ip -filter {MODE == Master && VLNV =~ "*:aximm_rtl:*"}]
 if {[llength $slaves] != 1} { error "expected one s_axilite interface on $vlnv, found [llength $slaves]: $slaves" }
-if {[llength $masters] > 1 + $hp1} {
-    error "$vlnv has [llength $masters] m_axi interfaces; set SOC_HP1=1 for a second one (at most two)"
+if {[llength $masters] > [llength $mports]} {
+    error "$vlnv has [llength $masters] m_axi interfaces but SOC_MASTER_PORTS names [llength $mports] HP port(s): $mports (SOC_HP1=1 adds HP1)"
 }
 
-# Enable the HP ports the masters need, at 128 bits, before automation connects them.
+# Enable the HP ports, at 128 bits, before automation connects them: HPn is S_AXI_GP(n + 2).
+# Master i goes to the i-th listed port; a listed port without a master stays unconnected.
 set hp_ports {}
-for {set i 0} {$i < [llength $masters]} {incr i} {
-    set gp [expr {$i == 0 ? 2 : 3}]
+foreach n $mports {
+    set gp [expr {$n + 2}]
     set_property -dict [list CONFIG.PSU__USE__S_AXI_GP$gp {1} CONFIG.PSU__SAXIGP${gp}__DATA_WIDTH {128}] $ps
-    lappend hp_ports [expr {$i == 0 ? "S_AXI_HP0_FPD" : "S_AXI_HP1_FPD"}]
-}
-if {$hp1 && [llength $masters] < 2} {
-    set_property -dict [list CONFIG.PSU__USE__S_AXI_GP3 {1} CONFIG.PSU__SAXIGP3__DATA_WIDTH {128}] $ps
-    puts "build.tcl: SOC_HP1=1 but the IP has [llength $masters] master(s); S_AXI_HP1_FPD enabled, unconnected"
+    if {[llength $hp_ports] < [llength $masters]} {
+        lappend hp_ports S_AXI_HP${n}_FPD
+    } else {
+        puts "build.tcl: S_AXI_HP${n}_FPD enabled, unconnected (the IP has [llength $masters] master(s))"
+    }
 }
 
 # pl_clk0 is the only clock in the design, so Auto picks it. Naming it would mean matching the
@@ -165,10 +178,19 @@ apply_bd_automation -rule xilinx.com:bd_rule:axi4 -config [list \
     Master /zynq_ultra_ps_e_0/M_AXI_HPM0_FPD Slave [get_property PATH $slaves] \
     ddr_seg Auto intc_ip {New AXI Interconnect} master_apm 0] $slaves
 foreach m $masters port $hp_ports {
-    apply_bd_automation -rule xilinx.com:bd_rule:axi4 -config [list \
-        Clk_master $clk Clk_slave $clk Clk_xbar $clk \
-        Master [get_property PATH $m] Slave /zynq_ultra_ps_e_0/$port \
-        ddr_seg Auto intc_ip {New AXI SmartConnect} master_apm 0] [get_bd_intf_pins zynq_ultra_ps_e_0/$port]
+    if {$direct} {
+        # No interconnect: the master's 128-bit AXI4 goes straight into the HP slave, and the HP port's
+        # clock comes from pl_clk0 like everything else (the check below makes sure).
+        connect_bd_intf_net $m [get_bd_intf_pins zynq_ultra_ps_e_0/$port]
+        regexp {S_AXI_HP([0-3])_FPD} $port -> n
+        connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins zynq_ultra_ps_e_0/saxihp${n}_fpd_aclk]
+        puts "build.tcl: [get_property NAME $m] -> $port direct, no SmartConnect"
+    } else {
+        apply_bd_automation -rule xilinx.com:bd_rule:axi4 -config [list \
+            Clk_master $clk Clk_slave $clk Clk_xbar $clk \
+            Master [get_property PATH $m] Slave /zynq_ultra_ps_e_0/$port \
+            ddr_seg Auto intc_ip {New AXI SmartConnect} master_apm 0] [get_bd_intf_pins zynq_ultra_ps_e_0/$port]
+    }
 }
 
 set irq [get_bd_pins -of_objects $ip -filter {TYPE == intr}]
@@ -252,6 +274,9 @@ puts $fh "ip:          $vlnv"
 puts $fh "ip_repo:     $ip_repo"
 puts $fh "pl_clk0:     requested $pl_mhz MHz, actual $pl_act MHz"
 puts $fh "register:    $reg_base, $reg_rng; HP1 $hp1"
+set wiring {}
+foreach m $masters p $hp_ports { lappend wiring "[get_property NAME $m] -> $p" }
+puts $fh "masters:     [join $wiring {, }][expr {$direct ? { (direct, no SmartConnect)} : {}}]"
 puts $fh "timing:      WNS $wns ns, WHS $whs ns, TPWS $tpws ns: [expr {$met ? {met} : {NOT MET}}]"
 puts $fh "bit sha256:  [sha256 $build/$name.bit]"
 puts $fh "hwh sha256:  [sha256 $build/$name.hwh]"
