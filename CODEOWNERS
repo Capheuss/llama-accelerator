@@ -36,6 +36,8 @@
 /soc/sim/                      # #13 @vinle0 HAL test in QEMU + SystemC (Lab 3 flow, stand-in model)
 /soc/driver/                    # #64 @Capheuss soc_accel.ko: CMA weight buffer and register window
 /soc/hls/gemv/                  # #12 @AayushMerchant GEMV accelerator in Vitis HLS and its testbench
+/soc/hls/ddr_reader/            # #16 @Capheuss DDR read bandwidth test IP and its testbench
+/soc/model/ddr_bandwidth.csv    # #16 @Capheuss measured PL and CPU read bandwidth
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.

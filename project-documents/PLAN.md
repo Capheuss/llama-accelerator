@@ -47,6 +47,10 @@ The two findings that shape the plan:
   that only matches that bandwidth will not beat four NEON cores. The competitive gain has to come
   from bandwidth: several HP ports, a tight repacked weight layout, and fewer bits per weight.
   This is the main technical risk, and week 1 includes an experiment to measure it.
+  Measured (#16, `soc/model/ddr_bandwidth.csv`) [M]: the PL reads at most 3.84 GB/s from DDR, and one
+  HP port at 250 MHz reaches it alone; four cores read 3.4 GB/s, and the graded single core at 300 MHz
+  only 0.79 GB/s. So the PL can read 4.9 times as fast as the graded CPU, but only 13% faster than
+  four cores.
 
 ---
 
@@ -307,7 +311,10 @@ only summarises them, and where the two disagree the spec wins.
 
 The tutorial's structure is kept: an HLS IP with an AXI-Lite slave on `M_AXI_HPM0_FPD` at
 `0xA0000000`, an AXI master to `S_AXI_HP0_FPD` (`S_AXI_HP1_FPD` later, #24), and PL clock 0 from the
-PS at `SOC_PL_MHZ` (section 9.1). Since 2026-11-13 the grader can load a kernel module and a device
+PS at `SOC_PL_MHZ` (section 9.1). #16 measured that HP1 alone reaches the DDR ceiling (3.84 GB/s at
+250 MHz and above) while HP0 stops at 3.56 to 3.71 GB/s, and that a second port adds nothing once one
+port runs at 250 MHz; so the GEMV's one master should move to HP1, and a faster PL clock is worth more
+than a second port (section 9.1). Since 2026-11-13 the grader can load a kernel module and a device
 tree overlay with the bitstream (section 13). So a small driver of ours, `soc_accel.ko` (#64), owns the
 device's memory: it gives `llama-server` physically contiguous buffers from CMA, as many as the
 weights need, and maps the registers. Everything else (building jobs, polling, fallback) stays in the HAL, in user space.
@@ -559,6 +566,11 @@ B_read  = min(MAC width * f_pl, HP port rate * ports, DDR rate)
 ```
 
 - Calibrate with B2 (bandwidth), co-simulation cycle counts, and per-op timers in the HAL.
+- Measured terms of `B_read` (#16, `soc/model/ddr_bandwidth.csv`) [M]: HP port rate = 16 bytes x
+  `f_pl` (1.60, 2.40, 3.00 GB/s at 100, 150, 187.5 MHz); DDR rate 3.84 GB/s (HP1; HP0 3.56 at 250 MHz,
+  3.71 at 300 MHz); two ports together 3.20, 3.46, 3.50 GB/s at 100, 150, 187.5 MHz and 3.79 to 3.80
+  above, so the `ports` factor is only worth it below 250 MHz. Model M's 309 MiB per token then takes
+  135 ms at 2.40 GB/s (today's GEMV, 150 MHz), 108 ms at 3.00 GB/s (187.5 MHz) and 84 ms at 3.84 GB/s.
 - Validate by predicting tok/s for a configuration before measuring it. A prediction off by more
   than 20% means the model is missing a term.
 - Use it for three things: the MRD claim (300 MHz, one core), choosing the next optimization, and the
