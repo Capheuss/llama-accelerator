@@ -95,7 +95,7 @@ foreach f {vendor library name version} {
     if {![regexp "<spirit:$f>(\[^<\]+)</spirit:$f>" $xml -> v($f)]} { error "no spirit:$f in $ip_repo/component.xml" }
 }
 set vlnv "$v(vendor):$v(library):$v(name):$v(version)"
-puts "build.tcl: IP $vlnv from $ip_repo, output $name, PL clock $pl_mhz MHz, master ports HP[join $mports { HP}]"
+puts "build.tcl: IP $vlnv from $ip_repo, output $name, PL clock $pl_mhz MHz, HP1 $hp1"
 
 # --- project and block design ---------------------------------------------------------------
 set_param board.repoPaths [list $boards]
@@ -156,6 +156,7 @@ if {[llength $masters] > [llength $mports]} {
     error "$vlnv has [llength $masters] m_axi interfaces but SOC_MASTER_PORTS names [llength $mports] HP port(s): $mports (SOC_HP1=1 adds HP1)"
 }
 
+puts "build.tcl: master ports HP[join $mports { HP}][expr {$direct ? {, direct (no SmartConnect)} : {}}]"
 # Enable the HP ports, at 128 bits, before automation connects them: HPn is S_AXI_GP(n + 2).
 # Master i goes to the i-th listed port; a listed port without a master stays unconnected.
 set hp_ports {}
