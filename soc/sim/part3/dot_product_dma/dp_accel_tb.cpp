@@ -11,7 +11,6 @@
 #include <unordered_map>
 #include <vector>
 using namespace sc_core;
-#include "soc/interconnect/iconnect.h"
 
 extern "C" float accel_reference(int, const int8_t *, const int8_t *,
                                   const uint16_t *, const uint16_t *);
@@ -60,7 +59,7 @@ SC_MODULE(Testbench) {
         tlm::tlm_generic_payload transaction;
         unsigned char enabled = 0xff;
         transaction.set_command(command);
-        transaction.set_address(ACCEL_BASE + offset);
+        transaction.set_address(offset);
         transaction.set_data_ptr(data);
         transaction.set_data_length(length);
         transaction.set_streaming_width(width ? width : length);
@@ -765,21 +764,19 @@ struct Test : sc_module {
 struct PioSetup {
     std::unique_ptr<DpAccel> pio_accel;
     std::unique_ptr<DpAccelDma> dma_accel;
-    iconnect<1,1> bus;
     pio_suite::Testbench test;
     sc_signal<bool> irq;
     PioSetup(const char *name, bool dma_model)
-        : bus(sc_gen_unique_name("pio_bus")), test(name), irq(sc_gen_unique_name("pio_irq")) {
+        : test(name), irq(sc_gen_unique_name("pio_irq")) {
         test.irq(irq);
-        test.socket.bind(*bus.t_sk[0]);
         if (dma_model) {
             dma_accel.reset(new DpAccelDma("dma_pio_accelerator"));
             dma_accel->irq(irq);
-            bus.memmap(ACCEL_BASE, ACCEL_MAP_SIZE-1, ADDRMODE_RELATIVE, -1, dma_accel->socket);
+            test.socket.bind(dma_accel->socket);
         } else {
             pio_accel.reset(new DpAccel("pio_accelerator"));
             pio_accel->irq(irq);
-            bus.memmap(ACCEL_BASE, ACCEL_MAP_SIZE-1, ADDRMODE_RELATIVE, -1, pio_accel->socket);
+            test.socket.bind(pio_accel->socket);
         }
     }
 };

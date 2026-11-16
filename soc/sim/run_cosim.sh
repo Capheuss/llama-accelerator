@@ -14,7 +14,9 @@ image=${COSIM_IMAGE:-llama-soc-cosim:2020.2-course-qemu}
 container_name=${COSIM_CONTAINER:-llama-cosim-$user_name}
 podman_root=${PODMAN_ROOT:-/var/tmp/podman-$user_name/overlay-storage}
 podman_runroot=${PODMAN_RUNROOT:-/var/tmp/podman-$user_name/overlay-run}
-model_url=https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_0.gguf
+http_port=${SIM_HTTP_PORT:-$((18000 + $(id -u) % 10000))}
+model_url=https://huggingface.co/afrideva/Tinystories-gpt-0.1-3m-GGUF/resolve/3cad9ac61b9fa06f2647b6b77d38640bfa1766aa/tinystories-gpt-0.1-3m.Q8_0.gguf
+model_sha256=146003d05fdde06675dc2ee6102c067c356a12de7402b85f10f10bdbb2c6d353
 socket_path=$sim_work/tmp/qemu-rport-_amba@0_cosim@0
 
 podman_cmd=(podman --root "$podman_root" --runroot "$podman_runroot" \
@@ -29,11 +31,12 @@ Environment overrides:
   LLAMA_CLI      ARM llama-cli (default: /misc/scratch/$user_name/llama-arm/bin/llama-cli)
   DMA_DRIVER     Guest driver (default: repository driver)
   SIM_WORK       Scratch run directory (default: /misc/scratch/$user_name/soc-sim/podman-cosim)
+  SIM_HTTP_PORT  Loopback artifact-server port (default: $http_port)
   QEMU_BOOT      Course qemu-boot script
     QEMU_SYSROOT   Course QEMU 2022.2 sysroot (default: /misc/linuxws/.../x86_64-petalinux-linux)
 
 Run "start" in terminal 1. In terminal 2, run "systemc". In the guest, download
-the staged files from http://10.0.2.2:8000, load the driver, and run
+the staged files from http://10.0.2.2:$http_port, load the driver, and run
 hal_transcript_test.sh. Use "stop" to remove the Podman container afterwards.
 EOF
 }
@@ -45,6 +48,8 @@ die() {
 
 prepare() {
     [[ $(uname -m) == x86_64 ]] || die "run on an x86_64 host"
+    [[ $http_port =~ ^[0-9]+$ && $http_port -ge 1 && $http_port -le 65535 ]] || \
+        die "SIM_HTTP_PORT must be an integer from 1 to 65535"
     command -v podman >/dev/null || die "podman is required"
     [[ -x "$qemu_boot" ]] || die "qemu-boot is not executable: $qemu_boot"
     [[ -x "$qemu_sysroot/lib/ld-linux-x86-64.so.2" ]] || die "QEMU sysroot loader not found: $qemu_sysroot"
@@ -99,16 +104,20 @@ prepare() {
     printf 'Downloading TinyStories inside %s...\n' "$container_name"
     "${podman_cmd[@]}" exec "$container_name" wget -q --show-progress \
         -O /home/xilinx/stage/model.gguf "$model_url"
+    "${podman_cmd[@]}" exec "$container_name" sh -c \
+        'printf "%s  %s\n" "$1" /home/xilinx/stage/model.gguf | sha256sum -c -' \
+        sh "$model_sha256"
     "${podman_cmd[@]}" exec -d "$container_name" sh -lc \
-        'cd /home/xilinx/stage && exec python3 -m http.server 8000 --bind 0.0.0.0 >/tmp/cosim-http.log 2>&1'
+        "cd /home/xilinx/stage && exec python3 -m http.server $http_port --bind 127.0.0.1 >/tmp/cosim-http.log 2>&1"
 }
 
 start() {
     prepare
     printf 'QEMU workdir: %s\n' "$sim_work"
+    printf 'Guest artifact URL: http://10.0.2.2:%s\n' "$http_port"
     printf 'In terminal 2, start SystemC with: %s systemc\n' "$0"
-    exec "${podman_cmd[@]}" exec -it --env "QEMU_SYSROOT=$qemu_sysroot" \
-        "$container_name" bash /home/xilinx/qemu-boot-container.sh --cosim "$quantum"
+    # exec "${podman_cmd[@]}" exec -it --env "QEMU_SYSROOT=$qemu_sysroot" \
+    #     "$container_name" bash /home/xilinx/qemu-boot-container.sh --cosim "$quantum"
 
 }
 

@@ -50,20 +50,25 @@ soc/sim/run_cosim.sh systemc
 
 The first command builds the Podman image if needed, copies the writable `.wic`
 into scratch, starts the artifact server, and downloads TinyStories inside the
-container with `wget`. On this NFS-backed host, the script uses a local overlay
-store under `/var/tmp/podman-$USER`; keep those Podman paths the same in both
-terminals. The course's 2022.2 QEMU runs on the host. The custom SystemC model
-runs in Podman, and both use the same scratch remote-port socket. This pair was
-smoke-tested through guest kernel boot; the guest login and HAL transcript test
-remain to be run.
+container with `wget`. The model URL is pinned to revision
+`3cad9ac61b9fa06f2647b6b77d38640bfa1766aa`, and the script verifies its
+SHA-256 before serving it. The server listens only on loopback and defaults to a
+per-user port; set `SIM_HTTP_PORT` if that port is already occupied. On this
+NFS-backed host, the script uses a local overlay store under
+`/var/tmp/podman-$USER`; keep those Podman paths the same in both terminals. The
+course's 2022.2 QEMU runs on the host. The custom SystemC model runs in Podman,
+and both use the same scratch remote-port socket. This pair was smoke-tested
+through guest kernel boot; the guest login and HAL transcript test remain to be
+run.
 
 At the PetaLinux guest prompt, download the staged files, load the module, and
 run the HAL transcript comparison:
 
 ```sh
 cd /home/petalinux
+port=12345 # Replace with the port printed by run_cosim.sh.
 for file in llama-cli dp_accel_dma.ko model.gguf hal_transcript_test.sh; do
-  wget -q "http://10.0.2.2:8000/$file"
+  wget -q "http://10.0.2.2:$port/$file"
 done
 chmod +x llama-cli hal_transcript_test.sh
 sudo insmod dp_accel_dma.ko
