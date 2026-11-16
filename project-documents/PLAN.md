@@ -313,8 +313,10 @@ The tutorial's structure is kept: an HLS IP with an AXI-Lite slave on `M_AXI_HPM
 `0xA0000000`, an AXI master to `S_AXI_HP0_FPD` (`S_AXI_HP1_FPD` later, #24), and PL clock 0 from the
 PS at `SOC_PL_MHZ` (section 9.1). #16 measured that HP1 alone reaches the DDR ceiling (3.84 GB/s at
 250 MHz and above) while HP0 stops at 3.56 to 3.71 GB/s, and that a second port adds nothing once one
-port runs at 250 MHz; so the GEMV's one master should move to HP1, and a faster PL clock is worth more
-than a second port (section 9.1). Since 2026-11-13 the grader can load a kernel module and a device
+port runs at 250 MHz. Below 250 MHz the two ports are within 1.3% (equal at 150 MHz), so the GEMV's
+master is worth moving to HP1 once the port runs at 250 MHz or above; #75 tracks that move and the
+`build.tcl` option it needs. A faster PL clock is worth more than a second port (section 9.1). Why HP0
+is slower near the ceiling (perhaps the DisplayPort controller sharing its DDR port) is not confirmed. Since 2026-11-13 the grader can load a kernel module and a device
 tree overlay with the bitstream (section 13). So a small driver of ours, `soc_accel.ko` (#64), owns the
 device's memory: it gives `llama-server` physically contiguous buffers from CMA, as many as the
 weights need, and maps the registers. Everything else (building jobs, polling, fallback) stays in the HAL, in user space.

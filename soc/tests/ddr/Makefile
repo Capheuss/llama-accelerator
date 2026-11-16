@@ -1,6 +1,7 @@
 # DDR read test (#16).
 #   make check    host: ddr_test against the ddr_reader kernel in C simulation (ddr_dev_stub.cpp), then
-#                 once with a planted address skew, which must fail every checksum
+#                 once with a planted address skew, which must fail every checksum, and once with --load
+#                 killed mid-run, whose child must not outlive it
 #   make ARM=1    board binary bin/arm/ddr_test (driver backend, ../accel/accel_dev_board.c)
 DDR_DIR   := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SOC_DIR   := $(abspath $(DDR_DIR)/../..)
@@ -58,6 +59,13 @@ check: $(BIN)/ddr_test
 	@grep -E '^[0-9]+ checksum jobs' $(BIN)/skew.log | tail -1
 	@! grep -q '^PASS' $(BIN)/skew.log || { echo "FAIL: a skewed checksum passed"; exit 1; }
 	@echo "planted fault caught: RESULT: PASS"
+	@echo "== --load child: SIGKILL ddr_test mid-run; no copy of it may be left (it would hold /dev/soc_accel)"
+	@$(BIN)/ddr_test --mb 40 --chunk 16 --repeat 64 --load > $(BIN)/load.log 2>&1 & p=$$!; \
+		sleep 1; kill -9 $$p; wait $$p 2>/dev/null; sleep 0.5; \
+		c=$$(sed -n 's/^CPU load: pid \([0-9]*\).*/\1/p' $(BIN)/load.log); \
+		[ -n "$$c" ] || { echo "FAIL: the load child never started"; exit 1; }; \
+		if kill -0 $$c 2>/dev/null; then kill -9 $$c; echo "FAIL: the --load child $$c outlived ddr_test"; exit 1; fi
+	@echo "load child gone with its parent: RESULT: PASS"
 endif
 
 clean:

@@ -51,7 +51,10 @@ Bitstreams (both masters wired, `SOC_HP1=1`, all timing met), built from `520eb5
 uncommitted sources: `ddr_b256_100` (sha256 `14fbe81b…`), `ddr_b16_150` (`3bf9a6b7…`),
 `ddr_b64_150` (`99614be7…`), `ddr_b256_150` (`673378c6…`), `ddr_b256_187p5` (`374aafd0…`),
 `ddr_b256_250` (`04d01bf6…`, WNS +0.409 ns), `ddr_b256_300` (`f1e9df38…`, WNS +0.368 ns). The reader
-uses 4,242 LUTs, 5,495 registers, 29 BRAM tiles and no DSPs at 300 MHz.
+uses 4,242 LUTs, 5,495 registers, 29 BRAM tiles and no DSPs at 300 MHz. Those sources are what
+`a9816a23d` committed, so rebuilding from it with `soc/hls/ddr_reader/README.md`'s command
+reproduces the design and its timing; not the hashes, since a bitstream embeds its build time. The
+bitstreams are test IP and are not in `soc/overlay/`.
 
 Long reads (64 MiB per port, or the 700 MiB stream), GB/s from the cycle counter, the same in both
 modes to within 0.3%:
@@ -63,6 +66,11 @@ modes to within 0.3%:
 | 187.5 MHz | 2.96 | 3.00 | 3.50 | 3.00 |
 | 250 MHz | 3.56 | 3.84 | 3.79 | 4.00 |
 | 300 MHz | 3.71 | 3.84 | 3.80 | 4.80 |
+
+CPU sequential read, GB/s, the median of 5 wall-time runs (`gbps_wall_median`). The CPU has no
+cycle counter here and its wall time includes the scheduler, so the median is the fair figure; the
+best runs are 1 to 4% higher (1.31 to 1.32, 3.41 to 3.49 and 0.82). The PL figures above use the cycle
+counter, whose best and median agree to 0.1%.
 
 | CPU sequential read | 1 thread | 4 threads |
 | --- | ---: | ---: |
@@ -79,8 +87,14 @@ is the weaker port near the ceiling (3.56 against 3.84 GB/s at 250 MHz), possibl
 DDR controller port with the DisplayPort controller, which Xorg keeps reading (not confirmed). Burst
 length (16, 64 or 256 beats) changes nothing above 64 KiB, since 16 reads in flight hide the
 latency. CPU load costs a lone port 4% (MRD) to 9% (full mode), and two ports 1 to 2%. The graded CPU
-(one core at 300 MHz) reads 0.79 GB/s, so the PL can read 4.9 times as fast. For the GEMV: move its
-master to HP1 and raise its clock. At 187.5 MHz (timing closes, WNS +0.559 ns) one port gives
-3.00 GB/s, 25% more than at 150 MHz. The full 3.84 GB/s needs the port at 250 MHz: either the whole
-IP at 250 MHz, or the core at 187.5 MHz consuming 20.5 bytes per cycle behind a clock and width
-converter.
+(one core at 300 MHz) reads 0.79 GB/s, so the PL can read 4.9 times as fast.
+
+For the GEMV, the clock matters first and the port second. At the clocks it has run at so far the two
+ports are within 1.3% (2.40 and 2.40 GB/s at 150 MHz, 2.96 and 3.00 at 187.5 MHz); the 8% gap
+appears only at 250 MHz and above, so HP1 is worth moving to once the port runs that fast. A faster
+clock pays at once: one port gives 3.00 GB/s at 187.5 MHz, 25% more than at 150 MHz. The GEMV IP
+itself, rebuilt from `dev` at 187.5 MHz (HLS clock 5.333 ns, build `gemv_187p5`; this is the GEMV's
+figure, not the reader's, which closes at +1.664 ns), meets timing at WNS +0.559 ns and passes #18's
+board test bit-exact in MRD mode (#75). The full 3.84 GB/s needs the port at 250 MHz: the whole IP at
+250 MHz, or the core at 187.5 MHz consuming 20.5 bytes per cycle behind a clock and width converter.
+Both, and the move to HP1, are #75.

@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -61,6 +62,8 @@ static int    g_repeat = 5, g_load;
 static FILE * g_csv;
 static const char * g_label = "";
 static uint32_t     g_burst, g_outstanding;
+static pid_t        g_load_pid = -1; /* the --load child, killed on every exit path */
+static int          g_skipped;
 
 static uint64_t word_at(uint64_t a) {
     return (a ^ 0x5A5A5A5A00000000ull) * 0x9E3779B97F4A7C15ull;
@@ -134,7 +137,16 @@ static int run_job(range_t r0, range_t r1, result_t * res) {
     return 0;
 }
 
+static void stop_load(void) {
+    if (g_load_pid > 0) {
+        kill(g_load_pid, SIGKILL);
+        waitpid(g_load_pid, NULL, 0);
+        g_load_pid = -1;
+    }
+}
+
 static void die_timeout(void) {
+    stop_load();
     printf("%d checks, %d failed\nRESULT: FAIL (timeout)\n", g_checks, g_fail + 1);
     exit(1);
 }
@@ -146,6 +158,13 @@ static range_t rng(int i, size_t off, size_t len) {
 
 /* One checksum job: port 0 reads (i0, off0, len0) and port 1 (i1, off1, len1); len 0 leaves it idle. */
 static void check(const char * what, int i0, size_t off0, size_t len0, int i1, size_t off1, size_t len1) {
+    /* A range past its buffer's end would read memory nobody filled (and index past page_sum). */
+    if (off0 + len0 > bufs[i0].b.size || off1 + len1 > bufs[i1].b.size) {
+        g_skipped++;
+        printf("skip %-28s buffer %d (%zu B) or %d (%zu B) too small\n", what, i0, bufs[i0].b.size, i1,
+               bufs[i1].b.size);
+        return;
+    }
     result_t r;
     if (run_job(rng(i0, off0, len0), rng(i1, off1, len1), &r) < 0) {
         die_timeout();
@@ -191,8 +210,8 @@ static void checksums(void) {
     for (int i = 0; i < nbufs; i++) {
         total += bufs[i].b.size;
     }
-    printf("%d checksum jobs over %d buffers (%zu MiB, every buffer whole on each port), %d failed\n", g_checks,
-           nbufs, total / MIB, g_fail);
+    printf("%d checksum jobs over %d buffers (%zu MiB, every buffer whole on each port), %d failed, %d skipped\n",
+           g_checks, nbufs, total / MIB, g_fail, g_skipped);
 }
 
 static int cmp_u64(const void * a, const void * b) {
@@ -282,7 +301,7 @@ static void bandwidth(void) {
         measure("burst", "both", len, 1, &p, &q);
     }
     /* The whole allocation once, one job per buffer: one port, then each buffer split over both. */
-    range_t s0[MAX_BUFS], s1[MAX_BUFS], z[MAX_BUFS];
+    range_t s0[MAX_BUFS] = { { 0, 0 } }, s1[MAX_BUFS] = { { 0, 0 } }, z[MAX_BUFS] = { { 0, 0 } };
     size_t  total = 0;
     const int n   = nbufs < 64 ? nbufs : 64;
     for (int i = 0; i < n; i++) {
@@ -369,8 +388,14 @@ static void cpu_bandwidth(void) {
 }
 
 static pid_t start_load(void) {
-    const pid_t pid = fork();
+    const pid_t parent = getpid();
+    const pid_t pid    = fork();
     if (pid == 0) {
+        /* Die with ddr_test whatever ends it (timeout, signal, crash): the child holds a copy of the
+         * /dev/soc_accel fd and mappings, and a stray one keeps rmmod soc_accel from working. */
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent) {
+            _exit(1);
+        }
         const size_t n = 32 * (size_t) MIB;
         char *       x = malloc(n), *y = malloc(n);
         if (!x || !y) {
@@ -422,6 +447,8 @@ int main(int argc, char ** argv) {
     if (g_repeat < 1 || g_repeat > 64 || mb < 4 || chunk < 4) {
         usage(argv[0]);
     }
+    /* Every buffer a multiple of 4 MiB, the smallest the halving tries: no tiny last piece. */
+    mb = (mb + 3) / 4 * 4;
     setvbuf(stdout, NULL, _IOLBF, 0);
     g_cpus = (int) sysconf(_SC_NPROCESSORS_ONLN);
     FILE * f = fopen("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "r");
@@ -516,16 +543,14 @@ int main(int argc, char ** argv) {
     accel_mb();
     printf("fill: %zu MiB in %.2f s\n", placed / MIB, (now_us() - t0) / 1e6);
 
-    pid_t load = -1;
     if (g_load) {
-        load = start_load();
-        printf("CPU load: pid %d copying 64 MiB back and forth\n", (int) load);
+        g_load_pid = start_load();
+        printf("CPU load: pid %d copying 64 MiB back and forth\n", (int) g_load_pid);
     }
     checksums();
     bandwidth();
-    if (load > 0) {
-        kill(load, SIGKILL);
-        waitpid(load, NULL, 0);
+    if (g_load_pid > 0) {
+        stop_load();
         g_load = 0; /* the CPU measurement below runs without it */
     }
     if (cpu) {
@@ -534,6 +559,7 @@ int main(int argc, char ** argv) {
     if (g_csv) {
         fclose(g_csv);
     }
-    printf("\n%d checksum jobs, %d failed\nRESULT: %s\n", g_checks, g_fail, g_fail ? "FAIL" : "PASS");
+    printf("\n%d checksum jobs, %d failed, %d skipped\nRESULT: %s\n", g_checks, g_fail, g_skipped,
+           g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }
