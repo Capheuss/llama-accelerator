@@ -1,0 +1,25 @@
+/* Compile-time check: the register map Vitis HLS generated (xsoc_gemv_hw.h) equals soc_accel_regs.h.
+ * run_hls.tcl compiles this after synthesis, with the generated driver directory on the include path. */
+#include "soc_accel_regs.h"
+#include "xsoc_gemv_hw.h"
+
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_AP_CTRL == SOC_ACCEL_AP_CTRL, "AP_CTRL");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_GIE == SOC_ACCEL_GIE, "GIE");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_IER == SOC_ACCEL_IER, "IER");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_ISR == SOC_ACCEL_ISR, "ISR");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_AP_RETURN == SOC_ACCEL_AP_RETURN, "AP_RETURN");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_ROWS_DATA == SOC_ACCEL_ROWS, "ROWS");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_COLS_DATA == SOC_ACCEL_COLS, "COLS");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_W_ADDR_DATA == SOC_ACCEL_W_ADDR, "W_ADDR");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_ACT_ADDR_DATA == SOC_ACCEL_ACT_ADDR, "ACT_ADDR");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_RES_ADDR_DATA == SOC_ACCEL_RES_ADDR, "RES_ADDR");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_CT_ADDR_DATA == SOC_ACCEL_CT_ADDR, "CT_ADDR");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_CT_LEN_DATA == SOC_ACCEL_CT_LEN, "CT_LEN");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_FLAGS_DATA == SOC_ACCEL_FLAGS, "FLAGS");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_VECS_DATA == SOC_ACCEL_VECS, "VECS");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_HW_VERSION_DATA == SOC_ACCEL_HW_VERSION, "HW_VERSION");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_HW_VERSION_CTRL == SOC_ACCEL_HW_VERSION_CTRL, "HW_VERSION_CTRL");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_HW_CAPS_DATA == SOC_ACCEL_HW_CAPS, "HW_CAPS");
+_Static_assert(XSOC_GEMV_CONTROL_ADDR_HW_CAPS_CTRL == SOC_ACCEL_HW_CAPS_CTRL, "HW_CAPS_CTRL");
+_Static_assert(XSOC_GEMV_CONTROL_BITS_ROWS_DATA == 32 && XSOC_GEMV_CONTROL_BITS_FLAGS_DATA == 32 &&
+               XSOC_GEMV_CONTROL_BITS_VECS_DATA == 32, "32-bit arguments");

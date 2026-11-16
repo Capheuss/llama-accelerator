@@ -1,10 +1,13 @@
 # Standalone accelerator test (#18).
-#   make check [VECTORS=<dir>]   host: accel_test against the HLS kernel in C simulation (accel_dev_stub.cpp)
+#   make check [VECTORS=<dir>] [GEMV=<kernel dir>]   host: accel_test against the HLS kernel in C simulation
+#                                (accel_dev_stub.cpp); GEMV defaults to soc/hls/gemv (v1)
 #   make ARM=1                    board binary bin/arm/accel_test (driver backend, accel_dev_board.c)
 ACCEL_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SOC_DIR   := $(abspath $(ACCEL_DIR)/../..)
 GOLDEN    := $(SOC_DIR)/golden
-GEMV      := $(SOC_DIR)/hls/gemv
+# The kernel the host stub runs: v1 by default; GEMV=$(SOC_DIR)/hls/gemv_v2 for v2 (#75). The board
+# binary is the same for both.
+GEMV      ?= $(SOC_DIR)/hls/gemv
 DRIVER    := $(SOC_DIR)/driver
 XILINX    ?= /usr/local/packages/Xilinx_2022.2
 HLS_INC   ?= $(XILINX)/Vitis_HLS/2022.2/include
@@ -23,9 +26,6 @@ CFLAGS     ?= -std=c11 -O2 -Wall -Wextra -Werror
 CXXFLAGS   ?= -std=c++14 -O2 -Wall
 # Kept apart so a command-line CFLAGS cannot drop them: unfused FP for the golden model, the sysroot.
 REQ_CFLAGS := -ffp-contract=off $(SYSROOT) -I$(ACCEL_DIR) -I$(GOLDEN)
-# #75 experiment switches for the host stub's kernel, e.g. GEMV_DEFS="-DSOC_GEMV_RES_MODE=2" (soc_gemv.h).
-# The board binary needs none: it reads the result layout from HW_CAPS.
-GEMV_DEFS  ?=
 
 .PHONY: all check clean
 all: $(BIN)/accel_test
@@ -47,10 +47,10 @@ $(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o
 	$(CC) $(SYSROOT) $^ -lm -o $@
 else
 $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(GEMV)/soc_gemv.h | $(BIN)
-	$(CXX) $(CXXFLAGS) $(GEMV_DEFS) -ffp-contract=off -I$(ACCEL_DIR) -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
+	$(CXX) $(CXXFLAGS) -ffp-contract=off -I$(ACCEL_DIR) -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
 
 $(BIN)/soc_gemv.o: $(GEMV)/soc_gemv.cpp $(GEMV)/soc_gemv.h | $(BIN)
-	$(CXX) -std=c++14 -O2 $(GEMV_DEFS) -ffp-contract=off -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
+	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
 
 $(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(BIN)/gemv_q8_0.o
 	$(CXX) $^ -lm -o $@

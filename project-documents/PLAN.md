@@ -297,9 +297,9 @@ only summarises them, and where the two disagree the spec wins.
 - **Throughput target:** one block (32 MACs) per cycle, 3.2 GMAC/s at 100 MHz, already at or above what one
   HP port can deliver. v1 (#12) does one block per two cycles. Width beyond 32 only pays with a second read
   port.
-- **v2 (#75), measured on the board [M]:** the same core at 250 MHz, its master wired straight to HP1 (no
-  SmartConnect, `build.tcl` `SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1`), with coalesced result writes
-  (`SOC_GEMV_RES_MODE=1`: 64 beats of each vector collected on chip, then one burst per vector). v1's writer
+- **v2 (#75, `soc/hls/gemv_v2/`), measured on the board [M]:** the same core at 250 MHz, its master wired
+  straight to HP1 (no SmartConnect, `build.tcl` `SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1`), with coalesced
+  result writes (64 beats of each vector collected on chip, then one burst per vector). v1's writer
   sends one single-beat write per beat, scattered across the vectors' arrays when `vecs` > 1; at 187.5 MHz
   and above those writes, not the reads, set the speed. v2 reads **3.81 GB/s** with one vector (99% of the
   3.84 GB/s DDR ceiling, #16) and 95 to 98% of that with 2 to 8; model M's output matrix takes 16.5 ms

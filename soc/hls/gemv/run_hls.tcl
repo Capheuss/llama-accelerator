@@ -8,7 +8,6 @@
 #   HLS_OUT       project directory              (default /misc/scratch/$USER/soc-design/hls-gemv)
 #   HLS_STEPS     any of csim csynth cosim export (default all four)
 #   HLS_VECTORS   directory of test-vector files for C simulation (soc/golden/dump_vectors.py)
-#   HLS_DEFS      #75 experiment switches for kernel and testbench, e.g. "-DSOC_GEMV_RES_MODE=1" (soc_gemv.h)
 #
 # Co-simulation runs five times: the quick set (all checks, scaled-down rows), and one 64-row job each
 # at 64, 896 and 4,864 columns with one vector and at 896 columns with 8 vectors, for cycles per row.
@@ -28,8 +27,6 @@ if {[info exists ::env(HLS_OUT)] && $::env(HLS_OUT) ne ""} {
 }
 set steps    [env_or HLS_STEPS "csim csynth cosim export"]
 set vectors  [env_or HLS_VECTORS ""]
-set defs     [env_or HLS_DEFS ""]
-puts "run_hls: clock $clock_ns ns, defines '$defs'"
 
 set src    [file dirname [file normalize [info script]]]
 set golden [file normalize [file join $src ../../golden]]
@@ -40,8 +37,8 @@ open_project -reset soc_gemv
 set_top soc_gemv
 # -ffp-contract=off on the kernel too: C simulation must not fuse (part + d16) * s into old + t,
 # and this flow then builds the same thing as the Makefile.
-add_files [file join $src soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden $defs"
-add_files -tb [file join $src tb_soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden $defs"
+add_files [file join $src soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
+add_files -tb [file join $src tb_soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
 # The golden model is built with gcc and linked in: its CPU-order variants call fmaf, which the
 # Vitis HLS clang cannot compile. The HLS order (soc_gemv_hw) needs no FMA either way.
 set golden_obj [file join $out gemv_q8_0.o]

@@ -168,16 +168,6 @@ static void report(int ok, const char * what, const job_t * j, double us, const 
 
 /* Runs one job and checks it. Weights go at a random 16-byte aligned offset in the weight buffer,
  * activations at the start of the I/O buffer and the result arrays right after them (INTERFACE.md 4.2). */
-/* #75 experiment: HW_CAPS bit 5 (reserved in soc_accel_regs.h) marks an IP built with interleaved
- * results, (row r, vector v) at float r * vecs + v (soc/hls/gemv/soc_gemv.h, SOC_GEMV_RES_MODE 2).
- * Read from the probe, so one binary checks every build; v1 and INTERFACE.md leave it 0. */
-#define EXP_CAP_RES_INTERLEAVED (1u << 5)
-static int g_res_interleaved;
-
-static size_t res_index(uint32_t rows, uint32_t vecs, uint32_t v, uint32_t r) {
-    return g_res_interleaved ? (size_t) r * vecs + v : (size_t) SOC_GEMV_RES_STRIDE(rows) * v + r;
-}
-
 static void run_job(const char * what, const job_t * j) {
     const uint32_t rb = SOC_ACCEL_RECORD_BYTES(j->cols);
     const uint64_t span = soc_accel_span_bytes(j->rows, j->cols);
@@ -221,25 +211,20 @@ static void run_job(const char * what, const job_t * j) {
         float    gv = 0, wv = 0;
         for (uint32_t v = 0; v < j->vecs; v++) {
             for (uint32_t r = 0; r < j->rows; r++) {
-                const size_t i = (size_t) SOC_GEMV_RES_STRIDE(j->rows) * v + r; /* golden layout */
-                const size_t g = res_index(j->rows, j->vecs, v, r);              /* this IP's layout */
-                if (memcmp(got + 4 * g, &want[i], 4) != 0) {
+                const size_t i = (size_t) SOC_GEMV_RES_STRIDE(j->rows) * v + r;
+                if (memcmp(got + 4 * i, &want[i], 4) != 0) {
                     if (bad++ == 0) {
                         first_v = v;
                         first_r = r;
-                        memcpy(&gv, got + 4 * g, 4);
+                        memcpy(&gv, got + 4 * i, 4);
                         wv = want[i];
                     }
                 }
             }
         }
-        /* Interleaved results end at the beat holding the last one; the rest of the result area, which
-         * the per-vector layout would use, must stay untouched too. */
-        const size_t used = g_res_interleaved ? (size_t) SOC_ACCEL_ROUND_UP(4u * j->rows * j->vecs, SOC_ACCEL_ALIGN)
-                                              : rbytes;
         int guard_ok = 1;
-        for (size_t k = used; k < rbytes + GUARD_BYTES; k++) {
-            guard_ok &= got[k] == GUARD;
+        for (uint32_t k = 0; k < GUARD_BYTES; k++) {
+            guard_ok &= got[rbytes + k] == GUARD;
         }
         const int act_ok = memcmp(iobuf.cpu, j->a, abytes) == 0;
         const size_t edge = span < 16 ? (size_t) span : 16;
@@ -505,11 +490,7 @@ static void probe(void) {
     const int ok = ret == SOC_ACCEL_OK && ver == SOC_ACCEL_VERSION && !(caps & SOC_ACCEL_CAP_XLATE) &&
                    SOC_ACCEL_CAP_NACC_LOG2(caps) == SOC_ACCEL_NACC_LOG2 &&
                    SOC_ACCEL_CAP_MAX_VECS(caps) == SOC_ACCEL_MAX_VECS &&
-                   SOC_ACCEL_CAP_MAX_BLOCKS(caps) == SOC_ACCEL_MAX_BLOCKS && (caps & 0xC0u) == 0;
-    g_res_interleaved = (caps & EXP_CAP_RES_INTERLEAVED) != 0;
-    if (g_res_interleaved) {
-        printf("probe: HW_CAPS bit 5 set: EXPERIMENTAL interleaved results (#75), checked at r * vecs + v\n");
-    }
+                   SOC_ACCEL_CAP_MAX_BLOCKS(caps) == SOC_ACCEL_MAX_BLOCKS && (caps & 0xE0u) == 0;
     job_t j = { 0, 0, 0, NULL, NULL };
     report(ok, "probe: HW_VERSION, HW_CAPS", &j, us, ok ? "" : "does not match soc_accel_regs.h");
     if (!ok) {

@@ -25,8 +25,6 @@
 #define MAX_SBEATS  (SOC_ACCEL_SCALE_BYTES(SOC_ACCEL_MAX_COLS) / BEAT_BYTES) /* scale beats per record */
 #define SCALES_PER_BEAT 8u
 #define SCALE_S_DEPTH   (MAX_SBEATS + 4)
-/* Mode 1 flushes for up to vecs x SOC_GEMV_CR_BEATS cycles; the results arriving meanwhile wait here. */
-#define SOC_GEMV_RES_S_DEPTH (SOC_GEMV_RES_MODE == 1 ? NVEC * SOC_GEMV_CR_BEATS : 64)
 
 /* One value per vector, moved between stages as one stream element. */
 struct vec_f {
@@ -262,7 +260,6 @@ COMBINE:
 /* Results arrive row by row, vecs per row. Array v is at rbase + v * rsb beats (INTERFACE.md section 3.4).
  * Four rows of every vector are gathered, then written as one beat per vector: vecs reads per row, plus
  * vecs writes per 4 rows. Bytes past 4 * rows in the last beat of an array are written as 0. */
-#if SOC_GEMV_RES_MODE == 0
 static void write_results(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, hls::stream<float> & res_s) {
     const uint32_t rsb   = (rows + 3) / 4;
     const uint32_t total = rows * vecs + rsb * vecs;
@@ -307,90 +304,6 @@ WRITE_R:
     }
 }
 
-#elif SOC_GEMV_RES_MODE == 1
-/* Same layout as mode 0, written in bursts (#75). With vecs > 1, mode 0 writes one beat into each
- * vector's array every 4 rows: consecutive beats megabytes apart, each its own single-beat write.
- * Here the results of up to SOC_GEMV_CR_BEATS beats (4 rows each) of every vector are collected on
- * chip, then each vector's piece is written as one burst. res_s is deep enough to keep the upstream
- * stages running during a flush (vecs x SOC_GEMV_CR_BEATS cycles). */
-static void write_results(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, hls::stream<float> & res_s) {
-    const uint32_t    rsb = (rows + 3) / 4;
-    static soc_beat_t cbuf[NVEC][SOC_GEMV_CR_BEATS];
-#pragma HLS ARRAY_PARTITION variable = cbuf complete dim = 1
-    float stage[NVEC][4];
-#pragma HLS ARRAY_PARTITION variable = stage complete dim = 0
-CHUNK:
-    for (uint32_t c = 0; c < rsb; c += SOC_GEMV_CR_BEATS) {
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 1024
-        const uint32_t nb   = rsb - c < SOC_GEMV_CR_BEATS ? rsb - c : (uint32_t) SOC_GEMV_CR_BEATS;
-        const uint32_t r0   = 4 * c;
-        const uint32_t nrow = rows - r0 < 4 * nb ? rows - r0 : 4 * nb;
-        uint32_t       q = 0, v = 0, b = 0;
-    FILL:
-        for (uint32_t i = 0; i < nrow * vecs; i++) {
-#pragma HLS PIPELINE II = 1
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 2048
-            const float f = res_s.read();
-            stage[v][q]   = f;
-            if (v + 1 == vecs) {
-                v = 0;
-                if (q == 3 || r0 + 4 * b + q + 1 == rows) {
-                    for (uint32_t u = 0; u < NVEC; u++) {
-#pragma HLS UNROLL
-                        soc_beat_t beat = 0;
-                        for (uint32_t t = 0; t < 4; t++) {
-#pragma HLS UNROLL
-                            const float x = u == vecs - 1 && t == q ? f : stage[u][t];
-                            beat(32 * t + 31, 32 * t) = t <= q ? float_bits(x) : ap_uint<32>(0);
-                        }
-                        cbuf[u][b] = beat;
-                    }
-                    b++;
-                    q = 0;
-                } else {
-                    q++;
-                }
-            } else {
-                v++;
-            }
-        }
-    FLUSH_V:
-        for (uint32_t u = 0; u < vecs; u++) {
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 8
-        FLUSH_B:
-            for (uint32_t k = 0; k < nb; k++) {
-#pragma HLS PIPELINE II = 1
-#pragma HLS LOOP_FLATTEN off
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 64
-                mem[rbase + u * rsb + c + k] = cbuf[u][k];
-            }
-        }
-    }
-}
-#elif SOC_GEMV_RES_MODE == 2
-/* EXPERIMENTAL layout (#75, not INTERFACE.md): (row r, vector v) at float r * vecs + v. res_s already
- * delivers results in that order, so the writer packs 4 per beat into one sequential burst stream. */
-static void write_results(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, hls::stream<float> & res_s) {
-    const uint32_t total = rows * vecs;
-    const uint32_t nbeat = (total + 3) / 4;
-WRITE_I:
-    for (uint32_t k = 0; k < nbeat; k++) {
-#pragma HLS PIPELINE II = 4
-#pragma HLS LOOP_TRIPCOUNT min = 1 max = 12000
-        soc_beat_t beat = 0;
-        for (uint32_t t = 0; t < 4; t++) {
-#pragma HLS UNROLL
-            if (4 * k + t < total) {
-                beat(32 * t + 31, 32 * t) = float_bits(res_s.read());
-            }
-        }
-        mem[rbase + k] = beat;
-    }
-}
-#else
-#    error "SOC_GEMV_RES_MODE must be 0, 1 or 2"
-#endif
-
 static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t vecs, uint32_t wbase, uint32_t rbase,
                      uint32_t sbeats, const soc_beat_t act_q[NVEC][MAX_VBEATS],
                      const float act_sc[NVEC][MAX_SBEATS * SCALES_PER_BEAT]) {
@@ -406,7 +319,7 @@ static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t vecs
 #pragma HLS STREAM variable = value_s depth = 64
 #pragma HLS STREAM variable = wsc_s depth = 32
 #pragma HLS STREAM variable = lane_s depth = 32
-#pragma HLS STREAM variable = res_s depth = SOC_GEMV_RES_S_DEPTH
+#pragma HLS STREAM variable = res_s depth = 64
     read_weights(mem, wbase, rows, sbeats, 2 * nb, scale_s, value_s);
     expand_scales(rows, nb, scale_s, wsc_s);
     mac(rows, nb, value_s, wsc_s, act_q, act_sc, lane_s);
@@ -419,7 +332,7 @@ uint32_t soc_gemv(soc_beat_t * mem,
                   uint32_t w_addr, uint32_t act_addr, uint32_t res_addr,
                   uint32_t ct_addr, uint32_t ct_len, uint32_t flags, uint32_t vecs,
                   uint32_t * hw_version, uint32_t * hw_caps) {
-#pragma HLS INTERFACE mode = m_axi port = mem offset = off bundle = gmem depth = SOC_GEMV_COSIM_BEATS max_read_burst_length = 256 max_write_burst_length = 256 num_read_outstanding = SOC_GEMV_RD_OUTSTANDING num_write_outstanding = 8
+#pragma HLS INTERFACE mode = m_axi port = mem offset = off bundle = gmem depth = SOC_GEMV_COSIM_BEATS max_read_burst_length = 256 max_write_burst_length = 256 num_read_outstanding = 8 num_write_outstanding = 8
 #pragma HLS INTERFACE mode = s_axilite port = rows
 #pragma HLS INTERFACE mode = s_axilite port = cols
 #pragma HLS INTERFACE mode = s_axilite port = w_addr

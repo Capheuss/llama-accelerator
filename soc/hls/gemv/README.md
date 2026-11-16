@@ -106,27 +106,3 @@ load of 7 more records (7 x 60 = 420 beats, before the row stream starts); the e
 overlap with the row stream. The row rate stays one 128-bit beat per
 cycle at every shape, so the weight read sets the speed, and a prefill job of 8 tokens does 8 times
 the MACs per weight byte of a decode job.
-
-## #75 experiment switches
-
-Compile-time, in `soc_gemv.h`; left unset they build v1 exactly (the `dev` IP, #73's bitstream):
-
-| Switch | Values |
-| --- | --- |
-| `SOC_GEMV_RES_MODE` | `0` v1 writer: one beat into each vector's array every 4 rows, a single-beat write each. `1` coalesced: the same layout, `SOC_GEMV_CR_BEATS` (64) beats of every vector collected on chip, then one burst per vector. `2` **experimental, not INTERFACE.md**: results interleaved, (row r, vector v) at float `r * vecs + v`, one sequential stream; `HW_CAPS` bit 5 is set |
-| `SOC_GEMV_RD_OUTSTANDING` | `num_read_outstanding` (v1: 8) |
-
-They reach the kernel and the testbench as `HLS_DEFS` (`run_hls.tcl`) or `GEMV_DEFS` (this Makefile
-and `soc/tests/accel`'s host stub). The board `accel_test` needs nothing: it reads bit 5 from the probe
-and checks either layout. The #75 builds, for example the 250 MHz GEMV on HP1 with coalesced writes:
-
-```sh
-S=/misc/scratch/$USER/soc-design
-HLS_CLOCK_NS=4 HLS_DEFS="-DSOC_GEMV_RES_MODE=1" HLS_STEPS="csynth export" HLS_OUT=$S/hls-gemv_250_hp1d_m1 \
-SOC_HLS_TCL=soc/hls/gemv/run_hls.tcl SOC_IP_REPO=$S/hls-gemv_250_hp1d_m1/soc_gemv/solution1/impl/ip \
-SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1 SOC_PL_MHZ=250 SOC_NAME=gemv_250_hp1d_m1 SOC_BUILD=$S/build-gemv_250_hp1d_m1 \
-SOC_OVERLAY=$S/gemv-bits soc/vivado/build.sh
-```
-
-Board results of every variant (MRD, #18's 618 jobs, all bit-exact) are in #75.
-

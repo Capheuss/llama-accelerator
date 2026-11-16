@@ -10,13 +10,10 @@ VITIS_HLS ?= $(XILINX)/Vitis_HLS/2022.2/bin/vitis_hls
 BIN      ?= $(GEMV_DIR)/bin
 VECTORS  ?=
 
-# #75 experiment switches, e.g. GEMV_DEFS="-DSOC_GEMV_RES_MODE=1" (soc_gemv.h); empty builds v1.
-GEMV_DEFS ?=
-CXXFLAGS := -std=c++14 -O2 -ffp-contract=off -I$(GEMV_DIR) -I$(GOLDEN) -I$(HLS_INC) $(GEMV_DEFS)
+CXXFLAGS := -std=c++14 -O2 -ffp-contract=off -I$(GEMV_DIR) -I$(GOLDEN) -I$(HLS_INC)
 CFLAGS   := -std=c11 -O2 -ffp-contract=off -I$(GOLDEN)
 
-.PHONY: csim quick hls clean FORCE
-FORCE:
+.PHONY: csim quick hls clean
 # A bare make runs the fast C simulation; without this the first rule ($(BIN)) would be the goal.
 .DEFAULT_GOAL := csim
 
