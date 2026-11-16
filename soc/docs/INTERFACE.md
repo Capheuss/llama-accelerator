@@ -379,6 +379,26 @@ gets about 1.75 s; model M's with one vector (60 MiB, 59 M MACs) about 0.75 s; a
 
 Using `S_AXI_HPC0_FPD` (coherent) instead is possible but needs PS and kernel setup. Not planned.
 
+### 6.4 HAL integration requirements (#19)
+
+When #19 replaces #13's Lab 3 stand-in backend with the register backend, it also brings the HAL hook and
+job builder onto this interface. These are requirements of that change, not optional cleanup:
+
+1. Move the hook from the top of `ggml_compute_forward_mul_mat` to the point in section 3.3, after the
+   barrier that follows ggml's `wdata` fill. Use ggml's Q8_0 activation there; do not quantise `src1` again
+   on thread 0. Enforce the one-plane eligibility rule `ne02 = ne03 = ne12 = ne13 = 1` before reading the
+   per-column `wdata` offsets.
+2. Reject `src0->extra != NULL` explicitly before reading or repacking weights. A repacked tensor normally
+   takes the extra-buffer dispatch before this hook, but the guard preserves the source-layout requirement
+   in section 3.2 if dispatch order changes.
+3. Remove the skeleton's private `SOC_ACCEL_MAX_NE00`. Take column, row and vector limits from
+   `soc_accel_regs.h` and the probed `HW_CAPS`, and build only jobs for which
+   `soc_accel_job_fits(rows, cols, vecs)` is true (section 4.2).
+4. Replace the model backend's CPU-order GEMV with the golden model's `soc_gemv_hw_job()` (#43). In
+   `SOC_ACCEL=validate`, compare both model-backend and device-backend results bit for bit with
+   `soc_gemv_hw_job()`. The tolerance in section 8 is only for comparisons with ggml's CPU result, whose
+   summation order differs; it must not hide an interface-numerics mismatch.
+
 ## 7. Errors and timeouts
 
 Hardware checks the job before any memory access, in the order 1, 2, 3, 6, 4, 5. The first failure ends the job
@@ -483,12 +503,14 @@ Expected agreement:
 | Comparison | Criterion |
 | --- | --- |
 | HLS C simulation and co-simulation against the golden model | Bit exact |
+| HAL validate mode (model or device backend) against `soc_gemv_hw_job()` | Bit exact |
 | Golden model or hardware against the CPU (`ggml_vec_dot_q8_0_q8_0`, any ARM or x86 path) | `abs(hw - cpu) <= 2 x (nb + 6) x 2^-24 x S` |
 | Golden model CPU orders against ggml built for the same target | Bit exact (see below) |
 
 `S = sum over blocks b of abs(dw_b x da_b) x sum over j of abs(w_bj x a_bj)`: every elementwise product,
 in absolute value, times its block scale. The golden model (#10, PR #43) implements this as
-`soc_gemv_row_abs_sum()` and `soc_gemv_close()` in `soc/golden/gemv_q8_0.h`; every later test uses them.
+`soc_gemv_row_abs_sum()` and `soc_gemv_close()` in `soc/golden/gemv_q8_0.h`; every later CPU comparison
+uses them. The HAL validation required by #19 uses the bit-exact golden comparison above instead.
 
 - The CPU sums in a different order and in smaller pieces: NEON and AVX2 turn per-lane partial
   integer sums into floats and scale each one, and the tiled and repack paths group differently again.
@@ -503,7 +525,7 @@ in absolute value, times its block scale. The golden model (#10, PR #43) impleme
   The factor 2 covers hardware and CPU erring in opposite directions.
 - It is checked against `S`, not `abs(res)`, because rows whose terms cancel to almost zero would
   fail any relative test. A wrong block or a dropped scale errs by about `abs(t_b)`, far above the bound.
-  Validate mode computes `S` alongside the CPU row.
+  CPU-comparison tests compute `S` alongside the CPU row.
 
 CPU rounding also depends on whether the compiler fused multiply and add. The golden model (#10) has each
 case as a parameter, and its test measured which one ggml uses [M: `soc/golden/test_gemv_q8_0.c` at
