@@ -5561,3 +5561,638 @@ gemv_250_hp1d_m2,250,HP1 direct,m2 interleaved,8722cefd,615,back-to-back,71,992,
 gemv_250_hp1d_m2,250,HP1 direct,m2 interleaved,8722cefd,616,back-to-back,465,928,2,1,124.6,3.701
 gemv_250_hp1d_m2,250,HP1 direct,m2 interleaved,8722cefd,617,back-to-back,134,512,6,1,22.9,3.184
 gemv_250_hp1d_m2,250,HP1 direct,m2 interleaved,8722cefd,618,back-to-back,31,544,1,1,7.2,2.556
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,1,probe: HW_VERSION HW_CAPS,0,0,0,1,1.2,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,2,error: XLATE (not built),4,64,1,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,3,next job after the error,9,896,2,1,5.4,1.588
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,4,error: reserved flag,4,64,1,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,5,next job after the error,9,896,2,1,5.1,1.704
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,6,error: cols 0,4,0,1,1,1.0,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,7,next job after the error,9,896,2,1,5.4,1.594
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,8,error: cols 48,4,48,1,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,9,next job after the error,9,896,2,1,4.9,1.781
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,10,error: cols 5152,4,5152,1,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,11,next job after the error,9,896,2,1,4.8,1.785
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,12,error: rows 2^24,16777216,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,13,next job after the error,9,896,2,1,5.4,1.591
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,14,error: vecs 0,4,64,0,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,15,next job after the error,9,896,2,1,4.9,1.781
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,16,error: vecs max + 1,4,64,9,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,17,next job after the error,9,896,2,1,5.4,1.588
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,18,error: W_ADDR + 8,4,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,19,next job after the error,9,896,2,1,4.9,1.763
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,20,error: ACT_ADDR + 4,4,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,21,next job after the error,9,896,2,1,5.4,1.591
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,22,error: RES_ADDR + 1,4,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,23,next job after the error,9,896,2,1,5.0,1.711
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,24,error: results past DDR top,5,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,25,next job after the error,9,896,2,1,4.9,1.781
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,26,error: weights past DDR top,2,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,27,next job after the error,9,896,2,1,4.9,1.778
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,28,error: activations past DDR top,4,64,2,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,29,next job after the error,9,896,2,1,4.8,1.781
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,30,order: FLAGS before COLS,4,48,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,31,next job after the error,9,896,2,1,5.4,1.597
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,32,order: COLS before ROWS,16777216,48,1,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,33,next job after the error,9,896,2,1,4.9,1.781
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,34,order: ROWS before VECS,16777216,64,0,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,35,next job after the error,9,896,2,1,5.4,1.594
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,36,order: VECS before ALIGN,4,64,0,1,0.9,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,37,next job after the error,9,896,2,1,5.0,1.714
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,38,order: ALIGN before RANGE,5,64,1,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,39,next job after the error,9,896,2,1,5.1,1.694
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,40,probe: no range or vecs check,0,0,0,1,0.8,0.000
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,41,baseline q/o,896,896,1,1,228.4,3.767
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,42,baseline q/o,896,896,8,1,242.9,3.541
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,43,baseline k/v,128,896,1,1,34.6,3.555
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,44,baseline k/v,128,896,8,1,40.3,3.046
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,45,baseline gate/up,4864,896,1,1,1229.6,3.798
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,46,baseline gate/up,4864,896,8,1,1290.6,3.618
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,47,baseline down,896,4864,1,1,1213.1,3.817
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,48,baseline down,896,4864,8,1,1234.9,3.750
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,49,baseline output,151936,896,1,1,38322.6,3.806
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,50,model M gate/up,2560,896,1,1,649.2,3.786
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,51,model M gate/up,2560,896,8,1,682.3,3.602
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,52,model M down,896,2560,1,1,640.3,3.806
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,53,model M down,896,2560,8,1,657.9,3.705
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,54,model M output,65536,896,1,1,16533.3,3.805
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,55,model M output,65536,896,7,1,17265.3,3.644
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,56,tinystories 64x64,64,64,1,1,3.7,1.388
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,57,tinystories 64x64,64,64,8,1,7.8,0.661
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,58,tinystories 192x64,192,64,1,1,6.6,2.331
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,59,tinystories 192x64,192,64,8,1,14.3,1.076
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,60,tinystories 256x64,256,64,1,1,8.4,2.453
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,61,tinystories 256x64,256,64,8,1,18.2,1.123
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,62,tinystories 64x256,64,256,1,1,6.8,2.579
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,63,tinystories 64x256,64,256,8,1,10.1,1.727
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,64,tinystories output,2048,64,1,1,50.3,3.255
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,65,tinystories output,2048,64,8,1,115.5,1.419
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,66,rows % 4 != 0,37,896,1,1,11.8,3.003
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,67,rows % 4 != 0,37,896,2,1,12.4,2.862
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,68,rows % 4 != 0,37,896,3,1,13.0,2.734
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,69,rows % 4 != 0,37,896,4,1,13.0,2.732
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,70,rows % 4 != 0,37,896,5,1,13.6,2.616
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,71,rows % 4 != 0,37,896,6,1,14.7,2.410
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,72,rows % 4 != 0,37,896,7,1,15.3,2.320
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,73,rows % 4 != 0,37,896,8,1,15.9,2.234
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,74,32 columns,5,32,1,1,1.9,0.124
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,75,5120 columns,3,5120,1,1,7.8,2.106
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,76,5120 columns,2,5120,8,1,17.6,0.616
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,77,int8 -128,300,896,1,1,78.2,3.684
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,78,one row,1,896,1,1,2.5,0.382
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,79,edge: scale pairs x extreme values,13,192,1,1,2.6,1.052
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,80,edge: scale pairs x extreme values,13,192,1,1,2.7,1.017
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,81,edge: scale pairs x extreme values,13,192,1,1,2.5,1.073
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,82,edge: scale pairs x extreme values,13,192,1,1,2.7,1.001
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,83,edge: scale pairs x extreme values,13,192,1,1,2.6,1.040
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,84,edge: scale pairs x extreme values,13,192,1,1,2.7,1.013
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,85,edge: scale pairs x extreme values,13,192,1,1,2.6,1.052
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,86,edge: scale pairs x extreme values,13,192,1,1,2.6,1.020
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,87,edge: scale pairs x extreme values,13,192,1,1,3.1,0.869
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,88,edge: scale pairs x extreme values,13,192,1,1,2.5,1.077
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,89,edge: scale pairs x extreme values,13,192,1,1,2.7,1.005
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,90,edge: scale pairs x extreme values,13,192,1,1,2.6,1.048
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,91,edge: scale pairs x extreme values,13,192,1,1,2.7,1.005
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,92,edge: scale pairs multi-vector,13,192,8,1,4.8,0.560
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,93,edge: scale pairs multi-vector,13,192,5,1,4.3,0.633
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,94,edge: every FP16 subnormal,2048,32,1,1,32.8,2.999
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,95,qwen2.5-0.5b-instruct-q8_0.blk.0.attn_k.weight.bin,64,896,1,1,18.8,3.266
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,96,qwen2.5-0.5b-instruct-q8_0.blk.0.attn_output.weight.bin,64,896,1,1,18.2,3.370
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,97,qwen2.5-0.5b-instruct-q8_0.blk.0.attn_q.weight.bin,64,896,1,1,18.8,3.264
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,98,qwen2.5-0.5b-instruct-q8_0.blk.0.attn_v.weight.bin,64,896,1,1,18.8,3.263
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,99,qwen2.5-0.5b-instruct-q8_0.blk.0.ffn_down.weight.bin,64,4864,1,1,90.2,3.665
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,100,qwen2.5-0.5b-instruct-q8_0.blk.0.ffn_gate.weight.bin,64,896,1,1,18.2,3.370
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,101,qwen2.5-0.5b-instruct-q8_0.blk.0.ffn_up.weight.bin,64,896,1,1,18.2,3.370
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,102,qwen2.5-0.5b-instruct-q8_0.blk.23.attn_k.weight.bin,64,896,1,1,18.3,3.359
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,103,qwen2.5-0.5b-instruct-q8_0.blk.23.attn_output.weight.bin,64,896,1,1,18.4,3.335
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,104,qwen2.5-0.5b-instruct-q8_0.blk.23.attn_q.weight.bin,64,896,1,1,18.8,3.261
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,105,qwen2.5-0.5b-instruct-q8_0.blk.23.attn_v.weight.bin,64,896,1,1,18.6,3.303
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,106,qwen2.5-0.5b-instruct-q8_0.blk.23.ffn_down.weight.bin,64,4864,1,1,90.4,3.659
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,107,qwen2.5-0.5b-instruct-q8_0.blk.23.ffn_gate.weight.bin,64,896,1,1,18.4,3.346
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,108,qwen2.5-0.5b-instruct-q8_0.blk.23.ffn_up.weight.bin,64,896,1,1,18.4,3.343
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,109,qwen2.5-0.5b-instruct-q8_0.output.weight.bin,64,896,1,1,18.2,3.372
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,110,tinystories-gpt-0.1-3m.Q8_0.blk.0.attn_output.weight.bin,64,64,1,1,3.7,1.391
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,111,tinystories-gpt-0.1-3m.Q8_0.blk.0.attn_qkv.weight.bin,64,64,1,1,3.3,1.542
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,112,tinystories-gpt-0.1-3m.Q8_0.blk.0.ffn_down.weight.bin,64,256,1,1,7.2,2.428
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,113,tinystories-gpt-0.1-3m.Q8_0.blk.0.ffn_up.weight.bin,64,64,1,1,3.7,1.391
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,114,tinystories-gpt-0.1-3m.Q8_0.blk.7.attn_output.weight.bin,64,64,1,1,3.7,1.384
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,115,tinystories-gpt-0.1-3m.Q8_0.blk.7.attn_qkv.weight.bin,64,64,1,1,3.7,1.391
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,116,tinystories-gpt-0.1-3m.Q8_0.blk.7.ffn_down.weight.bin,64,256,1,1,7.2,2.425
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,117,tinystories-gpt-0.1-3m.Q8_0.blk.7.ffn_up.weight.bin,64,64,1,1,3.7,1.388
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,118,tinystories-gpt-0.1-3m.Q8_0.output.weight.bin,64,64,1,1,3.7,1.388
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,119,back-to-back,100,896,1,1,27.6,3.484
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,120,back-to-back,294,608,4,1,56.1,3.440
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,121,back-to-back,156,32,4,1,7.2,1.046
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,122,back-to-back,201,32,4,1,8.3,1.157
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,123,back-to-back,361,992,4,1,106.7,3.571
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,124,back-to-back,36,1024,8,1,16.6,2.352
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,125,back-to-back,136,352,7,1,19.7,2.648
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,126,back-to-back,230,96,7,1,15.9,1.619
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,127,back-to-back,256,128,4,1,14.7,2.501
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,128,back-to-back,387,224,8,1,35.2,2.638
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,129,back-to-back,197,896,5,1,56.1,3.373
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,130,back-to-back,101,288,4,1,12.4,2.602
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,131,back-to-back,385,544,8,1,71.4,3.191
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,132,back-to-back,252,832,1,1,61.9,3.649
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,133,back-to-back,466,64,2,1,14.1,2.635
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,134,back-to-back,292,416,1,1,36.9,3.549
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,135,back-to-back,424,224,1,1,30.2,3.375
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,136,back-to-back,176,64,2,1,7.2,1.966
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,137,back-to-back,372,256,6,1,35.1,2.882
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,138,back-to-back,74,832,3,1,20.9,3.174
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,139,back-to-back,334,1024,4,1,101.5,3.581
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,140,back-to-back,28,832,7,1,11.8,2.121
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,141,back-to-back,455,416,5,1,61.3,3.325
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,142,back-to-back,476,384,1,1,54.9,3.607
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,143,back-to-back,137,64,4,1,7.8,1.414
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,144,back-to-back,135,832,6,1,38.0,3.182
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,145,back-to-back,413,32,8,1,26.4,0.752
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,146,back-to-back,56,64,4,1,4.9,0.912
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,147,back-to-back,384,544,5,1,67.4,3.374
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,148,back-to-back,141,384,6,1,21.1,2.775
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,149,back-to-back,512,160,1,1,26.5,3.402
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,150,back-to-back,272,768,1,1,60.7,3.656
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,151,back-to-back,350,704,4,1,75.3,3.497
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,152,back-to-back,13,800,8,1,8.4,1.336
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,153,back-to-back,430,256,4,1,36.8,3.175
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,154,back-to-back,224,992,2,1,65.7,3.601
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,155,back-to-back,340,736,5,1,77.9,3.422
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,156,back-to-back,256,672,5,1,54.9,3.358
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,157,back-to-back,412,768,1,1,91.6,3.672
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,158,back-to-back,275,256,8,1,28.7,2.605
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,159,back-to-back,140,704,5,1,32.8,3.212
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,160,back-to-back,239,320,7,1,29.3,2.867
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,161,back-to-back,378,928,6,1,107.9,3.474
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,162,back-to-back,425,768,1,1,93.3,3.717
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,163,back-to-back,60,640,3,1,14.2,2.917
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,164,back-to-back,121,768,5,1,31.0,3.182
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,165,back-to-back,373,832,2,1,91.6,3.650
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,166,back-to-back,345,32,1,1,6.6,2.513
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,167,back-to-back,21,480,8,1,7.8,1.386
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,168,back-to-back,182,544,7,1,35.1,3.067
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,169,back-to-back,170,192,6,1,14.8,2.397
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,170,back-to-back,124,128,5,1,9.0,1.988
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,171,back-to-back,247,64,3,1,9.5,2.078
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,172,back-to-back,270,608,2,1,50.3,3.522
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,173,back-to-back,222,448,1,1,30.5,3.499
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,174,back-to-back,35,352,2,1,6.6,2.039
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,175,back-to-back,435,992,2,1,124.2,3.700
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,176,back-to-back,499,64,4,1,17.7,2.262
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,177,back-to-back,247,960,4,1,72.4,3.492
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,178,back-to-back,41,544,7,1,11.8,2.053
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,179,back-to-back,217,448,4,1,32.2,3.235
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,180,back-to-back,376,224,5,1,31.4,2.878
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,181,back-to-back,415,480,8,1,66.7,3.186
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,182,back-to-back,322,448,4,1,46.7,3.310
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,183,back-to-back,351,672,8,1,77.0,3.282
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,184,back-to-back,133,288,2,1,14.2,3.003
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,185,back-to-back,461,160,6,1,30.5,2.664
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,186,back-to-back,131,832,6,1,36.9,3.183
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,187,back-to-back,469,736,7,1,107.9,3.409
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,188,back-to-back,300,160,6,1,21.1,2.496
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,189,back-to-back,391,704,1,1,80.4,3.656
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,190,back-to-back,187,160,1,1,11.0,2.989
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,191,back-to-back,121,160,1,1,7.8,2.748
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,192,back-to-back,487,224,6,1,40.4,2.897
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,193,back-to-back,167,480,2,1,25.8,3.315
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,194,back-to-back,11,640,6,1,6.6,1.147
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,195,back-to-back,493,32,8,1,30.4,0.777
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,196,back-to-back,503,896,2,1,131.1,3.682
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,197,back-to-back,364,448,8,1,56.7,3.081
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,198,back-to-back,160,928,5,1,47.4,3.349
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,199,back-to-back,108,608,4,1,22.9,3.096
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,200,back-to-back,299,448,3,1,42.1,3.410
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,201,back-to-back,149,928,5,1,44.4,3.327
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,202,back-to-back,440,480,4,1,66.0,3.415
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,203,back-to-back,126,672,5,1,29.0,3.129
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,204,back-to-back,254,928,5,1,73.5,3.427
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,205,back-to-back,384,192,2,1,25.3,3.158
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,206,back-to-back,129,512,5,1,23.5,2.990
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,207,back-to-back,102,352,2,1,13.0,3.015
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,208,back-to-back,110,352,1,1,13.6,3.110
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,209,back-to-back,369,736,1,1,78.8,3.673
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,210,back-to-back,298,416,5,1,41.6,3.212
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,211,back-to-back,121,576,2,1,22.9,3.298
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,212,back-to-back,507,416,4,1,67.1,3.383
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,213,back-to-back,345,960,3,1,97.4,3.626
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,214,back-to-back,477,448,4,1,67.1,3.411
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,215,back-to-back,493,896,1,1,127.0,3.725
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,216,back-to-back,76,832,2,1,20.6,3.312
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,217,back-to-back,12,96,1,1,2.5,0.533
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,218,back-to-back,136,960,8,1,44.4,3.135
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,219,back-to-back,475,128,6,1,27.5,2.484
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,220,back-to-back,86,768,6,1,24.1,2.918
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,221,back-to-back,490,608,5,1,93.1,3.454
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,222,back-to-back,269,192,8,1,25.0,2.242
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,223,back-to-back,186,672,2,1,38.6,3.469
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,224,back-to-back,450,96,7,1,26.9,1.871
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,225,back-to-back,18,128,2,1,3.1,0.839
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,226,back-to-back,12,1024,4,1,7.2,1.823
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,227,back-to-back,271,544,1,1,45.0,3.565
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,228,back-to-back,164,1024,8,1,55.5,3.215
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,229,back-to-back,263,928,5,1,75.4,3.459
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,230,back-to-back,370,384,7,1,49.9,3.085
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,231,back-to-back,443,160,1,1,23.5,3.320
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,232,back-to-back,53,416,8,1,11.8,2.009
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,233,back-to-back,114,576,3,1,22.3,3.190
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,234,back-to-back,92,352,3,1,13.0,2.718
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,235,back-to-back,344,928,4,1,96.2,3.547
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,236,back-to-back,388,576,3,1,69.0,3.510
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,237,back-to-back,432,704,7,1,96.3,3.374
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,238,back-to-back,201,128,2,1,10.7,2.712
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,239,back-to-back,53,736,4,1,14.9,2.785
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,240,back-to-back,320,352,4,1,37.5,3.278
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,241,back-to-back,250,768,7,1,61.6,3.314
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,242,back-to-back,435,864,4,1,113.1,3.569
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,243,back-to-back,77,896,3,1,23.2,3.185
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,244,back-to-back,133,1024,8,1,46.5,3.112
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,245,back-to-back,140,640,6,1,31.0,3.104
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,246,back-to-back,479,448,3,1,66.0,3.486
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,247,back-to-back,58,96,8,1,7.4,0.883
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,248,back-to-back,318,160,1,1,17.6,3.173
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,249,back-to-back,395,832,3,1,98.5,3.591
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,250,back-to-back,334,256,2,1,28.1,3.229
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,251,back-to-back,69,416,3,1,11.5,2.683
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,252,back-to-back,159,224,2,1,13.0,2.937
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,253,back-to-back,249,608,7,1,51.4,3.178
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,254,back-to-back,449,992,8,1,137.5,3.447
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,255,back-to-back,138,992,5,1,44.1,3.308
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,256,back-to-back,446,928,7,1,127.6,3.466
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,257,back-to-back,101,288,1,1,10.9,2.968
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,258,back-to-back,252,384,3,1,31.9,3.291
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,259,back-to-back,494,128,5,1,27.0,2.638
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,260,back-to-back,465,480,1,1,65.4,3.642
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,261,back-to-back,38,640,8,1,12.4,2.107
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,262,back-to-back,89,736,8,1,25.2,2.767
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,263,back-to-back,256,800,8,1,67.7,3.267
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,264,back-to-back,156,224,4,1,14.2,2.644
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,265,back-to-back,247,288,8,1,29.0,2.728
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,266,back-to-back,194,320,2,1,21.1,3.230
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,267,back-to-back,353,512,2,1,54.3,3.535
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,268,back-to-back,115,576,2,1,22.3,3.218
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,269,back-to-back,467,160,2,1,26.4,3.116
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,270,back-to-back,211,960,1,1,59.0,3.664
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,271,back-to-back,310,128,7,1,22.9,1.950
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,272,back-to-back,377,800,6,1,95.0,3.427
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,273,back-to-back,420,576,7,1,79.3,3.303
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,274,back-to-back,422,480,2,1,60.9,3.550
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,275,back-to-back,175,864,3,1,47.0,3.459
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,276,back-to-back,75,576,7,1,18.2,2.568
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,277,back-to-back,389,992,3,1,113.7,3.613
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,278,back-to-back,221,32,2,1,6.0,1.762
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,279,back-to-back,34,160,7,1,6.0,0.994
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,280,back-to-back,399,992,5,1,119.0,3.541
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,281,back-to-back,202,1024,1,1,60.1,3.654
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,282,back-to-back,201,928,4,1,57.8,3.450
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,283,back-to-back,506,32,7,1,27.5,0.882
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,284,back-to-back,87,864,7,1,27.5,2.933
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,285,back-to-back,159,352,5,1,21.1,2.889
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,286,back-to-back,210,576,1,1,36.9,3.556
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,287,back-to-back,168,192,8,1,16.5,2.120
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,288,back-to-back,401,448,3,1,56.1,3.433
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,289,back-to-back,168,448,7,1,27.5,2.929
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,290,back-to-back,92,864,1,1,24.6,3.465
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,291,back-to-back,467,960,8,1,138.1,3.462
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,292,back-to-back,193,512,7,1,34.6,3.039
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,293,back-to-back,10,448,2,1,3.7,1.283
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,294,back-to-back,327,768,4,1,76.5,3.490
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,295,back-to-back,509,608,6,1,98.0,3.408
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,296,back-to-back,292,864,5,1,78.4,3.456
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,297,back-to-back,466,224,4,1,36.3,3.078
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,298,back-to-back,394,352,1,1,42.3,3.580
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,299,back-to-back,54,672,2,1,13.0,2.991
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,300,back-to-back,2,64,2,1,2.1,0.077
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,301,back-to-back,274,544,1,1,45.6,3.559
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,302,back-to-back,379,32,3,1,11.3,1.617
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,303,back-to-back,457,384,6,1,59.6,3.192
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,304,back-to-back,70,128,8,1,8.3,1.208
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,305,back-to-back,379,608,2,1,69.5,3.580
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,306,back-to-back,160,32,2,1,4.9,1.580
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,307,back-to-back,228,224,5,1,20.0,2.740
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,308,back-to-back,55,832,8,1,19.4,2.541
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,309,back-to-back,45,704,7,1,14.2,2.381
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,310,back-to-back,307,736,1,1,65.9,3.654
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,311,back-to-back,509,800,1,1,118.3,3.716
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,312,back-to-back,183,608,3,1,35.2,3.414
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,313,back-to-back,181,576,2,1,32.8,3.446
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,314,back-to-back,230,224,6,1,21.1,2.611
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,315,back-to-back,285,128,5,1,17.1,2.404
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,316,back-to-back,381,544,3,1,64.8,3.481
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,317,back-to-back,280,832,4,1,71.8,3.496
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,318,back-to-back,126,416,6,1,20.6,2.745
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,319,back-to-back,97,864,3,1,27.5,3.271
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,320,back-to-back,50,352,8,1,10.7,1.799
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,321,back-to-back,270,352,2,1,30.2,3.435
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,322,back-to-back,80,896,2,1,22.9,3.356
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,323,back-to-back,158,928,2,1,44.5,3.525
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,324,back-to-back,461,384,3,1,56.1,3.421
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,325,back-to-back,98,160,5,1,8.9,1.934
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,326,back-to-back,353,960,1,1,97.4,3.713
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,327,back-to-back,395,960,3,1,111.6,3.624
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,328,back-to-back,189,736,4,1,43.9,3.376
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,329,back-to-back,357,608,2,1,65.4,3.582
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,330,back-to-back,205,64,3,1,8.3,1.966
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,331,back-to-back,28,448,5,1,7.3,1.846
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,332,back-to-back,404,192,1,1,25.2,3.333
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,333,back-to-back,229,32,4,1,9.5,1.157
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,334,back-to-back,455,960,8,1,135.1,3.449
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,335,back-to-back,291,256,4,1,25.8,3.069
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,336,back-to-back,415,288,5,1,42.1,3.155
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,337,back-to-back,291,416,5,1,40.4,3.231
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,338,back-to-back,418,320,6,1,47.7,3.085
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,339,back-to-back,134,224,5,1,13.0,2.476
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,340,back-to-back,102,448,7,1,18.8,2.603
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,341,back-to-back,435,480,4,1,65.4,3.406
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,342,back-to-back,53,128,3,1,5.4,1.408
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,343,back-to-back,172,352,7,1,23.8,2.775
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,344,back-to-back,142,512,5,1,25.2,3.063
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,345,back-to-back,193,224,1,1,14.7,3.142
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,346,back-to-back,25,64,1,1,2.5,0.797
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,347,back-to-back,37,192,3,1,4.8,1.593
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,348,back-to-back,175,608,8,1,38.0,3.020
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,349,back-to-back,299,128,1,1,13.6,3.175
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,350,back-to-back,455,832,2,1,111.4,3.661
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,351,back-to-back,145,960,4,1,43.9,3.382
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,352,back-to-back,267,128,5,1,16.6,2.313
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,353,back-to-back,379,256,4,1,33.4,3.089
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,354,back-to-back,270,608,4,1,50.9,3.480
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,355,back-to-back,151,864,8,1,45.1,3.110
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,356,back-to-back,63,64,8,1,7.2,0.703
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,357,back-to-back,15,992,7,1,9.5,1.667
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,358,back-to-back,488,800,1,1,113.7,3.709
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,359,back-to-back,111,992,2,1,34.0,3.448
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,360,back-to-back,153,160,5,1,11.8,2.280
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,361,back-to-back,101,384,1,1,13.6,3.096
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,362,back-to-back,199,864,4,1,53.7,3.437
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,363,back-to-back,133,64,8,1,11.3,0.945
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,364,back-to-back,22,32,7,1,4.3,0.248
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,365,back-to-back,439,352,7,1,53.8,3.134
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,366,back-to-back,49,192,5,1,6.6,1.547
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,367,back-to-back,250,704,5,1,55.5,3.389
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,368,back-to-back,163,704,6,1,38.6,3.175
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,369,back-to-back,115,416,8,1,20.0,2.577
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,370,back-to-back,321,800,2,1,77.0,3.601
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,371,back-to-back,399,832,8,1,105.0,3.405
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,372,back-to-back,296,608,2,1,54.3,3.574
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,373,back-to-back,487,640,6,1,98.0,3.420
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,374,back-to-back,416,640,8,1,86.0,3.329
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,375,back-to-back,476,864,6,1,126.5,3.492
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,376,back-to-back,152,800,1,1,36.9,3.564
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,377,back-to-back,159,960,4,1,47.9,3.398
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,378,back-to-back,314,32,1,1,6.6,2.284
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,379,back-to-back,357,32,2,1,8.3,2.057
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,380,back-to-back,262,96,5,1,15.3,1.914
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,381,back-to-back,472,64,6,1,23.6,1.601
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,382,back-to-back,176,416,7,1,27.3,2.893
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,383,back-to-back,498,736,4,1,109.7,3.560
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,384,back-to-back,494,928,6,1,138.1,3.548
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,385,back-to-back,320,608,6,1,63.6,3.299
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,386,back-to-back,234,736,2,1,51.5,3.563
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,387,back-to-back,26,576,3,1,7.2,2.238
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,388,back-to-back,461,256,6,1,42.7,2.935
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,389,back-to-back,429,448,4,1,60.7,3.391
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,390,back-to-back,93,352,2,1,12.4,2.873
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,391,back-to-back,411,928,5,1,114.9,3.547
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,392,back-to-back,326,960,3,1,92.8,3.598
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,393,back-to-back,214,640,6,1,45.3,3.251
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,394,back-to-back,432,64,1,1,12.0,2.875
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,395,back-to-back,229,768,2,1,52.6,3.554
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,396,back-to-back,371,416,6,1,52.6,3.163
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,397,back-to-back,304,480,5,1,47.4,3.287
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,398,back-to-back,376,576,7,1,71.8,3.269
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,399,back-to-back,160,256,1,1,14.2,3.073
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,400,back-to-back,47,896,3,1,15.3,2.945
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,401,back-to-back,350,64,6,1,19.4,1.444
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,402,back-to-back,236,384,5,1,31.9,3.077
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,403,back-to-back,305,480,3,1,45.6,3.426
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,404,back-to-back,176,992,8,1,57.2,3.247
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,405,back-to-back,408,576,8,1,78.2,3.256
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,406,back-to-back,87,32,6,1,6.6,0.635
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,407,back-to-back,245,544,6,1,45.0,3.223
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,408,back-to-back,295,576,3,1,53.2,3.463
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,409,back-to-back,509,640,6,1,102.6,3.412
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,410,back-to-back,382,960,4,1,109.1,3.586
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,411,back-to-back,20,288,4,1,4.8,1.322
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,412,back-to-back,217,448,2,1,30.8,3.387
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,413,back-to-back,46,512,2,1,9.5,2.637
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,414,back-to-back,489,928,1,1,130.0,3.732
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,415,back-to-back,9,960,5,1,7.2,1.287
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,416,back-to-back,47,640,5,1,13.0,2.489
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,417,back-to-back,120,736,6,1,30.5,3.090
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,418,back-to-back,348,704,3,1,74.1,3.531
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,419,back-to-back,222,928,7,1,66.0,3.339
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,420,back-to-back,302,512,4,1,48.5,3.389
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,421,back-to-back,472,480,4,1,70.1,3.446
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,422,back-to-back,62,576,1,1,13.0,2.978
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,423,back-to-back,159,992,7,1,51.7,3.249
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,424,back-to-back,498,800,5,1,121.8,3.532
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,425,back-to-back,512,736,3,1,111.3,3.605
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,426,back-to-back,264,512,1,1,39.8,3.611
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,427,back-to-back,433,224,6,1,36.3,2.865
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,428,back-to-back,38,224,7,1,6.6,1.386
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,429,back-to-back,300,224,3,1,23.2,3.105
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,430,back-to-back,452,640,8,1,93.9,3.312
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,431,back-to-back,440,544,4,1,75.3,3.460
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,432,back-to-back,224,352,6,1,28.7,2.996
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,433,back-to-back,113,672,4,1,25.8,3.153
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,434,back-to-back,209,96,5,1,11.8,1.977
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,435,back-to-back,387,320,6,1,44.4,3.067
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,436,back-to-back,143,256,1,1,13.0,2.994
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,437,back-to-back,420,64,3,1,14.2,2.373
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,438,back-to-back,505,1024,4,1,151.5,3.627
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,439,back-to-back,261,736,5,1,60.7,3.370
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,440,back-to-back,45,704,8,1,15.0,2.257
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,441,back-to-back,316,96,5,1,17.1,2.073
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,442,back-to-back,334,672,2,1,67.1,3.582
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,443,back-to-back,73,768,2,1,18.8,3.167
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,444,back-to-back,295,576,1,1,51.4,3.582
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,445,back-to-back,324,672,6,1,70.0,3.331
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,446,back-to-back,490,224,5,1,39.5,2.980
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,447,back-to-back,443,832,4,1,111.0,3.575
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,448,back-to-back,213,992,2,1,62.5,3.601
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,449,back-to-back,337,352,1,1,37.2,3.482
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,450,back-to-back,456,736,8,1,105.5,3.388
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,451,back-to-back,48,32,5,1,4.4,0.521
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,452,back-to-back,212,128,1,1,10.7,2.864
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,453,back-to-back,96,896,2,1,27.5,3.347
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,454,back-to-back,397,448,4,1,56.4,3.380
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,455,back-to-back,337,992,6,1,102.0,3.487
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,456,back-to-back,179,608,1,1,33.4,3.520
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,457,back-to-back,23,672,5,1,8.3,1.988
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,458,back-to-back,86,352,6,1,13.6,2.437
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,459,back-to-back,341,192,4,1,24.6,2.880
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,460,back-to-back,3,864,1,1,3.1,0.898
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,461,back-to-back,399,832,5,1,101.5,3.523
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,462,back-to-back,463,416,1,1,57.8,3.588
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,463,back-to-back,270,128,1,1,12.4,3.130
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,464,back-to-back,66,320,4,1,9.5,2.433
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,465,back-to-back,55,448,2,1,10.1,2.619
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,466,back-to-back,145,416,8,1,24.0,2.702
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,467,back-to-back,81,864,5,1,25.2,2.980
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,468,back-to-back,492,128,6,1,28.4,2.493
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,469,back-to-back,225,704,3,1,49.1,3.448
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,470,back-to-back,460,160,4,1,28.1,2.879
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,471,back-to-back,156,672,7,1,36.3,3.097
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,472,back-to-back,252,224,8,1,24.1,2.509
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,473,back-to-back,480,992,2,1,137.6,3.685
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,474,back-to-back,452,352,7,1,56.0,3.097
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,475,back-to-back,241,64,8,1,17.1,1.130
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,476,back-to-back,158,160,5,1,12.4,2.243
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,477,back-to-back,194,416,4,1,27.6,3.155
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,478,back-to-back,498,320,4,1,53.2,3.298
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,479,back-to-back,194,160,6,1,14.8,2.315
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,480,back-to-back,237,640,5,1,49.1,3.319
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,481,back-to-back,352,832,3,1,87.7,3.594
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,482,back-to-back,247,544,2,1,41.5,3.523
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,483,back-to-back,154,640,7,1,34.5,3.069
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,484,back-to-back,34,256,1,1,4.3,2.170
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,485,back-to-back,88,96,7,1,8.3,1.182
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,486,back-to-back,272,576,1,1,47.3,3.586
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,487,back-to-back,128,480,6,1,22.6,2.902
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,488,back-to-back,412,928,3,1,112.5,3.632
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,489,back-to-back,391,480,3,1,57.8,3.463
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,490,back-to-back,256,288,1,1,24.1,3.406
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,491,back-to-back,82,576,5,1,18.2,2.808
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,492,back-to-back,385,160,7,1,27.6,2.459
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,493,back-to-back,425,128,1,1,19.4,3.153
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,494,back-to-back,421,768,3,1,95.7,3.590
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,495,back-to-back,450,736,3,1,98.1,3.596
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,496,back-to-back,127,384,3,1,17.6,2.993
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,497,back-to-back,471,192,3,1,31.1,3.155
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,498,back-to-back,376,288,3,1,36.4,3.309
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,499,back-to-back,1,960,7,1,5.4,0.189
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,500,back-to-back,358,864,3,1,92.2,3.605
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,501,back-to-back,394,384,4,1,49.7,3.300
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,502,back-to-back,359,32,3,1,10.7,1.615
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,503,back-to-back,387,128,6,1,23.2,2.406
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,504,back-to-back,75,192,1,1,6.6,2.367
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,505,back-to-back,43,352,3,1,7.2,2.287
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,506,back-to-back,404,608,1,1,72.4,3.662
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,507,back-to-back,71,416,8,1,14.2,2.248
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,508,back-to-back,279,928,3,1,77.0,3.593
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,509,back-to-back,295,448,4,1,43.3,3.273
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,510,back-to-back,185,1024,6,1,60.2,3.344
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,511,back-to-back,24,64,8,1,4.8,0.397
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,512,back-to-back,83,608,6,1,19.4,2.808
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,513,back-to-back,28,992,5,1,12.4,2.383
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,514,back-to-back,456,992,5,1,134.6,3.577
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,515,back-to-back,193,768,7,1,49.1,3.209
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,516,back-to-back,362,544,2,1,60.7,3.529
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,517,back-to-back,4,416,4,1,3.7,0.486
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,518,back-to-back,424,608,1,1,75.8,3.667
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,519,back-to-back,164,640,2,1,32.8,3.443
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,520,back-to-back,219,896,4,1,60.7,3.463
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,521,back-to-back,304,672,4,1,63.1,3.470
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,522,back-to-back,335,576,7,1,64.5,3.239
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,523,back-to-back,128,32,1,1,4.3,1.442
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,524,back-to-back,511,672,3,1,102.6,3.585
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,525,back-to-back,437,448,5,1,62.9,3.337
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,526,back-to-back,338,192,8,1,28.7,2.449
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,527,back-to-back,484,192,4,1,33.3,3.019
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,528,back-to-back,278,224,6,1,24.6,2.710
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,529,back-to-back,366,160,6,1,25.5,2.530
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,530,back-to-back,124,960,3,1,37.4,3.391
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,531,back-to-back,31,736,3,1,9.5,2.561
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,532,back-to-back,199,160,1,1,11.8,2.960
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,533,back-to-back,217,640,1,1,41.5,3.597
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,534,back-to-back,140,128,6,1,10.8,1.873
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,535,back-to-back,416,480,2,1,59.6,3.576
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,536,back-to-back,490,1024,1,1,142.2,3.749
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,537,back-to-back,138,864,3,1,38.0,3.369
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,538,back-to-back,289,64,3,1,10.7,2.167
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,539,back-to-back,182,512,8,1,33.5,2.956
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,540,back-to-back,154,256,5,1,15.9,2.633
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,541,back-to-back,90,512,8,1,19.0,2.571
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,542,back-to-back,420,576,2,1,73.0,3.592
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,543,back-to-back,298,352,4,1,35.8,3.194
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,544,back-to-back,488,416,8,1,69.5,3.146
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,545,back-to-back,376,864,7,1,102.1,3.419
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,546,back-to-back,74,544,5,1,15.9,2.755
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,547,back-to-back,404,960,2,1,112.5,3.677
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,548,back-to-back,452,384,1,1,52.6,3.577
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,549,back-to-back,383,1024,5,1,116.6,3.574
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,550,back-to-back,504,96,6,1,25.8,2.188
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,551,back-to-back,211,800,2,1,51.4,3.546
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,552,back-to-back,363,608,4,1,68.9,3.458
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,553,back-to-back,187,224,2,1,15.1,2.966
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,554,back-to-back,53,608,5,1,13.6,2.562
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,555,back-to-back,66,960,1,1,20.4,3.319
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,556,back-to-back,154,224,3,1,13.6,2.724
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,557,back-to-back,97,192,8,1,11.8,1.707
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,558,back-to-back,348,512,6,1,57.8,3.275
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,559,back-to-back,65,928,1,1,19.4,3.324
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,560,back-to-back,239,864,3,1,62.6,3.543
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,561,back-to-back,481,800,7,1,120.7,3.444
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,562,back-to-back,419,32,4,1,14.7,1.364
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,563,back-to-back,383,896,3,1,101.5,3.624
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,564,back-to-back,129,160,7,1,12.4,1.828
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,565,back-to-back,393,960,4,1,112.6,3.575
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,566,back-to-back,73,480,7,1,15.3,2.441
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,567,back-to-back,98,704,5,1,24.0,3.064
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,568,back-to-back,366,576,1,1,63.1,3.622
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,569,back-to-back,88,352,4,1,13.0,2.599
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,570,back-to-back,112,96,4,1,7.2,1.747
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,571,back-to-back,440,864,3,1,112.5,3.629
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,572,back-to-back,119,128,6,1,9.5,1.804
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,573,back-to-back,345,608,7,1,69.4,3.259
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,574,back-to-back,280,256,3,1,24.0,3.168
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,575,back-to-back,413,320,2,1,42.2,3.449
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,576,back-to-back,164,864,8,1,48.5,3.137
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,577,back-to-back,113,1024,2,1,35.7,3.445
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,578,back-to-back,364,832,8,1,96.9,3.367
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,579,back-to-back,79,64,4,1,5.4,1.166
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,580,back-to-back,11,32,5,1,3.1,0.170
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,581,back-to-back,35,672,3,1,10.1,2.500
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,582,back-to-back,183,96,5,1,10.8,1.905
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,583,back-to-back,486,256,1,1,38.0,3.477
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,584,back-to-back,218,96,2,1,10.1,2.425
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,585,back-to-back,83,384,5,1,13.6,2.546
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,586,back-to-back,489,928,3,1,132.9,3.650
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,587,back-to-back,289,1024,1,1,85.2,3.692
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,588,back-to-back,190,576,5,1,36.6,3.242
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,589,back-to-back,342,288,8,1,38.6,2.835
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,590,back-to-back,49,384,2,1,7.9,2.590
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,591,back-to-back,251,544,6,1,45.6,3.260
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,592,back-to-back,460,1024,7,1,143.0,3.500
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,593,back-to-back,226,224,8,1,21.8,2.491
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,594,back-to-back,249,896,4,1,68.3,3.501
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,595,back-to-back,269,736,1,1,58.4,3.612
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,596,back-to-back,110,960,1,1,32.2,3.498
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,597,back-to-back,298,512,5,1,49.1,3.303
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,598,back-to-back,368,128,7,1,25.2,2.101
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,599,back-to-back,449,608,6,1,87.5,3.367
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,600,back-to-back,301,128,6,1,20.0,2.170
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,601,back-to-back,84,448,4,1,14.7,2.739
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,602,back-to-back,378,832,1,1,91.6,3.699
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,603,back-to-back,228,896,3,1,61.9,3.538
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,604,back-to-back,187,736,1,1,41.3,3.553
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,605,back-to-back,429,800,3,1,103.2,3.591
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,606,back-to-back,212,352,8,1,29.1,2.801
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,607,back-to-back,427,832,6,1,110.2,3.472
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,608,back-to-back,182,992,3,1,54.9,3.499
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,609,back-to-back,67,928,1,1,20.0,3.325
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,610,back-to-back,283,960,7,1,85.2,3.403
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,611,back-to-back,352,1024,7,1,110.2,3.475
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,612,back-to-back,427,64,2,1,13.6,2.514
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,613,back-to-back,402,768,2,1,91.0,3.606
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,614,back-to-back,423,160,6,1,28.1,2.647
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,615,back-to-back,71,992,1,1,22.3,3.364
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,616,back-to-back,465,928,2,1,125.3,3.681
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,617,back-to-back,134,512,6,1,24.3,2.997
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,618,back-to-back,31,544,1,1,7.2,2.559
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,619,model M gate/up,2560,896,2,1,653.2,3.763
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,620,model M gate/up,2560,896,3,1,657.9,3.736
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,621,model M gate/up,2560,896,4,1,663.7,3.703
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,622,model M gate/up,2560,896,5,1,667.2,3.684
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,623,model M gate/up,2560,896,6,1,672.9,3.652
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,624,model M gate/up,2560,896,7,1,677.7,3.627
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,625,model M down,896,2560,2,1,642.2,3.795
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,626,model M down,896,2560,3,1,646.8,3.768
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,627,model M down,896,2560,4,1,648.0,3.761
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,628,model M down,896,2560,5,1,651.5,3.741
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,629,model M down,896,2560,6,1,652.7,3.734
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,630,model M down,896,2560,7,1,657.3,3.708
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,631,model M output,65536,896,2,1,16661.5,3.776
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,632,model M output,65536,896,3,1,16784.6,3.748
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,633,model M output,65536,896,4,1,16905.3,3.722
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,634,model M output,65536,896,5,1,17035.6,3.693
+gemv_v2,250,HP1 direct,m1 coalesced (soc/hls/gemv_v2),4c44d31e,635,model M output,65536,896,6,1,17149.3,3.669

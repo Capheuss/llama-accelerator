@@ -56,6 +56,12 @@ On the board in MRD mode, #18's case list, bit-exact; every job of every #75 var
 | gate/up, 8 vectors | 1,098 µs (2.24 GB/s) | 683 µs (3.60 GB/s) |
 | down, 8 vectors | 1,050 µs (2.32 GB/s) | 658 µs (3.70 GB/s) |
 
-3.81 GB/s is 99% of #16's ceiling. Multi-vector jobs reach 95 to 98% of single-vector throughput.
-Post-route: 22,522 LUTs (32%), 239 DSPs (66%), 26 BRAM tiles; WNS +0.090 ns at 250 MHz, a thin margin
-that any change to the core should recheck.
+The committed bitstream (`soc/overlay/gemv_v2.bit`, sha256 `4c44d31e…`, built from `e253144f1`, a
+clean tree) passed #18's case list on the board, 635 of 635 jobs bit-exact, in MRD mode
+(2026-11-16). Its single-vector jobs read 3.79 to 3.82 GB/s, 99% of #16's ceiling (peak 3.817). Model
+M's matrices at every vector count reach 95.1 to 99.7% of their single-vector rate (gate/up 95.1% at
+8, output 95.8% at 7, down 97.3% at 8). Co-simulation passes all five runs.
+
+Post-route at 250 MHz: 22,515 LUTs (31.9%), 29,337 registers (20.8%), 26 BRAM tiles (12.0%), 239 DSPs
+(66.4%); WNS +0.190 ns, WHS +0.009 ns. The margin is thin (an earlier build of the same design gave
++0.090 ns), so any change to the core should recheck timing at 250 MHz.
