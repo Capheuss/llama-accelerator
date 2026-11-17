@@ -4,7 +4,9 @@
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
 #include "ggml.h"
+#include "ggml-cpu.h"
 #include "soc_accel.h"
+#include "gemv_q8_0.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -39,9 +41,18 @@ static int failing_gemv(const void * w, size_t ws, int64_t rows, int64_t ne00, c
 }
 static const ggml_soc_accel_backend backend_corrupt = { "corrupt", 4864, NULL, corrupting_gemv };
 static const ggml_soc_accel_backend backend_fail    = { "fail",    4864, NULL, failing_gemv };
+static int near_gemv(const void * w, size_t ws, int64_t rows, int64_t ne00, const void * act, float * out) {
+    auto dot = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->vec_dot;
+    for (int64_t r = 0; r < rows; r++) {
+        dot((int) ne00, out + r, 0, (const char *) w + r * ws, 0, act, 0, 1);
+        out[r] *= 1.00005f;
+    }
+    return 0;
+}
+static const ggml_soc_accel_backend backend_near = { "near", 4864, NULL, near_gemv };
 
 static std::vector<float> run(ggml_backend_t be, const shape & s, ggml_type wtype, int64_t cols, int nth,
-                              ggml_soc_accel_mode mode, const ggml_soc_accel_backend * b = NULL) {
+                              ggml_soc_accel_mode mode, const ggml_soc_accel_backend * b = NULL, bool aligned = false) {
     api->set_mode(mode);
     api->set_backend(b);
     api->reset_stats();
@@ -60,6 +71,10 @@ static std::vector<float> run(ggml_backend_t be, const shape & s, ggml_type wtyp
     std::vector<float> wf(s.ne00 * s.rows), xf(s.ne00 * cols);
     for (auto & v : wf) v = (float) rand() / RAND_MAX - 0.5f;
     for (auto & v : xf) v = ((float) rand() / RAND_MAX - 0.5f) * 5.0f;
+    if (aligned) {
+        for (auto & v : wf) v = 1.0f;
+        for (auto & v : xf) v = 1.0f;
+    }
     std::vector<char> wq(ggml_nbytes(w));
     ggml_quantize_chunk(wtype, wf.data(), wq.data(), 0, s.rows, s.ne00, NULL);
     ggml_backend_tensor_set(w, wq.data(), 0, wq.size());
@@ -72,6 +87,21 @@ static std::vector<float> run(ggml_backend_t be, const shape & s, ggml_type wtyp
 
     std::vector<float> out(s.rows * cols);
     ggml_backend_tensor_get(y, out.data(), 0, ggml_nbytes(y));
+    if (wtype == GGML_TYPE_Q8_0 && mode == GGML_SOC_ACCEL_ON && b == NULL) {
+        std::vector<soc_q8_0_block> aq(s.ne00 / 32);
+        std::vector<uint8_t> ar(SOC_ACCEL_RECORD_BYTES(s.ne00)), wr(ar.size());
+        int bad = 0;
+        for (int64_t v = 0; v < cols; v++) {
+            ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->from_float(xf.data() + v * s.ne00, aq.data(), s.ne00);
+            soc_gemv_pack_row(s.ne00, aq.data(), ar.data());
+            for (int64_t r = 0; r < s.rows; r++) {
+                soc_gemv_pack_row(s.ne00, (const soc_q8_0_block *) (wq.data() + r * ggml_row_size(wtype, s.ne00)), wr.data());
+                float want = soc_gemv_row_hw(s.ne00, wr.data(), ar.data());
+                if (memcmp(&out[v * s.rows + r], &want, sizeof(float))) { bad++; }
+            }
+        }
+        CHECK(bad == 0, "%s model is not bit-exact against golden: %d rows", s.name, bad);
+    }
     ggml_backend_buffer_free(buf);
     ggml_free(ctx);
     return out;
@@ -86,6 +116,7 @@ static void expect_close(const std::vector<float> & a, const std::vector<float> 
 }
 
 int main() {
+    int distinct_models = 0;
     ggml_backend_t be = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
     ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(ggml_backend_get_device(be));
     api = (const ggml_soc_accel_api *) ggml_backend_reg_get_proc_address(reg, "ggml_backend_soc_accel_api");
@@ -97,6 +128,7 @@ int main() {
                 auto stock = run(be, s, GGML_TYPE_Q8_0, cols, nth, GGML_SOC_ACCEL_OFF);
 
                 auto hal = run(be, s, GGML_TYPE_Q8_0, cols, nth, GGML_SOC_ACCEL_ON);
+                if (memcmp(hal.data(), stock.data(), hal.size() * sizeof(float))) { distinct_models++; }
                 ggml_soc_accel_stats st; api->get_stats(&st);
                 expect_close(hal, stock, s.name);
                 CHECK(api->tensor_hits(s.name) == 1, "%s nth=%d: hook hits %lld", s.name, nth, (long long) api->tensor_hits(s.name));
@@ -109,12 +141,18 @@ int main() {
         }
     }
 
+    CHECK(distinct_models > 0, "fixtures do not distinguish golden hardware arithmetic from the CPU path");
+
     // the test must be able to fail: a corrupting backend is caught by validate mode
     const shape & small = shapes[0];
     auto stock = run(be, small, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_OFF);
     run(be, small, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_VALIDATE, &backend_corrupt);
     ggml_soc_accel_stats st; api->get_stats(&st);
     CHECK(corrupt_calls > 0 && st.bad_rows == 2 * small.rows, "validate missed corrupt rows: bad_rows=%lld", (long long) st.bad_rows);
+    const shape aligned = {"aligned.weight", 896, 4};
+    run(be, aligned, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_VALIDATE, &backend_near, true);
+    api->get_stats(&st);
+    CHECK(st.bad_rows == 8, "interface error bound missed a small relative error: bad_rows=%lld", (long long) st.bad_rows);
 
     // a failing backend falls back to the CPU inside the op, also with 4 threads (no deadlock, right answer)
     auto fb = run(be, small, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_ON, &backend_fail);

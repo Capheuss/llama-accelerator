@@ -1,0 +1,11 @@
+soc_accel: hardware error 1; device disabled
+soc_accel: hardware error 2; device disabled
+soc_accel: hardware error 3; device disabled
+soc_accel: hardware error 4; device disabled
+soc_accel: hardware error 5; device disabled
+soc_accel: hardware error 6; device disabled
+soc_accel: job timeout; device disabled
+driver polling: success, hardware error, timeout PASS
+arena round trip, reuse, split buffers, vector batches, row splits, partial offload, buffer lifetime invalidation PASS
+round trip: /misc/scratch/vkl275/ECE382M-SOC-DESIGN-2026/llama.cpp/tinystories-gpt-0.1-3m.Q8_0.gguf: 34 Q8_0 tensors, 105122 rows PASS
+round trip: /misc/scratch/vkl275/models/qwen2.5-0.5b-instruct-q8_0.gguf: 170 Q8_0 tensors, 608000 rows PASS

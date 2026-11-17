@@ -1,0 +1,308 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include "soc_accel.h"
+#include "gemv_q8_0.h"
+#include "ggml-backend-impl.h"
+#ifdef __linux__
+#include "soc_accel_uapi.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <time.h>
+#include <unistd.h>
+
+struct buffer { unsigned char * cpu; uint32_t bus; size_t size, used; };
+struct piece { const void * source; size_t stride; int64_t rows, cols; struct buffer * buffer; size_t offset; struct piece * next; };
+static int fd = -1;
+static volatile uint32_t * regs;
+static void * reg_mapping;
+static struct buffer buffers[SOC_ACCEL_MAX_BUFFERS];
+static unsigned n_buffers;
+static struct piece * pieces;
+static bool failed;
+static char init_error[192];
+const char * soc_accel_dev_error(void) { return init_error; }
+static uint32_t max_vecs = 1;
+static const void * rejected[1024];
+static size_t n_rejected;
+static size_t weight_bytes;
+static size_t weight_limit = SIZE_MAX;
+static uint64_t repack_ns, jobs, timeouts, errors, packed_tensors, skipped_tensors;
+static void invalidate(const void * data, size_t size) {
+    uintptr_t start = (uintptr_t) data;
+    bool overlaps = false;
+    for (struct piece * p = pieces; p; p = p->next) {
+        uintptr_t source = (uintptr_t) p->source;
+        size_t span = (p->rows - 1) * p->stride + (size_t) p->cols / 32 * 34;
+        if (source >= start ? source - start < size : start - source < span) { overlaps = true; break; }
+    }
+    for (size_t i = 0; i < n_rejected; i++) {
+        uintptr_t source = (uintptr_t) rejected[i];
+        if (source >= start && source - start < size) { overlaps = true; }
+    }
+    if (!overlaps) { return; }
+    while (pieces) { struct piece * next = pieces->next; free(pieces); pieces = next; }
+    for (unsigned i = 1; i < n_buffers; i++) { buffers[i].used = 0; }
+    n_rejected = 0;
+}
+static void cleanup(void) {
+    ggml_backend_cpu_set_invalidation_callback(NULL);
+    struct rusage usage;
+    getrusage(RUSAGE_SELF, &usage);
+    fprintf(stderr, "soc_accel: arena_bytes=%zu packed_tensors=%llu skipped_tensors=%llu repack_ns=%llu device_jobs=%llu timeouts=%llu errors=%llu peak_rss_kb=%ld\n",
+            weight_bytes, (unsigned long long) packed_tensors, (unsigned long long) skipped_tensors,
+            (unsigned long long) repack_ns, (unsigned long long) jobs,
+            (unsigned long long) timeouts, (unsigned long long) errors, usage.ru_maxrss);
+    while (pieces) { struct piece * next = pieces->next; free(pieces); pieces = next; }
+    for (unsigned i = 0; i < n_buffers; i++) { munmap(buffers[i].cpu, buffers[i].size); }
+    if (reg_mapping) { munmap(reg_mapping, SOC_ACCEL_MAP_SIZE); }
+    if (fd >= 0) { close(fd); }
+}
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t) ts.tv_sec * 1000000000ull + ts.tv_nsec;
+}
+static void barrier(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
+    __sync_synchronize();
+#endif
+}
+static uint32_t rd(unsigned off) { return regs[off / 4]; }
+static void wr(unsigned off, uint32_t value) { regs[off / 4] = value; }
+static struct buffer * alloc_buffer(size_t size) {
+    if (n_buffers == SOC_ACCEL_MAX_BUFFERS) { return NULL; }
+    if (n_buffers && size > weight_limit - weight_bytes) { return NULL; }
+    struct soc_accel_alloc a = { .size = size };
+    if (ioctl(fd, SOC_ACCEL_IOC_ALLOC, &a) < 0) { return NULL; }
+    if (a.size < size || a.dma_addr >= SOC_ACCEL_DDR_TOP || a.size > SOC_ACCEL_DDR_TOP - a.dma_addr) { return NULL; }
+    void * p = mmap(NULL, a.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t) a.mmap_offset);
+    if (p == MAP_FAILED) { return NULL; }
+    struct buffer * b = &buffers[n_buffers++];
+    *b = (struct buffer) { p, (uint32_t) a.dma_addr, a.size, 0 };
+    if (n_buffers > 1) { weight_bytes += a.size; }
+    return b;
+}
+static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs) {
+    if (failed) { return -1; }
+    wr(SOC_ACCEL_ROWS, rows); wr(SOC_ACCEL_COLS, cols); wr(SOC_ACCEL_VECS, vecs);
+    wr(SOC_ACCEL_W_ADDR, w); wr(SOC_ACCEL_ACT_ADDR, a); wr(SOC_ACCEL_RES_ADDR, r);
+    wr(SOC_ACCEL_FLAGS, 0); wr(SOC_ACCEL_CT_ADDR, 0); wr(SOC_ACCEL_CT_LEN, 0);
+    barrier();
+    wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
+    uint64_t deadline = now_ns() + soc_accel_timeout_ns(rows, cols, vecs);
+    while (!SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) {
+        if (now_ns() >= deadline) {
+            fprintf(stderr, "soc_accel: job timeout; device disabled\n");
+            timeouts++;
+            failed = true;
+            return -1;
+        }
+    }
+    barrier();
+    if (rd(SOC_ACCEL_AP_RETURN) != SOC_ACCEL_OK) {
+        fprintf(stderr, "soc_accel: hardware error %u; device disabled\n", rd(SOC_ACCEL_AP_RETURN));
+        errors++;
+        failed = true;
+        return -1;
+    }
+    if (rows) { jobs++; }
+    return 0;
+}
+static int submit(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r) {
+    return submit_vectors(rows, cols, w, a, r, 1);
+}
+int soc_accel_dev_init(void) {
+    init_error[0] = '\0';
+    const char * limit = getenv("SOC_ACCEL_ARENA_MB");
+    if (limit) {
+        char * end;
+        unsigned long long mb = strtoull(limit, &end, 10);
+        if (end == limit || *end || mb > SIZE_MAX / (1u << 20)) {
+            snprintf(init_error, sizeof(init_error), "invalid SOC_ACCEL_ARENA_MB");
+            return -1;
+        }
+        weight_limit = (size_t) mb << 20;
+    }
+    const char * path = getenv("SOC_ACCEL_DEVICE");
+    fd = open(path && *path ? path : SOC_ACCEL_DEVICE, O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        snprintf(init_error, sizeof(init_error), "open %s: %s", path && *path ? path : SOC_ACCEL_DEVICE, strerror(errno));
+        return -1;
+    }
+    struct soc_accel_info info;
+    if (ioctl(fd, SOC_ACCEL_IOC_INFO, &info) < 0) {
+        snprintf(init_error, sizeof(init_error), "driver INFO: %s", strerror(errno));
+        goto fail;
+    }
+    if (info.version != SOC_ACCEL_UAPI_VERSION || info.reg_size < SOC_ACCEL_MAP_SIZE) {
+        snprintf(init_error, sizeof(init_error), "unsupported driver ABI %u or register window size %llu", info.version, (unsigned long long) info.reg_size);
+        goto fail;
+    }
+    void * p = mmap(NULL, SOC_ACCEL_MAP_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t) SOC_ACCEL_MMAP_REGS);
+    if (p == MAP_FAILED) {
+        snprintf(init_error, sizeof(init_error), "register mmap: %s", strerror(errno));
+        goto fail;
+    }
+    reg_mapping = p;
+    regs = p;
+    uint64_t deadline = now_ns() + SOC_ACCEL_STARTUP_WAIT_NS;
+    while (!SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) {
+        if (now_ns() >= deadline) {
+            snprintf(init_error, sizeof(init_error), "device still busy after startup wait");
+            goto fail;
+        }
+    }
+    wr(SOC_ACCEL_GIE, 0);
+    wr(SOC_ACCEL_IER, 0);
+    if (submit(0, 32, 0, 0, 0)) {
+        snprintf(init_error, sizeof(init_error), "probe job failed or timed out");
+        goto fail;
+    }
+    if (rd(SOC_ACCEL_HW_VERSION) != SOC_ACCEL_VERSION ||
+        SOC_ACCEL_CAP_NACC_LOG2(rd(SOC_ACCEL_HW_CAPS)) != SOC_ACCEL_NACC_LOG2 ||
+        SOC_ACCEL_CAP_MAX_BLOCKS(rd(SOC_ACCEL_HW_CAPS)) < SOC_ACCEL_MAX_BLOCKS ||
+        SOC_ACCEL_CAP_MAX_VECS(rd(SOC_ACCEL_HW_CAPS)) == 0) {
+        snprintf(init_error, sizeof(init_error), "unsupported HW_VERSION=0x%08x HW_CAPS=0x%08x", rd(SOC_ACCEL_HW_VERSION), rd(SOC_ACCEL_HW_CAPS));
+        goto fail;
+    }
+    if (!alloc_buffer(SOC_ACCEL_IO_BYTES)) {
+        snprintf(init_error, sizeof(init_error), "cannot allocate or map the 2 MiB I/O buffer");
+        goto fail;
+    }
+    max_vecs = SOC_ACCEL_CAP_MAX_VECS(rd(SOC_ACCEL_HW_CAPS));
+    if (max_vecs > SOC_ACCEL_MAX_VECS) { max_vecs = SOC_ACCEL_MAX_VECS; }
+    atexit(cleanup);
+    ggml_backend_cpu_set_invalidation_callback(invalidate);
+    return 0;
+fail:
+    if (reg_mapping) { munmap(reg_mapping, SOC_ACCEL_MAP_SIZE); reg_mapping = NULL; regs = NULL; }
+    close(fd); fd = -1;
+    return -1;
+}
+int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t cols) {
+    if (fd < 0 || failed || cols <= 0 || cols > SOC_ACCEL_MAX_COLS || cols % SOC_ACCEL_BLOCK || rows <= 0) { return -1; }
+    for (struct piece * p = pieces; p; p = p->next) {
+        if (p->source == w && p->stride == stride && p->cols == cols) { return 0; }
+    }
+    for (size_t i = 0; i < n_rejected; i++) { if (rejected[i] == w) { return -1; } }
+    for (int64_t r = 0; r < rows; r++) {
+        const soc_q8_0_block * blocks = (const soc_q8_0_block *) ((const char *) w + r * stride);
+        for (int64_t b = 0; b < cols / 32; b++) {
+            if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return -1; }
+        }
+    }
+    size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
+    uint64_t started = now_ns();
+    unsigned char record[SOC_ACCEL_MAX_RECORD_BYTES];
+    int64_t row = 0;
+    struct piece * added = NULL;
+    while (row < rows) {
+        struct buffer * b = NULL;
+        for (unsigned i = 1; i < n_buffers; i++) {
+            if (buffers[i].size - buffers[i].used >= rb) { b = &buffers[i]; break; }
+        }
+        if (!b || b->size - b->used < rb) {
+            b = NULL;
+            size_t requested = (uint64_t) rows * rb > (128u << 20) ? (256u << 20) : (128u << 20);
+            for (size_t size = requested; size >= (4u << 20); size /= 2) {
+                b = alloc_buffer(size);
+                if (b) { break; }
+            }
+        }
+        if (!b) { goto fail; }
+        int64_t count = (int64_t) ((b->size - b->used) / rb);
+        if (count > rows - row) { count = rows - row; }
+        struct piece * p = calloc(1, sizeof(*p));
+        if (!p) { goto fail; }
+        *p = (struct piece) { (const char *) w + row * stride, stride, count, cols, b, b->used, added };
+        added = p;
+        for (int64_t i = 0; i < count; i++) {
+            soc_gemv_pack_row((uint32_t) cols, (const soc_q8_0_block *) ((const char *) p->source + i * stride), record);
+            memcpy(b->cpu + b->used + i * rb, record, rb);
+        }
+        b->used += count * rb;
+        row += count;
+    }
+    while (added) { struct piece * next = added->next; added->next = pieces; pieces = added; added = next; }
+    repack_ns += now_ns() - started;
+    packed_tensors++;
+    return 0;
+fail:
+    while (added) {
+        struct piece * next = added->next;
+        added->buffer->used = added->offset;
+        free(added);
+        added = next;
+    }
+    if (n_rejected < sizeof(rejected) / sizeof(rejected[0])) { rejected[n_rejected++] = w; }
+    skipped_tensors++;
+    return -1;
+}
+int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, size_t act_stride,
+                        float * out, size_t out_stride, uint32_t vecs) {
+    if (fd < 0 || failed || !vecs || cols <= 0 || cols > SOC_ACCEL_MAX_COLS || cols % 32 || rows <= 0 || rows > SOC_ACCEL_MAX_ROWS) { return -1; }
+    for (uint32_t v = 0; v < vecs; v++) {
+        const soc_q8_0_block * blocks = (const soc_q8_0_block *) ((const char *) act + v * act_stride);
+        for (int64_t b = 0; b < cols / 32; b++) {
+            if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return -1; }
+        }
+    }
+    struct buffer * io = &buffers[0];
+    size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
+    unsigned char record[SOC_ACCEL_MAX_RECORD_BYTES];
+    for (int64_t row = 0; row < rows;) {
+        struct piece * p;
+        for (p = pieces; p; p = p->next) {
+            if (p->source == (const char *) w + row * stride && p->stride == stride && p->cols == cols) { break; }
+        }
+        if (!p) { return -1; }
+        int64_t piece_rows = p->rows < rows - row ? p->rows : rows - row;
+        uint32_t batch = vecs < max_vecs ? vecs : max_vecs;
+        while (batch > 1 && !soc_accel_job_fits((uint32_t) piece_rows, cols, batch)) { batch--; }
+        for (uint32_t v = 0; v < vecs;) {
+            uint32_t nv = vecs - v < batch ? vecs - v : batch;
+            for (uint32_t i = 0; i < nv; i++) {
+                soc_gemv_pack_row((uint32_t) cols, (const soc_q8_0_block *) ((const char *) act + (v + i) * act_stride), record);
+                memcpy(io->cpu + i * rb, record, rb);
+            }
+            uint32_t split_rows = (uint32_t) piece_rows;
+            while (!soc_accel_job_fits(split_rows, cols, nv)) { split_rows = (split_rows + 1) / 2; }
+            for (int64_t first = 0; first < piece_rows;) {
+                uint32_t count = (uint32_t) (piece_rows - first);
+                if (count > split_rows) { count = split_rows; }
+                if (submit_vectors(count, cols, p->buffer->bus + p->offset + first * rb, io->bus, io->bus + nv * rb, nv)) { return -1; }
+                for (uint32_t i = 0; i < nv; i++) {
+                    memcpy((char *) out + (v + i) * out_stride + (row + first) * sizeof(float),
+                           io->cpu + nv * rb + i * SOC_ACCEL_RESULT_BYTES(count), count * sizeof(float));
+                }
+                first += count;
+            }
+            v += nv;
+        }
+        row += piece_rows;
+    }
+    return 0;
+}
+int soc_accel_dev_gemv(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, float * out) {
+    return soc_accel_dev_batch(w, stride, rows, cols, act, 0, out, 0, 1);
+}
+#else
+const char * soc_accel_dev_error(void) { return "device backend requires Linux"; }
+int soc_accel_dev_batch(const void * w, size_t s, int64_t r, int64_t n, const void * a, size_t as, float * o, size_t os, uint32_t v) {
+    (void) w; (void) s; (void) r; (void) n; (void) a; (void) as; (void) o; (void) os; (void) v; return -1;
+}
+int soc_accel_dev_init(void) { return -1; }
+int soc_accel_dev_prepare(const void * w, size_t s, int64_t r, int64_t n) { (void) w; (void) s; (void) r; (void) n; return -1; }
+int soc_accel_dev_gemv(const void * w, size_t s, int64_t r, int64_t n, const void * a, float * o) {
+    (void) w; (void) s; (void) r; (void) n; (void) a; (void) o; return -1;
+}
+#endif

@@ -30,8 +30,12 @@ $(BIN)/test_pinned_mem: $(BIN)/pinned_mem.o $(BIN)/test_pinned_mem.o
 	$(CC) $(SYSROOT) $^ -o $@
 
 # Host: no root, so huge pages and physical addresses are not expected; the fallback must work.
-check: $(BIN)/test_pinned_mem
+$(BIN)/test_cma_exclusion: $(SW_DIR)/test_cma_exclusion.c $(SW_DIR)/pinned_mem.c $(SW_DIR)/pinned_mem.h | $(BIN)
+	$(CC) $(ALL_CFLAGS) $< -o $@
+
+check: $(BIN)/test_pinned_mem $(BIN)/test_cma_exclusion
 	$(BIN)/test_pinned_mem --mb 64 --fallback
+	$(BIN)/test_cma_exclusion
 
 clean:
 	rm -rf $(SW_DIR)/bin

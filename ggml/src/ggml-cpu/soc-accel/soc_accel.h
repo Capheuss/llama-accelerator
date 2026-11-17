@@ -1,7 +1,7 @@
 #pragma once
 
 // In-tree HAL for the SoC accelerator (PLAN.md section 6). Built only with GGML_SOC_ACCEL.
-// Env: SOC_ACCEL=off|on|validate (default on), SOC_ACCEL_BACKEND=model|device (default model),
+// Env: SOC_ACCEL=off|on|validate (default on), SOC_ACCEL_BACKEND=model|device (default device),
 // SOC_ACCEL_STRICT=1 (abort instead of falling back).
 
 #include "ggml.h"
@@ -46,8 +46,12 @@ struct ggml_soc_accel_backend {
     int  (*gemv)(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
 };
 
-// Device backend (soc_accel_dev.c): the Lab 3 DMA accelerator through /dev/accel_dma.
+// Device backend: persistent driver buffers and register polling through /dev/soc_accel.
 int soc_accel_dev_init(void);
+const char * soc_accel_dev_error(void);
+int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, size_t act_stride, float * out, size_t out_stride, uint32_t vecs);
+int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t cols);
+void ggml_soc_accel_prepare(struct ggml_cgraph * graph);
 int soc_accel_dev_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
 
 void ggml_soc_accel_init(void);

@@ -1,0 +1,189 @@
+0.00.005.918 I srv  llama_server: initializing ...
+0.00.020.096 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.023.639 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.026.361 I srv    load_model: loading model '/home/xilinx/crodolph/overlay_test/qwen2.5-0.5b-instruct-q8_0.gguf'
+0.04.911.752 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.06.015.694 I cmn          init: llama threadpool init, n_threads = 1
+0.08.997.598 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 22528, kv_unified = 'true'
+0.09.050.707 I srv  server_run_i: model loaded
+0.09.050.755 I srv  server_on_li: listening on http://127.0.0.1:18097
+0.09.236.617 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.09.239.889 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.11.523.600 I slot print_timing: id  0 | task 0 | prompt eval time =     432.60 ms /     8 tokens (   54.07 ms per token,    18.49 tokens per second)
+0.11.523.636 I slot print_timing: id  0 | task 0 |        eval time =    1850.30 ms /     8 tokens (  264.33 ms per token,     3.78 tokens per second)
+0.11.523.642 I slot print_timing: id  0 | task 0 |       total time =    2282.89 ms /    16 tokens
+0.11.523.666 I slot print_timing: id  0 | task 0 |    graphs reused =          6
+0.11.523.672 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.11.523.833 I slot      release: id  0 | task 0 | stop processing: n_tokens = 15, truncated = 0
+0.11.527.817 I srv    operator(): operator(): cleaning up before exit...
+soc_accel: backend=device jobs=2841 rows=6452608 validated_rows=0 bad_rows=0
+soc_accel: tensor blk.0.attn_q.weight: 9
+soc_accel: tensor blk.0.attn_v.weight: 9
+soc_accel: tensor blk.0.attn_k.weight: 9
+soc_accel: tensor blk.0.attn_output.weight: 9
+soc_accel: tensor blk.0.ffn_gate.weight: 9
+soc_accel: tensor blk.0.ffn_up.weight: 9
+soc_accel: tensor blk.0.ffn_down.weight: 9
+soc_accel: tensor blk.1.attn_q.weight: 9
+soc_accel: tensor blk.1.attn_v.weight: 9
+soc_accel: tensor blk.1.attn_k.weight: 9
+soc_accel: tensor blk.1.attn_output.weight: 9
+soc_accel: tensor blk.1.ffn_gate.weight: 9
+soc_accel: tensor blk.1.ffn_up.weight: 9
+soc_accel: tensor blk.1.ffn_down.weight: 9
+soc_accel: tensor blk.2.attn_q.weight: 9
+soc_accel: tensor blk.2.attn_v.weight: 9
+soc_accel: tensor blk.2.attn_k.weight: 9
+soc_accel: tensor blk.2.attn_output.weight: 9
+soc_accel: tensor blk.2.ffn_gate.weight: 9
+soc_accel: tensor blk.2.ffn_up.weight: 9
+soc_accel: tensor blk.2.ffn_down.weight: 9
+soc_accel: tensor blk.3.attn_q.weight: 9
+soc_accel: tensor blk.3.attn_v.weight: 9
+soc_accel: tensor blk.3.attn_k.weight: 9
+soc_accel: tensor blk.3.attn_output.weight: 9
+soc_accel: tensor blk.3.ffn_gate.weight: 9
+soc_accel: tensor blk.3.ffn_up.weight: 9
+soc_accel: tensor blk.3.ffn_down.weight: 9
+soc_accel: tensor blk.4.attn_q.weight: 9
+soc_accel: tensor blk.4.attn_v.weight: 9
+soc_accel: tensor blk.4.attn_k.weight: 9
+soc_accel: tensor blk.4.attn_output.weight: 9
+soc_accel: tensor blk.4.ffn_gate.weight: 9
+soc_accel: tensor blk.4.ffn_up.weight: 9
+soc_accel: tensor blk.4.ffn_down.weight: 9
+soc_accel: tensor blk.5.attn_q.weight: 9
+soc_accel: tensor blk.5.attn_v.weight: 9
+soc_accel: tensor blk.5.attn_k.weight: 9
+soc_accel: tensor blk.5.attn_output.weight: 9
+soc_accel: tensor blk.5.ffn_gate.weight: 9
+soc_accel: tensor blk.5.ffn_up.weight: 9
+soc_accel: tensor blk.5.ffn_down.weight: 9
+soc_accel: tensor blk.6.attn_q.weight: 9
+soc_accel: tensor blk.6.attn_v.weight: 9
+soc_accel: tensor blk.6.attn_k.weight: 9
+soc_accel: tensor blk.6.attn_output.weight: 9
+soc_accel: tensor blk.6.ffn_gate.weight: 9
+soc_accel: tensor blk.6.ffn_up.weight: 9
+soc_accel: tensor blk.6.ffn_down.weight: 9
+soc_accel: tensor blk.7.attn_q.weight: 9
+soc_accel: tensor blk.7.attn_v.weight: 9
+soc_accel: tensor blk.7.attn_k.weight: 9
+soc_accel: tensor blk.7.attn_output.weight: 9
+soc_accel: tensor blk.7.ffn_gate.weight: 9
+soc_accel: tensor blk.7.ffn_up.weight: 9
+soc_accel: tensor blk.7.ffn_down.weight: 9
+soc_accel: tensor blk.8.attn_q.weight: 9
+soc_accel: tensor blk.8.attn_v.weight: 9
+soc_accel: tensor blk.8.attn_k.weight: 9
+soc_accel: tensor blk.8.attn_output.weight: 9
+soc_accel: tensor blk.8.ffn_gate.weight: 9
+soc_accel: tensor blk.8.ffn_up.weight: 9
+soc_accel: tensor blk.8.ffn_down.weight: 9
+soc_accel: tensor blk.9.attn_q.weight: 9
+soc_accel: tensor blk.9.attn_v.weight: 9
+soc_accel: tensor blk.9.attn_k.weight: 9
+soc_accel: tensor blk.9.attn_output.weight: 9
+soc_accel: tensor blk.9.ffn_gate.weight: 9
+soc_accel: tensor blk.9.ffn_up.weight: 9
+soc_accel: tensor blk.9.ffn_down.weight: 9
+soc_accel: tensor blk.10.attn_q.weight: 9
+soc_accel: tensor blk.10.attn_v.weight: 9
+soc_accel: tensor blk.10.attn_k.weight: 9
+soc_accel: tensor blk.10.attn_output.weight: 9
+soc_accel: tensor blk.10.ffn_gate.weight: 9
+soc_accel: tensor blk.10.ffn_up.weight: 9
+soc_accel: tensor blk.10.ffn_down.weight: 9
+soc_accel: tensor blk.11.attn_q.weight: 9
+soc_accel: tensor blk.11.attn_v.weight: 9
+soc_accel: tensor blk.11.attn_k.weight: 9
+soc_accel: tensor blk.11.attn_output.weight: 9
+soc_accel: tensor blk.11.ffn_gate.weight: 9
+soc_accel: tensor blk.11.ffn_up.weight: 9
+soc_accel: tensor blk.11.ffn_down.weight: 9
+soc_accel: tensor blk.12.attn_q.weight: 9
+soc_accel: tensor blk.12.attn_v.weight: 9
+soc_accel: tensor blk.12.attn_k.weight: 9
+soc_accel: tensor blk.12.attn_output.weight: 9
+soc_accel: tensor blk.12.ffn_gate.weight: 9
+soc_accel: tensor blk.12.ffn_up.weight: 9
+soc_accel: tensor blk.12.ffn_down.weight: 9
+soc_accel: tensor blk.13.attn_q.weight: 9
+soc_accel: tensor blk.13.attn_v.weight: 9
+soc_accel: tensor blk.13.attn_k.weight: 9
+soc_accel: tensor blk.13.attn_output.weight: 9
+soc_accel: tensor blk.13.ffn_gate.weight: 9
+soc_accel: tensor blk.13.ffn_up.weight: 9
+soc_accel: tensor blk.13.ffn_down.weight: 9
+soc_accel: tensor blk.14.attn_q.weight: 9
+soc_accel: tensor blk.14.attn_v.weight: 9
+soc_accel: tensor blk.14.attn_k.weight: 9
+soc_accel: tensor blk.14.attn_output.weight: 9
+soc_accel: tensor blk.14.ffn_gate.weight: 9
+soc_accel: tensor blk.14.ffn_up.weight: 9
+soc_accel: tensor blk.14.ffn_down.weight: 9
+soc_accel: tensor blk.15.attn_q.weight: 9
+soc_accel: tensor blk.15.attn_v.weight: 9
+soc_accel: tensor blk.15.attn_k.weight: 9
+soc_accel: tensor blk.15.attn_output.weight: 9
+soc_accel: tensor blk.15.ffn_gate.weight: 9
+soc_accel: tensor blk.15.ffn_up.weight: 9
+soc_accel: tensor blk.15.ffn_down.weight: 9
+soc_accel: tensor blk.16.attn_q.weight: 9
+soc_accel: tensor blk.16.attn_v.weight: 9
+soc_accel: tensor blk.16.attn_k.weight: 9
+soc_accel: tensor blk.16.attn_output.weight: 9
+soc_accel: tensor blk.16.ffn_gate.weight: 9
+soc_accel: tensor blk.16.ffn_up.weight: 9
+soc_accel: tensor blk.16.ffn_down.weight: 9
+soc_accel: tensor blk.17.attn_q.weight: 9
+soc_accel: tensor blk.17.attn_v.weight: 9
+soc_accel: tensor blk.17.attn_k.weight: 9
+soc_accel: tensor blk.17.attn_output.weight: 9
+soc_accel: tensor blk.17.ffn_gate.weight: 9
+soc_accel: tensor blk.17.ffn_up.weight: 9
+soc_accel: tensor blk.17.ffn_down.weight: 9
+soc_accel: tensor blk.18.attn_q.weight: 9
+soc_accel: tensor blk.18.attn_v.weight: 9
+soc_accel: tensor blk.18.attn_k.weight: 9
+soc_accel: tensor blk.18.attn_output.weight: 9
+soc_accel: tensor blk.18.ffn_gate.weight: 9
+soc_accel: tensor blk.18.ffn_up.weight: 9
+soc_accel: tensor blk.18.ffn_down.weight: 9
+soc_accel: tensor blk.19.attn_q.weight: 9
+soc_accel: tensor blk.19.attn_v.weight: 9
+soc_accel: tensor blk.19.attn_k.weight: 9
+soc_accel: tensor blk.19.attn_output.weight: 9
+soc_accel: tensor blk.19.ffn_gate.weight: 9
+soc_accel: tensor blk.19.ffn_up.weight: 9
+soc_accel: tensor blk.19.ffn_down.weight: 9
+soc_accel: tensor blk.20.attn_q.weight: 9
+soc_accel: tensor blk.20.attn_v.weight: 9
+soc_accel: tensor blk.20.attn_k.weight: 9
+soc_accel: tensor blk.20.attn_output.weight: 9
+soc_accel: tensor blk.20.ffn_gate.weight: 9
+soc_accel: tensor blk.20.ffn_up.weight: 9
+soc_accel: tensor blk.20.ffn_down.weight: 9
+soc_accel: tensor blk.21.attn_q.weight: 9
+soc_accel: tensor blk.21.attn_v.weight: 9
+soc_accel: tensor blk.21.attn_k.weight: 9
+soc_accel: tensor blk.21.attn_output.weight: 9
+soc_accel: tensor blk.21.ffn_gate.weight: 9
+soc_accel: tensor blk.21.ffn_up.weight: 9
+soc_accel: tensor blk.21.ffn_down.weight: 9
+soc_accel: tensor blk.22.attn_q.weight: 9
+soc_accel: tensor blk.22.attn_v.weight: 9
+soc_accel: tensor blk.22.attn_k.weight: 9
+soc_accel: tensor blk.22.attn_output.weight: 9
+soc_accel: tensor blk.22.ffn_gate.weight: 9
+soc_accel: tensor blk.22.ffn_up.weight: 9
+soc_accel: tensor blk.22.ffn_down.weight: 9
+soc_accel: tensor blk.23.attn_q.weight: 9
+soc_accel: tensor blk.23.attn_v.weight: 9
+soc_accel: tensor blk.23.attn_k.weight: 9
+soc_accel: tensor blk.23.attn_output.weight: 9
+soc_accel: tensor blk.23.ffn_gate.weight: 9
+soc_accel: tensor blk.23.ffn_up.weight: 9
+soc_accel: tensor blk.23.ffn_down.weight: 9
+soc_accel: tensor output.weight: 9
+soc_accel: arena_bytes=536870912 packed_tensors=169 skipped_tensors=0 repack_ns=1788381528 device_jobs=1548 timeouts=0 errors=0 peak_rss_kb=992044

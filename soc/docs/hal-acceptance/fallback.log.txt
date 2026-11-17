@@ -1,0 +1,2 @@
+hal_transcript_test: OK (soc_accel: backend device unavailable, running on the CPU: open /dev/soc_accel: No such file or directory
+soc_accel: backend=device jobs=0 rows=0 validated_rows=0 bad_rows=0)

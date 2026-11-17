@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/klog.h>
+#endif
 
 #ifndef MAP_HUGETLB
 #    define MAP_HUGETLB 0x40000
@@ -250,26 +254,95 @@ static void trim_range(soc_pinned_mem * pm) {
     pm->reserved_bytes = pm->n_chunks * SOC_PM_CHUNK_BYTES;
 }
 
-/* Map up to n huge chunks one at a time, so a shortage shows as a count instead of a failure.
- * Returns the number mapped. */
-static size_t map_huge(soc_pinned_mem * pm, size_t n_chunks) {
-    uint8_t * base = reserve_range(pm, n_chunks);
-    if (!base) {
-        set_error(pm, "reserving %zu MB of address space failed: %s", n_chunks * 2, strerror(errno));
+static int cma_range(uint64_t * start, uint64_t * bytes) {
+    const char * range = getenv("SOC_PM_CMA");
+    if (!range) {
+        glob_t paths = {0};
+        int found = 0;
+        if (glob("/sys/kernel/debug/cma/*/base_pfn", 0, NULL, &paths) == 0 && paths.gl_pathc == 1) {
+            char count[512];
+            snprintf(count, sizeof(count), "%.*scount", (int) (strlen(paths.gl_pathv[0]) - strlen("base_pfn")), paths.gl_pathv[0]);
+            long base = read_long(paths.gl_pathv[0]), pages = read_long(count);
+            if (base >= 0 && pages > 0) {
+                *start = (uint64_t) base * (uint64_t) sysconf(_SC_PAGESIZE);
+                *bytes = (uint64_t) pages * (uint64_t) sysconf(_SC_PAGESIZE);
+                found = 1;
+            }
+        }
+        globfree(&paths);
+        if (found) { return 0; }
+#ifdef __linux__
+        int len = klogctl(10, NULL, 0);
+        char * log = len > 0 ? calloc((size_t) len + 1, 1) : NULL;
+        if (log && klogctl(3, log, len) >= 0) {
+            char * line = log;
+            unsigned long long mb, pa;
+            while ((line = strstr(line, "cma: Reserved ")) != NULL) {
+                if (sscanf(line, "cma: Reserved %llu MiB at %llx", &mb, &pa) == 2 && mb && mb <= UINT64_MAX >> 20) {
+                    *start = pa;
+                    *bytes = mb << 20;
+                    found++;
+                }
+                line++;
+            }
+        }
+        free(log);
+        if (found == 1 && *bytes <= UINT64_MAX - *start) { return 0; }
+#endif
+        return -ENOENT;
+    }
+    char * end;
+    *start = strtoull(range, &end, 0);
+    if (end == range || *end != ':') { return -EINVAL; }
+    char * size_start = end + 1;
+    uint64_t mb = strtoull(size_start, &end, 0);
+    if (end == size_start || *end || !mb || mb > (UINT64_MAX - *start) / (1u << 20)) { return -EINVAL; }
+    *bytes = mb << 20;
+    return 0;
+}
+
+static size_t map_huge_no_cma(soc_pinned_mem * pm, size_t n_chunks) {
+    uint64_t start = 0, bytes = 0;
+    if (cma_range(&start, &bytes)) {
+        set_error(pm, "cannot establish CMA range; set SOC_PM_CMA=BASE:MB");
         return 0;
     }
+    uint64_t limit = start + bytes;
+    size_t max_reject = (size_t) (bytes / SOC_PM_CHUNK_BYTES + 2);
+    void ** rejected = calloc(max_reject, sizeof(*rejected));
+    uint8_t * base = reserve_range(pm, n_chunks);
+    if (!rejected || !base) { free(rejected); return 0; }
     pm->base = base;
-    size_t got = 0;
-    for (; got < n_chunks; got++) {
-        void * want = base + got * SOC_PM_CHUNK_BYTES;
-        void * p    = mmap(want, SOC_PM_CHUNK_BYTES, PROT_READ | PROT_WRITE,
-                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_FIXED | MAP_POPULATE, -1, 0);
-        if (p == MAP_FAILED) {
-            set_error(pm, "huge page %zu of %zu: %s", got + 1, n_chunks, strerror(errno));
+    size_t got = 0, nr = 0;
+    int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    while (fd >= 0 && got < n_chunks && nr < max_reject) {
+        void * p = mmap(NULL, SOC_PM_CHUNK_BYTES, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_POPULATE, -1, 0);
+        if (p == MAP_FAILED) { break; }
+        uint64_t pa = chunk_pa(fd, p);
+        if (pa == SOC_PM_PA_UNKNOWN) { munmap(p, SOC_PM_CHUNK_BYTES); break; }
+        if (pa < limit && pa + SOC_PM_CHUNK_BYTES > start) {
+            rejected[nr++] = p;
+            int lock = lock_sysctls(pm);
+            long current = read_long(SYSCTL_OVER);
+            if (current >= 0 && write_long(SYSCTL_OVER, current + 1) == 0) {
+                pm->raised_nr_overcommit++;
+            }
+            unlock_sysctls(lock);
+            continue;
+        }
+        if (mremap(p, SOC_PM_CHUNK_BYTES, SOC_PM_CHUNK_BYTES, MREMAP_MAYMOVE | MREMAP_FIXED,
+                   base + got * SOC_PM_CHUNK_BYTES) == MAP_FAILED) {
+            munmap(p, SOC_PM_CHUNK_BYTES);
             break;
         }
+        got++;
     }
+    if (fd >= 0) { close(fd); }
+    for (size_t i = 0; i < nr; i++) { munmap(rejected[i], SOC_PM_CHUNK_BYTES); }
+    free(rejected);
     pm->n_chunks = got;
+    if (got < n_chunks) { set_error(pm, "CMA exclusion granted %zu of %zu chunks", got, n_chunks); }
     return got;
 }
 
@@ -361,7 +434,7 @@ int soc_pm_alloc(soc_pinned_mem * pm, size_t n_chunks, unsigned flags) {
     unlock_sysctls(lk);
 
     pm->kind  = SOC_PM_HUGE;
-    size_t got = map_huge(pm, n_chunks);
+    size_t got = map_huge_no_cma(pm, n_chunks);
     int    ok  = got > 0 && (got == n_chunks || (flags & SOC_PM_ALLOW_PARTIAL));
     if (ok) {
         trim_range(pm);

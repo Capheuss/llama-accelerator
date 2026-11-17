@@ -3,8 +3,10 @@
  * The accelerator reads weights, activations and results by physical address
  * (soc/docs/INTERFACE.md section 4). This helper reserves 2 MB huge pages, maps them as one
  * virtually contiguous region, and reports each chunk's physical address from
- * /proc/self/pagemap. Huge pages are never swapped or moved by compaction, so the addresses
- * stay valid while the region is mapped. Results on the board: soc/sw/BRINGUP.md.
+ * /proc/self/pagemap. Pages overlapping CMA are rejected and held until allocation finishes,
+ * because CMA can migrate borrowed huge pages. CMA is discovered from debugfs or the kernel
+ * log, or supplied as SOC_PM_CMA=BASE:MB. Missing range information refuses physical memory.
+ * Results on the board: soc/sw/BRINGUP.md.
  *
  * Needs root on the board: raising the huge-page limits, and reading physical addresses from
  * pagemap (the kernel reports 0 to other users). With SOC_PM_ALLOW_FALLBACK, a run without

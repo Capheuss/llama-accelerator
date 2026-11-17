@@ -1277,12 +1277,6 @@ void ggml_compute_forward_mul_mat(
         return;
     }
 
-#ifdef GGML_SOC_ACCEL
-    if (ggml_soc_accel_mul_mat(params, dst)) {
-        return;
-    }
-#endif
-
     // If tiled is supported, it will execute the full op here and we return
     if (ggml_compute_forward_mul_mat_tiled(params, dst)) {
         return;
@@ -1403,6 +1397,12 @@ UseGgmlGemm1:;
     }
 
     ggml_barrier(params->threadpool);
+
+#ifdef GGML_SOC_ACCEL
+    if (ggml_soc_accel_mul_mat(params, dst)) {
+        return;
+    }
+#endif
 
 #if GGML_USE_LLAMAFILE
     if (!params->use_ref && src1->type != vec_dot_type) {
@@ -3503,6 +3503,9 @@ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp
 
 enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cplan * cplan) {
     ggml_cpu_init();
+#ifdef GGML_SOC_ACCEL
+    if (!cplan->use_ref) { ggml_soc_accel_prepare(cgraph); }
+#endif
 
     GGML_ASSERT(cplan);
     GGML_ASSERT(cplan->n_threads > 0);

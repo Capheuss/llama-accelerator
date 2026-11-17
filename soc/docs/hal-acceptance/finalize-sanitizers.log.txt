@@ -1,0 +1,12 @@
+soc_accel: hardware error 1; device disabled
+soc_accel: hardware error 2; device disabled
+soc_accel: hardware error 3; device disabled
+soc_accel: hardware error 4; device disabled
+soc_accel: hardware error 5; device disabled
+soc_accel: hardware error 6; device disabled
+soc_accel: job timeout; device disabled
+driver polling: success, hardware error, timeout PASS
+arena round trip, reuse, split buffers, vector batches, row splits, partial offload, buffer lifetime invalidation PASS
+soc_accel: job timeout; device disabled
+soc_accel: arena_bytes=0 packed_tensors=0 skipped_tensors=0 repack_ns=0 device_jobs=0 timeouts=1 errors=0 peak_rss_kb=10772
+driver initialization: missing device, ABI, mappings, busy/probe timeout, identity, allocation, DMA range, cleanup PASS

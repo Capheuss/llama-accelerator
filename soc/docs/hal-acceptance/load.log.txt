@@ -1,0 +1,30 @@
+== 2026-11-17T02:49:08Z on pynq, kernel 5.15.19-xilinx-v2022.1
+461de0fd7ce3ad4538732245f439550a03db84d9fa843175941f207a9fce3a48  /tmp/hal-acceptance.1zJqV2/llama_accel.bit
+f7a55c34904bdfc9cde15b1d21f55023146babc900f00ff10312f55cac5d57bf  /tmp/hal-acceptance.1zJqV2/llama_accel.hwh
+fpga_manager before: operating
+
+== load
+Overlay loaded in 2.09 s; IP blocks: ['soc_gemv_0', 'zynq_ultra_ps_e_0']
+PL clocks (PYNQ): pl_clk0 149.999 MHz, pl_clk1 99.999 MHz, pl_clk2 99.999 MHz, pl_clk3 99.999 MHz
+fpga_manager after: operating
+
+== check (ps_check.py)
+ps_check: /tmp/hal-acceptance.1zJqV2/llama_accel.hwh against /dev/mem
+ok    pl_clk0: board IOPLL / 10 / 1 = 150.000 MHz, on; .hwh IOPLL / 10 / 1 = 150.000 MHz
+note  pl_clk1: not used by the design; board has IOPLL / 15 / 1 = 100.000 MHz, on
+note  pl_clk2: not used by the design; board has IOPLL / 15 / 1 = 100.000 MHz, on
+note  pl_clk3: not used by the design; board has IOPLL / 15 / 1 = 100.000 MHz, on
+note  S_AXI_HPC0_FPD: board read 128 / write 128 bit; .hwh 128 bit, port not used
+note  S_AXI_HPC1_FPD: board read 128 / write 128 bit; .hwh 128 bit, port not used
+ok    S_AXI_HP0_FPD: board read 128 / write 128 bit; .hwh 128 bit
+note  S_AXI_HP1_FPD: board read 128 / write 128 bit; .hwh 128 bit, port not used
+note  S_AXI_HP2_FPD: board read 128 / write 128 bit; .hwh 128 bit, port not used
+note  S_AXI_HP3_FPD: board read 128 / write 128 bit; .hwh 128 bit, port not used
+note  S_AXI_LPD: board read 128 / write 128 bit; .hwh 128 bit, port not used
+ok    M_AXI_HPM0_FPD: board 128 bit; .hwh 128 bit
+note  M_AXI_HPM1_FPD: board 128 bit; .hwh 128 bit, port not used
+note  M_AXI_HPM0_LPD: board 32 bit; .hwh 32 bit, port not used
+ps_check: PASS, 3 checks
+
+== result
+load_overlay: PASS, llama_accel.bit loaded and the PS matches its .hwh

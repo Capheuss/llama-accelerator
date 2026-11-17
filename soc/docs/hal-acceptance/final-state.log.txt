@@ -1,0 +1,12 @@
+online: 0-3
+nproc: 4
+scaling_cur_freq: 1199999
+scaling_min_freq: 1199999
+scaling_max_freq: 1199999
+governor: userspace
+mode: full
+DEVICE_REMOVED
+OVERLAY_REMOVED
+
+== result
+load_overlay: PASS, hls_macc.bit loaded and the PS matches its .hwh
