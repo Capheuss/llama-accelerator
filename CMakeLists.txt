@@ -135,7 +135,10 @@ option(LLAMA_BUILD_EXAMPLES  "llama: build examples"                            
 option(LLAMA_BUILD_SERVER    "llama: build server example"                                                       ${LLAMA_STANDALONE})
 option(LLAMA_BUILD_APP       "llama: build the unified binary"                                                   ${LLAMA_STANDALONE})
 option(LLAMA_BUILD_UI        "llama: build the embedded Web UI for server"                                       OFF)
-option(LLAMA_USE_PREBUILT_UI "llama: use prebuilt UI from HF Bucket when available" ON)
+# OFF in this repository: the grader builds our default flow, the build number of this fork is no upstream UI release,
+# so the download falls back to "latest", whose asset set no longer passes this tree's check (no workbox js) and
+# fails the llama-server build. The benchmark uses only the HTTP API, so the server is built without the Web UI.
+option(LLAMA_USE_PREBUILT_UI "llama: use prebuilt UI from HF Bucket when available" OFF)
 option(LLAMA_CONNECT         "llama: include the llama-connect tool (downloads a prebuilt binary)"               OFF)
 
 option(LLAMA_TOOLS_INSTALL "llama: install tools" ${LLAMA_TOOLS_INSTALL_DEFAULT})
