@@ -1,7 +1,7 @@
 #pragma once
 
 // In-tree HAL for the SoC accelerator (PLAN.md section 6). Built only with GGML_SOC_ACCEL.
-// Env: SOC_ACCEL=off|on|validate (default on), SOC_ACCEL_BACKEND=model|device (default model),
+// Env: SOC_ACCEL=off|on|validate (default on), SOC_ACCEL_BACKEND=model|device (default device),
 // SOC_ACCEL_STRICT=1 (abort instead of falling back).
 
 #include "ggml.h"
@@ -25,6 +25,7 @@ enum ggml_soc_accel_fallback {
     GGML_SOC_ACCEL_FB_SRC1_TYPE,    // src1 is not F32
     GGML_SOC_ACCEL_FB_SRC1_NONCONT, // src1 is not contiguous
     GGML_SOC_ACCEL_FB_TOO_WIDE,     // ne00 above the interface limit
+    GGML_SOC_ACCEL_FB_NOT_PACKED,   // weights are not in the device arena, the op ran on the CPU instead
     GGML_SOC_ACCEL_FB_BACKEND,      // backend job failed, the op ran on the CPU instead
     GGML_SOC_ACCEL_FB_COUNT,
 };
@@ -38,7 +39,8 @@ struct ggml_soc_accel_stats {
 };
 
 // A backend runs one GEMV: out[r] = dot(row r of w, act) for r < rows. w rows are w_stride bytes apart,
-// both w and act are Q8_0 with ne00 elements per row. Returns 0 on success.
+// both w and act are Q8_0 with ne00 elements per row. Returns 0 on success, 1 when the input cannot run
+// on the device (the op falls back to the CPU, also in strict mode), and -1 on a device failure.
 struct ggml_soc_accel_backend {
     const char * name;
     int64_t max_ne00;               // widest row the backend takes, wider ops use the stock path
@@ -46,8 +48,13 @@ struct ggml_soc_accel_backend {
     int  (*gemv)(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
 };
 
-// Device backend (soc_accel_dev.c): the Lab 3 DMA accelerator through /dev/accel_dma.
+// Device backend: persistent driver buffers and register polling through /dev/soc_accel.
 int soc_accel_dev_init(void);
+const char * soc_accel_dev_error(void);
+// 0 = done, 1 = weights not packed or non-finite activation (CPU fallback), -1 = device failure
+int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, size_t act_stride, float * out, size_t out_stride, uint32_t vecs);
+int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t cols);
+void ggml_soc_accel_prepare(struct ggml_cgraph * graph);
 int soc_accel_dev_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
 
 void ggml_soc_accel_init(void);
@@ -65,6 +72,7 @@ bool ggml_soc_accel_mul_mat(const struct ggml_compute_params * params, struct gg
 struct ggml_soc_accel_api {
     void    (*set_mode)(enum ggml_soc_accel_mode);
     void    (*set_backend)(const struct ggml_soc_accel_backend *);
+    void    (*set_strict)(bool);
     void    (*get_stats)(struct ggml_soc_accel_stats *);
     int64_t (*tensor_hits)(const char *);
     void    (*reset_stats)(void);

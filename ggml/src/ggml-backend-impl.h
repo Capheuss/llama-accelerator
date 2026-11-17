@@ -10,6 +10,10 @@ extern "C" {
 
     #define GGML_BACKEND_API_VERSION 3
 
+#ifdef GGML_SOC_ACCEL
+    GGML_API void ggml_backend_cpu_set_invalidation_callback(void (*callback)(const void *, size_t));
+#endif
+
     //
     // Backend buffer type
     //

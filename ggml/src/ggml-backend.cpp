@@ -31,6 +31,18 @@
 
 // backend buffer type
 
+#ifdef GGML_SOC_ACCEL
+static void (*cpu_invalidation_callback)(const void *, size_t);
+
+void ggml_backend_cpu_set_invalidation_callback(void (*callback)(const void *, size_t)) {
+    cpu_invalidation_callback = callback;
+}
+
+static void cpu_invalidate(const void * data, size_t size) {
+    if (cpu_invalidation_callback && data && size) { cpu_invalidation_callback(data, size); }
+}
+#endif
+
 const char * ggml_backend_buft_name(ggml_backend_buffer_type_t buft) {
     GGML_ASSERT(buft);
     return buft->iface.get_name(buft);
@@ -258,6 +270,11 @@ void ggml_backend_buffer_free(ggml_backend_buffer_t buffer) {
         return;
     }
 
+#ifdef GGML_SOC_ACCEL
+    if (cpu_invalidation_callback && ggml_backend_buffer_is_host(buffer)) {
+        cpu_invalidate(ggml_backend_buffer_get_base(buffer), buffer->size);
+    }
+#endif
     if (buffer->iface.free_buffer != NULL) {
         buffer->iface.free_buffer(buffer);
     }
@@ -2834,6 +2851,9 @@ static void ggml_backend_cpu_buffer_free_buffer(ggml_backend_buffer_t buffer) {
 
 static void ggml_backend_cpu_buffer_memset_tensor(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor, uint8_t value, size_t offset, size_t size) {
     GGML_ASSERT(tensor);
+#ifdef GGML_SOC_ACCEL
+    cpu_invalidate((char *) tensor->data + offset, size);
+#endif
     memset((char *)tensor->data + offset, value, size);
 
     GGML_UNUSED(buffer);
@@ -2841,6 +2861,9 @@ static void ggml_backend_cpu_buffer_memset_tensor(ggml_backend_buffer_t buffer, 
 
 static void ggml_backend_cpu_buffer_set_tensor(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
     GGML_ASSERT(tensor);
+#ifdef GGML_SOC_ACCEL
+    cpu_invalidate((char *) tensor->data + offset, size);
+#endif
     memcpy((char *)tensor->data + offset, data, size);
 
     GGML_UNUSED(buffer);
@@ -2856,6 +2879,9 @@ static void ggml_backend_cpu_buffer_get_tensor(ggml_backend_buffer_t buffer, con
 static bool ggml_backend_cpu_buffer_cpy_tensor(ggml_backend_buffer_t buffer, const struct ggml_tensor * src, struct ggml_tensor * dst) {
     GGML_ASSERT(src);
     if (ggml_backend_buffer_is_host(src->buffer)) {
+#ifdef GGML_SOC_ACCEL
+        cpu_invalidate(dst->data, ggml_nbytes(dst));
+#endif
         memcpy(dst->data, src->data, ggml_nbytes(src));
         return true;
     }
@@ -2866,6 +2892,9 @@ static bool ggml_backend_cpu_buffer_cpy_tensor(ggml_backend_buffer_t buffer, con
 
 static void ggml_backend_cpu_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
     GGML_ASSERT(buffer);
+#ifdef GGML_SOC_ACCEL
+    cpu_invalidate(buffer->context, buffer->size);
+#endif
     memset(buffer->context, value, buffer->size);
 }
 
