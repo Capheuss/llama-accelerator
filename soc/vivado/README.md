@@ -61,7 +61,8 @@ scripts refuse a directory outside `/misc/scratch/$USER/` or inside the reposito
 from there, so its `.Xil/`, journal and pid files never land in the repository or shared scratch.
 
 Every build writes `<name>.build.txt` next to the bitstream: the source commit and whether the
-tree had uncommitted changes, the IP's VLNV, the requested and actual PL clock, WNS, WHS and TPWS,
+tree had uncommitted changes, the IP's VLNV, the clock period HLS synthesised it for (`clk_period`
+in its `component.xml`), the requested and actual PL clock, WNS, WHS and TPWS,
 and the sha256 of the `.bit` and `.hwh`. It is copied to `SOC_OVERLAY` with them. Commit it with
 any bitstream you commit; it is the evidence `../overlay/README.md` asks for.
 
