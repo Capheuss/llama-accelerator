@@ -1,0 +1,1130 @@
+{
+  "schema_version": 3,
+  "team": "team1",
+  "split": "public",
+  "timestamp": "2026-11-12T16:47:26",
+  "quality": {
+    "score_100": 23.7,
+    "points": 11.874,
+    "max_points": 50,
+    "items": 50,
+    "sections": {
+      "hellaswag": {
+        "n": 20,
+        "points": 3.991,
+        "pct": 19.96,
+        "raw_mean": -0.1339,
+        "accuracy_pct": 35.0,
+        "errors": 0
+      },
+      "arc_easy": {
+        "n": 20,
+        "points": 1.382,
+        "pct": 6.91,
+        "raw_mean": -0.3845,
+        "accuracy_pct": 15.0,
+        "errors": 0
+      },
+      "ifeval": {
+        "n": 10,
+        "points": 6.5,
+        "pct": 65.0,
+        "raw_mean": 0.65,
+        "accuracy_pct": 40.0,
+        "errors": 0
+      }
+    },
+    "accuracy_pct": 28.0,
+    "abstentions": 0,
+    "errors": 0
+  },
+  "performance": {
+    "wall_clock_s": 5260.07,
+    "load_s": 13.21,
+    "peak_rss_mb": 620.8,
+    "requests": 50,
+    "prompt_tokens": 3804,
+    "generated_tokens": 676,
+    "prefill_tok_s": 3.76,
+    "decode_tok_s": 0.16,
+    "decode_tok_s_wall": 0.15,
+    "ttft_ms_median": 14072.6,
+    "ttft_ms_p95": 14243.7,
+    "server": {
+      "model_path": "../models/gemma-3-270m-it-Q8_0.gguf",
+      "total_slots": 4,
+      "build_info": "b12285-e539c6d08",
+      "chat_template": "{# Unsloth Chat template fixes #}\n{{ bos_token }}\n{%- if messages[0]['role'] == 'system' -%}\n    {%- if messages[0]['content'] is string -%}\n        {%- set first_user_prefix = messages[0]['content'] + '\n\n' -%}\n    {%- else -%}\n        {%- set first_user_prefix = messages[0]['content'][0]['text'] + '\n\n' -%}\n    {%- endif -%}\n    {%- set loop_messages = messages[1:] -%}\n{%- else -%}\n    {%- set first_user_prefix = \"\" -%}\n    {%- set loop_messages = messages -%}\n{%- endif -%}\n{%- for message in loop_messages -%}\n    {%- if (message['role'] == 'user') != (loop.index0 % 2 == 0) -%}\n        {{ raise_exception(\"Conversation roles must alternate user/assistant/user/assistant/...\") }}\n    {%- endif -%}\n    {%- if (message['role'] == 'assistant') -%}\n        {%- set role = \"model\" -%}\n    {%- else -%}\n        {%- set role = message['role'] -%}\n    {%- endif -%}\n    {{ '<start_of_turn>' + role + '\n' + (first_user_prefix if loop.first else \"\") }}\n    {%- if message['content'] is string -%}\n        {{ message['content'] | trim }}\n    {%- elif message['content'] is iterable -%}\n        {%- for item in message['content'] -%}\n            {%- if item['type'] == 'image' -%}\n                {{ '<start_of_image>' }}\n            {%- elif item['type'] == 'text' -%}\n                {{ item['text'] | trim }}\n            {%- endif -%}\n        {%- endfor -%}\n    {%- elif message['content'] is defined -%}\n        {{ raise_exception(\"Invalid content type\") }}\n    {%- endif -%}\n    {{ '<end_of_turn>\n' }}\n{%- endfor -%}\n{%- if add_generation_prompt -%}\n    {{'<start_of_turn>model\n'}}\n{%- endif -%}\n\n{# Copyright 2025-present Unsloth. Apache 2.0 License. #}",
+      "n_ctx": 32768
+    }
+  },
+  "items": [
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.5643316071586715,
+      "raw_score": 0.5643316071586715,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.5119,
+        "probs": [
+          0.2227,
+          0.1755,
+          0.5119,
+          0.09
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.606738118003705,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.4434966848679378,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 1,
+        "p_gold": 0.1708,
+        "probs": [
+          0.1708,
+          0.6014,
+          0.1751,
+          0.0527
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.269633731004433,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.15432620863642565,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 0,
+        "p_gold": 0.2187,
+        "probs": [
+          0.4346,
+          0.2187,
+          0.117,
+          0.2297
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.991330616001505,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.9863287614112484,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 1,
+        "p_gold": 0.0529,
+        "probs": [
+          0.1158,
+          0.7576,
+          0.0736,
+          0.0529
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.552998054001364,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.058537156886292685,
+      "raw_score": 0.058537156886292685,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 2,
+        "p_gold": 0.2945,
+        "probs": [
+          0.2614,
+          0.0782,
+          0.3659,
+          0.2945
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.973863680999784,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.7422372233619854,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 2,
+        "p_gold": 0.0847,
+        "probs": [
+          0.0847,
+          0.1567,
+          0.6591,
+          0.0995
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.09455569999409,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.08462529940716035,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 2,
+        "p_gold": 0.2339,
+        "probs": [
+          0.1289,
+          0.2339,
+          0.3772,
+          0.26
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.68044589299825,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.6552242662485803,
+      "raw_score": 0.6552242662485803,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.5648,
+        "probs": [
+          0.5648,
+          0.0939,
+          0.2037,
+          0.1376
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 24.363397608001833,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.6998586976229234,
+      "raw_score": 0.6998586976229234,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 1,
+        "p_gold": 0.6143,
+        "probs": [
+          0.2622,
+          0.6143,
+          0.062,
+          0.0615
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.702219041995704,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.42769121569673374,
+      "raw_score": 0.42769121569673374,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 1,
+        "p_gold": 0.4804,
+        "probs": [
+          0.3855,
+          0.4804,
+          0.0956,
+          0.0386
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 24.68751508200512,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.6714298562433676,
+      "raw_score": 0.6714298562433676,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 1,
+        "p_gold": 0.6209,
+        "probs": [
+          0.317,
+          0.6209,
+          0.0196,
+          0.0425
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.716572029006784,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.19174053010841674,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 1,
+        "p_gold": 0.2085,
+        "probs": [
+          0.239,
+          0.4458,
+          0.2085,
+          0.1067
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.694994805002352,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.036266800364172624,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 1,
+        "p_gold": 0.2726,
+        "probs": [
+          0.3444,
+          0.3592,
+          0.2726,
+          0.0238
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 24.237632140000642,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -1.1832621700865218,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 1,
+        "p_gold": 0.0099,
+        "probs": [
+          0.1627,
+          0.7934,
+          0.0099,
+          0.034
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.936974855998415,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.376344018967148,
+      "raw_score": 0.376344018967148,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 0,
+        "p_gold": 0.455,
+        "probs": [
+          0.455,
+          0.3908,
+          0.1324,
+          0.0217
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.590926046003005,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.8647050715959497,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 1,
+        "p_gold": 0.014,
+        "probs": [
+          0.2804,
+          0.5751,
+          0.1305,
+          0.014
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.955568203004077,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.2080654337801977,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 2,
+        "p_gold": 0.2215,
+        "probs": [
+          0.041,
+          0.2215,
+          0.4838,
+          0.2536
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.931457796999894,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.537870393830663,
+      "raw_score": 0.537870393830663,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.5053,
+        "probs": [
+          0.0579,
+          0.2583,
+          0.5053,
+          0.1784
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.85853262299497,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -1.2727816532088134,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 0,
+        "p_gold": 0.0274,
+        "probs": [
+          0.8679,
+          0.0519,
+          0.0528,
+          0.0274
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 24.18419159399491,
+      "error": null
+    },
+    {
+      "task": "hellaswag",
+      "item_id": "?",
+      "score": 0.0,
+      "raw_score": -0.5011567883264378,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 1,
+        "p_gold": 0.1454,
+        "probs": [
+          0.1454,
+          0.5978,
+          0.1791,
+          0.0777
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.53788404700026,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_182158",
+      "score": 0.0,
+      "raw_score": -0.9131288015051788,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 3,
+        "p_gold": 0.0291,
+        "probs": [
+          0.0291,
+          0.1002,
+          0.2083,
+          0.6624
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.815638100000797,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7216668",
+      "score": 0.0,
+      "raw_score": -0.5423114943073217,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 0,
+        "p_gold": 0.1028,
+        "probs": [
+          0.5244,
+          0.2463,
+          0.1028,
+          0.1265
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 21.444901902999845,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "MCAS_2001_5_19",
+      "score": 0.32768290068794703,
+      "raw_score": 0.32768290068794703,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.4309,
+        "probs": [
+          0.0436,
+          0.4049,
+          0.4309,
+          0.1205
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.198435956001049,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_415412",
+      "score": 0.0,
+      "raw_score": -0.35469375576404727,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 2,
+        "p_gold": 0.194,
+        "probs": [
+          0.0903,
+          0.1319,
+          0.5838,
+          0.194
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.39397027799714,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7126840",
+      "score": 0.18489125276969032,
+      "raw_score": 0.18489125276969032,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 3,
+        "p_gold": 0.3823,
+        "probs": [
+          0.0135,
+          0.1488,
+          0.3823,
+          0.4554
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 21.681160158994317,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2015_8_21",
+      "score": 0.0,
+      "raw_score": -1.194736199200959,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 3,
+        "p_gold": 0.0216,
+        "probs": [
+          0.0213,
+          0.0216,
+          0.1392,
+          0.8179
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.73025133399642,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_LBS10680",
+      "score": 0.0,
+      "raw_score": -0.473621538366509,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 1,
+        "p_gold": 0.1264,
+        "probs": [
+          0.1264,
+          0.5079,
+          0.0902,
+          0.2755
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.876787517001503,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "MCAS_2000_4_29",
+      "score": 0.0,
+      "raw_score": -0.7371134958543506,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 3,
+        "p_gold": 0.0918,
+        "probs": [
+          0.0918,
+          0.0575,
+          0.188,
+          0.6628
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.703490136002074,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7235953",
+      "score": 0.1930974329462959,
+      "raw_score": 0.1930974329462959,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 1,
+        "p_gold": 0.3465,
+        "probs": [
+          0.0725,
+          0.3465,
+          0.2455,
+          0.3355
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.822485111006245,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7241063",
+      "score": 0.3090090132227449,
+      "raw_score": 0.3090090132227449,
+      "correct": true,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 2,
+        "p_gold": 0.4076,
+        "probs": [
+          0.0837,
+          0.1299,
+          0.4076,
+          0.3788
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.728624504001345,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7168350",
+      "score": 0.0,
+      "raw_score": -0.7986790489731732,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 3,
+        "p_gold": 0.0423,
+        "probs": [
+          0.0423,
+          0.1053,
+          0.2567,
+          0.5957
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.58355612399464,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2010_8_2",
+      "score": 0.0,
+      "raw_score": -0.029044223259561575,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 2,
+        "p_gold": 0.2524,
+        "probs": [
+          0.3004,
+          0.117,
+          0.3302,
+          0.2524
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.67627701600577,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2012_4_17",
+      "score": 0.0,
+      "raw_score": -0.9941927403381452,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 3,
+        "p_gold": 0.0252,
+        "probs": [
+          0.0252,
+          0.0722,
+          0.1935,
+          0.7091
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.45004057099868,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_7026495",
+      "score": 0.0,
+      "raw_score": -0.9945936240629261,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 1,
+        "p_gold": 0.0634,
+        "probs": [
+          0.1055,
+          0.7777,
+          0.0634,
+          0.0535
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.791835060001176,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_178710",
+      "score": 0.24568180698443554,
+      "raw_score": 0.24568180698443554,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 3,
+        "p_gold": 0.4099,
+        "probs": [
+          0.0407,
+          0.0945,
+          0.4099,
+          0.4549
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 21.447804717005056,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "NYSEDREGENTS_2013_8_12",
+      "score": 0.0,
+      "raw_score": -0.8615060555961662,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 0,
+        "picked": 3,
+        "p_gold": 0.008,
+        "probs": [
+          0.008,
+          0.2234,
+          0.2015,
+          0.567
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 14.194233152004017,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_409142",
+      "score": 0.0,
+      "raw_score": -0.5296027121805984,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 3,
+        "picked": 1,
+        "p_gold": 0.1652,
+        "probs": [
+          0.0779,
+          0.6594,
+          0.0975,
+          0.1652
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.883984394000436,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_400364",
+      "score": 0.0,
+      "raw_score": -0.40029208315121534,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 3,
+        "p_gold": 0.1543,
+        "probs": [
+          0.0437,
+          0.3252,
+          0.1543,
+          0.4768
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 22.994629157001327,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_406012",
+      "score": 0.12199997253768435,
+      "raw_score": 0.12199997253768435,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 1,
+        "picked": 3,
+        "p_gold": 0.3257,
+        "probs": [
+          0.043,
+          0.3257,
+          0.279,
+          0.3523
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 23.007401012997434,
+      "error": null
+    },
+    {
+      "task": "arc_easy",
+      "item_id": "Mercury_SC_407192",
+      "score": 0.0,
+      "raw_score": -0.2479570941971987,
+      "correct": false,
+      "detail": {
+        "method": "first_token",
+        "gold": 2,
+        "picked": 3,
+        "p_gold": 0.2708,
+        "probs": [
+          0.0244,
+          0.0737,
+          0.2708,
+          0.6311
+        ],
+        "n_floored": 0
+      },
+      "wall_s": 21.50656693700148,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if01",
+      "score": 0.5,
+      "raw_score": 0.5,
+      "correct": false,
+      "detail": {
+        "checks": {
+          "3 sentences": false,
+          "no commas": true
+        },
+        "n_passed": 1,
+        "n_checks": 2,
+        "strict": false,
+        "output": "The ocean is a vast and mysterious body of water filled with life. It's a source of energy and a haven for countless creatures.\n"
+      },
+      "wall_s": 210.0507832660005,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if02",
+      "score": 0.5,
+      "raw_score": 0.5,
+      "correct": false,
+      "detail": {
+        "checks": {
+          "all lowercase": false,
+          "15-120 words": true
+        },
+        "n_passed": 1,
+        "n_checks": 2,
+        "strict": false,
+        "output": "cats are among the most beloved creatures on earth, known for their playful antics and endearing personalities. They are often found lounging on furniture, batting at dust bunnies, or simply enjoying a quiet moment of contemplation. Their gentle nature and captivating charm make them a beloved companion for many.\n"
+      },
+      "wall_s": 392.6144762160038,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if03",
+      "score": 1.0,
+      "raw_score": 1.0,
+      "correct": true,
+      "detail": {
+        "checks": {
+          "exactly 4 bullets": true
+        },
+        "n_passed": 1,
+        "n_checks": 1,
+        "strict": true,
+        "output": "* Knife\n* Spoon\n* Ladle\n* Plate\n"
+      },
+      "wall_s": 102.05819861299824,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if04",
+      "score": 1.0,
+      "raw_score": 1.0,
+      "correct": true,
+      "detail": {
+        "checks": {
+          "valid json + keys": true
+        },
+        "n_passed": 1,
+        "n_checks": 1,
+        "strict": true,
+        "output": "```json\n{\n  \"title\": \"The Martian\",\n  \"author\": \"Andy Weir\",\n  \"year\": 2000\n}\n```"
+      },
+      "wall_s": 257.836668609998,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if05",
+      "score": 0.5,
+      "raw_score": 0.5,
+      "correct": false,
+      "detail": {
+        "checks": {
+          "40-80 words": true,
+          "ends with phrase": false
+        },
+        "n_passed": 1,
+        "n_checks": 2,
+        "strict": false,
+        "output": "The sky is blue due to a phenomenon called Rayleigh scattering. Sunlight, which is made up of all colors of light, is scattered by the air molecules. This scattering causes the blue and violet light to be scattered more than the other colors, resulting in the characteristic blue color we see.\n"
+      },
+      "wall_s": 408.50319952900463,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if06",
+      "score": 1.0,
+      "raw_score": 1.0,
+      "correct": true,
+      "detail": {
+        "checks": {
+          "wrapped in quotes": true,
+          "10-100 words": true
+        },
+        "n_passed": 2,
+        "n_checks": 2,
+        "strict": true,
+        "output": "\"Tired of the same old bicycle? Unleash your inner speedster with the all-new [Bike Name]! This lightweight and comfortable bike is designed for effortless commuting and weekend adventures. Featuring a responsive suspension, a comfortable seat, and a robust frame, the [Bike Name] provides a smooth and enjoyable ride. Get ready to experience the freedom of a new bike and a new perspective. Order yours today and start your journey!\""
+      },
+      "wall_s": 608.180061979001,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if07",
+      "score": 0.0,
+      "raw_score": 0.0,
+      "correct": false,
+      "detail": {
+        "checks": {
+          "<<title>>": false
+        },
+        "n_passed": 0,
+        "n_checks": 1,
+        "strict": false,
+        "output": "Here are a few title options for an article about coffee, enclosed in double angular brackets:\n\n*   **The Coffee Revolution: A Journey Through Flavor and Craft**\n*   **Beyond the Bean: Exploring the World of Coffee**\n*   **Brewing Coffee: A Guide to the Art and Science of the Process**\n*   **Coffee: A Sensory Experience**\n*   **The Coffee Story: From Bean to Cup**"
+      },
+      "wall_s": 614.026017783006,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if08",
+      "score": 0.5,
+      "raw_score": 0.5,
+      "correct": false,
+      "detail": {
+        "checks": {
+          "2 paragraphs": true,
+          "'weather' x3": false
+        },
+        "n_passed": 1,
+        "n_checks": 2,
+        "strict": false,
+        "output": "The changing seasons are a natural cycle of life and death, a constant reminder of the passage of time. Spring, with its vibrant colors and lush vegetation, heralds the beginning of new growth and renewal. This period is characterized by warm, sunny days and a gentle breeze, ideal for outdoor activities. Summer, however, is a time of abundance and relaxation. Days are long and filled with activities like swimming, sunbathing, and enjoying the abundance of the outdoors. The weather is often warm and sunny, with a gentle breeze and a refreshing coolness.\n\nAutumn, with its crisp air and vibrant f"
+      },
+      "wall_s": 1372.0546590779995,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if09",
+      "score": 0.5,
+      "raw_score": 0.5,
+      "correct": false,
+      "detail": {
+        "checks": {
+          "all caps": true,
+          "correct": false
+        },
+        "n_passed": 1,
+        "n_checks": 2,
+        "strict": false,
+        "output": ""
+      },
+      "wall_s": 13.6729007630056,
+      "error": null
+    },
+    {
+      "task": "ifeval",
+      "item_id": "if10",
+      "score": 1.0,
+      "raw_score": 1.0,
+      "correct": true,
+      "detail": {
+        "checks": {
+          "starts with Certainly": true,
+          "forbidden words absent": true
+        },
+        "n_passed": 2,
+        "n_checks": 2,
+        "strict": true,
+        "output": "Certainly, a rainy day is a period of prolonged periods of overcast skies and heavy rain. The air is often thick with moisture, and the ground is often covered in a thick layer of dust and debris. The light rain can be intense, creating a refreshing and invigorating atmosphere.\n"
+      },
+      "wall_s": 391.629130452995,
+      "error": null
+    }
+  ]
+}

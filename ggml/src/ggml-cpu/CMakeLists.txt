@@ -81,6 +81,20 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
         target_link_libraries(${GGML_CPU_NAME} PRIVATE ${GGML_OPENMP_TARGET_C} ${GGML_OPENMP_TARGET_CXX})
     endif()
 
+    if (GGML_SOC_ACCEL)
+        target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_SOC_ACCEL)
+        # Driver UAPI and hardware register definitions are shared with the board tests.
+        target_include_directories(${GGML_CPU_NAME} PRIVATE ggml-cpu/soc-accel ${CMAKE_CURRENT_SOURCE_DIR}/../../soc/driver ${CMAKE_CURRENT_SOURCE_DIR}/../../soc/golden)
+        if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|IntelLLVM")
+            set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../../soc/golden/gemv_q8_0.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+        endif()
+        list(APPEND GGML_CPU_SOURCES
+                    ggml-cpu/soc-accel/soc_accel.c
+                    ggml-cpu/soc-accel/soc_accel_driver.c
+                    ${CMAKE_CURRENT_SOURCE_DIR}/../../soc/golden/gemv_q8_0.c
+                    ggml-cpu/soc-accel/soc_accel.h)
+    endif()
+
     if (GGML_LLAMAFILE)
         target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_USE_LLAMAFILE)
 

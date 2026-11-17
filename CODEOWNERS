@@ -18,16 +18,41 @@
 #    comment. Remove the line (or move it to section 3) when the issue closes or others use it.
 #    Format:  /path/                        # #N @owner short description
 /soc/
+/soc/sw/test_cma_exclusion.c    # #15 @vinle0 CMA rejection regression test
+/tests/test-soc-driver-init.c   # #19 @vinle0 driver initialization fault tests
+/soc/sw/*_pinned_mem*           # #11 @AayushMerchant huge-page helper test and board scripts
+/soc/sw/.gitignore              # #11 @AayushMerchant
+/soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
 /soc/hls/hls_macc/              # #5 #6 @Capheuss course tutorial MAC demo, first submission bitstream
-/soc/vivado/hls_macc_bd.tcl     # #5 #6 @Capheuss Vivado flow for the tutorial MAC demo
 /soc/sw/soc_diag.c              # #5 @Capheuss llama-server start-up diagnostic
 /soc/sw/test_soc_diag.sh        # #5 @Capheuss host test for soc_diag.c
 /soc/sw/hls_macc_load_test.sh   # #5 #6 @Capheuss PYNQ load of hls_macc.bit and a MAC check on the board
+/soc/sw/hls_macc_driver_test.sh # #6 @Capheuss tutorial driver and example on the board
+/soc/sw/build_fpga_drv.sh       # #6 @Capheuss cross-build fpga_drv.ko for the board kernel
+/soc/sw/load_overlay.sh         # #8 @Capheuss run-time bitstream load, as the grader does
+/soc/sw/ps_check.py             # #8 @Capheuss PS clock and AXI width check against a .hwh
+/soc/sw/test_ps_check.py        # #8 @Capheuss host test for ps_check.py
+/soc/sw/restore_overlay.sh      # #8 @Capheuss reload the idle design after a test
+/soc/sw/cma_alloc_test.py       # #64 @Capheuss one-shot CMA allocation sizes on the board (PLAN.md 5.4)
+/soc/sim/                      # #13 @vinle0 HAL test in QEMU + SystemC (Lab 3 flow, stand-in model)
+/soc/driver/                    # #64 @Capheuss soc_accel.ko: CMA weight buffer and register window
+/soc/hls/gemv/                  # #12 @AayushMerchant GEMV accelerator in Vitis HLS and its testbench
+/soc/hls/ddr_reader/            # #16 @Capheuss DDR read bandwidth test IP and its testbench
+/soc/model/ddr_bandwidth.csv    # #16 @Capheuss measured PL and CPU read bandwidth
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.
 /soc/docs/INTERFACE.md          @Capheuss @vinle0 @AayushMerchant
+/soc/docs/HAL_ACCEPTANCE.md     @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 hardware verification
 /soc/golden/                    @Capheuss @vinle0 @AayushMerchant
 /soc/vivado/build.tcl           @Capheuss @vinle0 @AayushMerchant
+/soc/vivado/build.sh            @Capheuss @vinle0 @AayushMerchant
 /soc/overlay/                   @Capheuss @vinle0 @AayushMerchant
 /soc/tests/                     @Capheuss @vinle0 @AayushMerchant
+/soc/model/iterations.csv       @Capheuss @vinle0 @AayushMerchant
+/soc/sw/BRINGUP.md              @Capheuss @vinle0 @AayushMerchant
+/soc/sw/pinned_mem.*            @Capheuss @vinle0 @AayushMerchant
+/soc/sw/Makefile                @Capheuss @vinle0 @AayushMerchant
+/soc/driver/soc_accel_uapi.h    @Capheuss @vinle0 @AayushMerchant
+/ggml/src/ggml-cpu/soc-accel/   @Capheuss @vinle0 @AayushMerchant
+/tests/test-soc-driver.c        @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 arena and device regressions

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * soc_accel.dtbo (#64): adds the accelerator's node, which soc_accel.ko binds to.
+ *
+ * PYNQ's base device tree already has /fabric@A0000000 (generic-uio, IRQ 53) for the same window.
+ * This node sits next to it at the root, where #address-cells and #size-cells are 2, with its own
+ * compatible string, no interrupt and the same register window (0xA0000000, 64 KiB, the address
+ * soc/vivado/build.tcl assigns, SOC_REG_BASE). Applied after the bitstream is loaded and the module
+ * inserted; the probe touches no hardware either way.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			soc_accel@a0000000 {
+				compatible = "team2,soc-accel";
+				reg = <0x0 0xa0000000 0x0 0x10000>;
+			};
+		};
+	};
+};

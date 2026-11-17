@@ -5,7 +5,8 @@
 
 Checks the rules in submission.schema.json (keys, types, patterns) and the
 things a schema cannot: the .bit and .hwh exist, are tracked by git, share a
-basename and match their recorded hashes. With --model it also downloads the
+basename and match their recorded hashes, and so do the optional kernel
+module (.ko) and device tree overlay (.dtbo). With --model it also downloads the
 model anonymously and checks its sha256 (about 0.7 GB for Qwen2.5-0.5B Q8_0).
 Exit code 0 means ready.
 """
@@ -82,13 +83,34 @@ def check(root: Path, model: bool = False) -> list[str]:
 
     errors: list[str] = []
 
-    def keys(obj: dict, name: str, wanted: set[str]) -> None:
+    def keys(obj: dict, name: str, wanted: set[str], optional: frozenset[str] = frozenset()) -> None:
         for k in sorted(wanted - obj.keys()):
             errors.append(f"{name}: missing key '{k}'")
-        for k in sorted(obj.keys() - wanted):
+        for k in sorted(obj.keys() - wanted - optional):
             errors.append(f"{name}: unexpected key '{k}'")
 
-    keys(doc, "top level", {"schema_version", "bitstream", "model"})
+    def repo_file(kind: str, rel: object, digest: object, suffix: str) -> bool:
+        """Check one committed file and its hash. True only if the file is there, in the repository,
+        so that comparisons between paths (the .bit and .hwh basenames) mean something."""
+        if not isinstance(rel, str) or not rel.endswith(suffix):
+            errors.append(f"{kind}_path must be a path ending in {suffix}")
+            return False
+        if not is_sha(digest):
+            errors.append(f"{kind}_sha256 must be 64 lowercase hex characters")
+        file = root / rel
+        if Path(rel).is_absolute() or ".." in Path(rel).parts:
+            errors.append(f"{kind}_path must be relative to the repository root")
+            return False
+        if not file.is_file():
+            errors.append(f"{kind}_path: no file at {rel}")
+            return False
+        if is_sha(digest) and sha256_file(file) != digest:
+            errors.append(f"{kind}_sha256 does not match {rel}; rerun scripts/make_submission.py")
+        if git_untracked(root, rel):
+            errors.append(f"{kind}_path: {rel} is not tracked by git, so the grader's clone will not have it")
+        return True
+
+    keys(doc, "top level", {"schema_version", "bitstream", "model"}, frozenset({"kernel"}))
     version = doc.get("schema_version")
     # bool is a subclass of int in Python, but JSON true is not the number 1.
     if isinstance(version, bool) or version != 1:
@@ -100,27 +122,22 @@ def check(root: Path, model: bool = False) -> list[str]:
         stems = []
         for kind, suffix in (("bitstream", ".bit"), ("hwh", ".hwh")):
             rel = bs.get(f"{kind}_path")
-            digest = bs.get(f"{kind}_sha256")
-            if not isinstance(rel, str) or not rel.endswith(suffix):
-                errors.append(f"{kind}_path must be a path ending in {suffix}")
-                continue
-            if not is_sha(digest):
-                errors.append(f"{kind}_sha256 must be 64 lowercase hex characters")
-            file = root / rel
-            if Path(rel).is_absolute() or ".." in Path(rel).parts:
-                errors.append(f"{kind}_path must be relative to the repository root")
-            elif not file.is_file():
-                errors.append(f"{kind}_path: no file at {rel}")
-            else:
-                if is_sha(digest) and sha256_file(file) != digest:
-                    errors.append(f"{kind}_sha256 does not match {rel}; rerun scripts/make_submission.py")
-                if git_untracked(root, rel):
-                    errors.append(f"{kind}_path: {rel} is not tracked by git, so the grader's clone will not have it")
-            stems.append(Path(rel).stem)
+            if repo_file(kind, rel, bs.get(f"{kind}_sha256"), suffix):
+                stems.append(Path(str(rel)).stem)
         if len(stems) == 2 and stems[0] != stems[1]:
             errors.append("the .bit and .hwh must share a basename")
     else:
         errors.append("bitstream must be an object")
+
+    # Optional: the grader insmods the module, then applies the device tree overlay.
+    if "kernel" in doc:
+        kn = doc["kernel"]
+        if isinstance(kn, dict):
+            keys(kn, "kernel", {"module_path", "module_sha256", "devicetree_path", "devicetree_sha256"})
+            repo_file("module", kn.get("module_path"), kn.get("module_sha256"), ".ko")
+            repo_file("devicetree", kn.get("devicetree_path"), kn.get("devicetree_sha256"), ".dtbo")
+        else:
+            errors.append("kernel must be an object")
 
     md = doc.get("model")
     if isinstance(md, dict):

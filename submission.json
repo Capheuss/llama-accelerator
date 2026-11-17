@@ -1,13 +1,19 @@
 {
   "schema_version": 1,
   "bitstream": {
-    "bitstream_path": "soc/overlay/hls_macc.bit",
-    "bitstream_sha256": "1d376cb96c31dfb0c23c067ce3382cf74cd254208758d555f3d755f727942d19",
-    "hwh_path": "soc/overlay/hls_macc.hwh",
-    "hwh_sha256": "b7401561e607de1da8bb1b5106ec5cb7424a246d609a293ef12cb8d00d385c60"
+    "bitstream_path": "soc/overlay/llama_accel.bit",
+    "bitstream_sha256": "461de0fd7ce3ad4538732245f439550a03db84d9fa843175941f207a9fce3a48",
+    "hwh_path": "soc/overlay/llama_accel.hwh",
+    "hwh_sha256": "f7a55c34904bdfc9cde15b1d21f55023146babc900f00ff10312f55cac5d57bf"
   },
   "model": {
     "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q8_0.gguf",
     "sha256": "ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e"
+  },
+  "kernel": {
+    "module_path": "soc/driver/soc_accel.ko",
+    "module_sha256": "98017577ce79fc877e6c4b8d4f82d55b5689b27338698433a7a4fbe3f5d84a48",
+    "devicetree_path": "soc/driver/soc_accel.dtbo",
+    "devicetree_sha256": "19ffaa85e008f3196c4ae4430ea0b952a4fb5962002c94643ab091471bd85509"
   }
 }

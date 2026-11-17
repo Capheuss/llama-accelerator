@@ -211,6 +211,10 @@ configure_file(ggml-version.h.in ${CMAKE_CURRENT_BINARY_DIR}/ggml-version.h @ONL
 
 target_include_directories(ggml-base PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 
+if (GGML_SOC_ACCEL)
+    target_compile_definitions(ggml-base PRIVATE GGML_SOC_ACCEL)
+endif()
+
 # icx/icpx default to -fp-model=fast, which contracts and reassociates the reference quantizers, so their output
 # depends on the compiler; keep ggml-base IEEE-exact so the CPU reference matches gcc/clang builds
 if (CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
