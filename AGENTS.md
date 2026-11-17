@@ -154,6 +154,10 @@ For everyone:
   directories. Use `/misc/scratch/<user>`; logs go in `logs/` (git-ignored).
 - Run long jobs (HLS, Vivado, co-simulation, DC, cross-builds) in the background with a log file.
 - Mark every number as measured or estimated, and give the source of a measurement.
+- A PR that changes the model in `submission.json` also adds it to `soc/model/models.md` in the same
+  PR: a row in the model-files table (pinned link, SHA-256, size) and the iteration's row in the
+  submissions table. Pin the URL as `/resolve/<commit>/`, never `/resolve/main/`, so a re-upload
+  cannot change the file or fail the grader's hash check. Run `scripts/check_submission.py --model`.
 - Do not track upstream. Bring in an upstream fix only as a deliberate, reviewed cherry-pick.
 - Keep changes to upstream llama.cpp files minimal and guarded (`GGML_SOC_ACCEL`). New code
   goes under `ggml/src/ggml-cpu/soc-accel/` or `soc/`.
