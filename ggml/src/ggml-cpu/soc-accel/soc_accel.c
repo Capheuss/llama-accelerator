@@ -14,7 +14,7 @@
 #define SOC_ACCEL_MAX_TENSORS 1024
 
 static const char * const fallback_names[GGML_SOC_ACCEL_FB_COUNT] = {
-    "not_q8_0", "src1_not_f32", "src1_not_contiguous", "ne00_too_wide", "backend_error",
+    "not_q8_0", "src1_not_f32", "src1_not_contiguous", "ne00_too_wide", "not_packed", "backend_error",
 };
 
 // Counters are only touched by thread 0 of an op. shortcut: one graph computes at a time, add atomics if that changes.
@@ -127,6 +127,7 @@ void ggml_soc_accel_init(void) {
 
 void ggml_soc_accel_set_mode(enum ggml_soc_accel_mode m) { mode = m; }
 void ggml_soc_accel_set_backend(const struct ggml_soc_accel_backend * b) { backend = b ? b : &backend_model; }
+void ggml_soc_accel_set_strict(bool s) { strict = s; }
 void ggml_soc_accel_get_stats(struct ggml_soc_accel_stats * out) { *out = stats; }
 
 int64_t ggml_soc_accel_tensor_hits(const char * name) {
@@ -144,7 +145,7 @@ void ggml_soc_accel_reset_stats(void) {
 }
 
 static const struct ggml_soc_accel_api api = {
-    ggml_soc_accel_set_mode, ggml_soc_accel_set_backend, ggml_soc_accel_get_stats,
+    ggml_soc_accel_set_mode, ggml_soc_accel_set_backend, ggml_soc_accel_set_strict, ggml_soc_accel_get_stats,
     ggml_soc_accel_tensor_hits, ggml_soc_accel_reset_stats,
 };
 const struct ggml_soc_accel_api * ggml_soc_accel_get_api(void) { return &api; }
@@ -229,21 +230,22 @@ bool ggml_soc_accel_mul_mat(const struct ggml_compute_params * params, struct gg
         for (int64_t i12 = 0; i12 < src1->ne[2]; i12++) {
             const char * w = (const char *) src0->data + (i12 / r2) * src0->nb[2] + (i13 / r3) * src0->nb[3];
             const char * acts = (const char *) params->wdata + (i13 * src1->ne[2] + i12) * src1->ne[1] * act_stride;
-            bool batch_ok = false;
+            int batch = 0;
             if (backend == &backend_device) {
                 float * out = (float *) ((char *) dst->data + i12 * dst->nb[2] + i13 * dst->nb[3]);
-                batch_ok = soc_accel_dev_batch(w, src0->nb[1], rows, ne00, acts, act_stride, out, dst->nb[1], (uint32_t) src1->ne[1]) == 0;
+                batch = soc_accel_dev_batch(w, src0->nb[1], rows, ne00, acts, act_stride, out, dst->nb[1], (uint32_t) src1->ne[1]);
             }
             for (int64_t i11 = 0; i11 < src1->ne[1]; i11++) {
                 const void * act = acts + i11 * act_stride;
                 float * out = (float *) ((char *) dst->data + i11 * dst->nb[1] + i12 * dst->nb[2] + i13 * dst->nb[3]);
 
-                if (backend == &backend_device ? !batch_ok : backend->gemv(w, src0->nb[1], rows, ne00, act, out) != 0) {
-                    if (strict) {
+                const int job = backend == &backend_device ? batch : backend->gemv(w, src0->nb[1], rows, ne00, act, out);
+                if (job != 0) {
+                    if (job < 0 && strict) {
                         GGML_ABORT("soc_accel: %s backend job failed (SOC_ACCEL_STRICT=1)", backend->name);
                     }
                     // Other threads already left this op, so thread 0 finishes it on the CPU.
-                    stats.fallbacks[GGML_SOC_ACCEL_FB_BACKEND]++;
+                    stats.fallbacks[job < 0 ? GGML_SOC_ACCEL_FB_BACKEND : GGML_SOC_ACCEL_FB_NOT_PACKED]++;
                     cpu_gemv(w, src0->nb[1], rows, ne00, act, out);
                 } else {
                     stats.jobs++;

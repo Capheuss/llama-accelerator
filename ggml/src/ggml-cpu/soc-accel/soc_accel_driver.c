@@ -188,6 +188,11 @@ fail:
     close(fd); fd = -1;
     return -1;
 }
+static int reject(const void * w) {
+    if (n_rejected < sizeof(rejected) / sizeof(rejected[0])) { rejected[n_rejected++] = w; }
+    skipped_tensors++;
+    return -1;
+}
 int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t cols) {
     if (fd < 0 || failed || cols <= 0 || cols > SOC_ACCEL_MAX_COLS || cols % SOC_ACCEL_BLOCK || rows <= 0) { return -1; }
     for (struct piece * p = pieces; p; p = p->next) {
@@ -197,7 +202,7 @@ int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t c
     for (int64_t r = 0; r < rows; r++) {
         const soc_q8_0_block * blocks = (const soc_q8_0_block *) ((const char *) w + r * stride);
         for (int64_t b = 0; b < cols / 32; b++) {
-            if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return -1; }
+            if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return reject(w); }
         }
     }
     size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
@@ -243,9 +248,7 @@ fail:
         free(added);
         added = next;
     }
-    if (n_rejected < sizeof(rejected) / sizeof(rejected[0])) { rejected[n_rejected++] = w; }
-    skipped_tensors++;
-    return -1;
+    return reject(w);
 }
 int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, size_t act_stride,
                         float * out, size_t out_stride, uint32_t vecs) {
@@ -253,7 +256,7 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
     for (uint32_t v = 0; v < vecs; v++) {
         const soc_q8_0_block * blocks = (const soc_q8_0_block *) ((const char *) act + v * act_stride);
         for (int64_t b = 0; b < cols / 32; b++) {
-            if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return -1; }
+            if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return 1; }
         }
     }
     struct buffer * io = &buffers[0];
@@ -264,7 +267,7 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
         for (p = pieces; p; p = p->next) {
             if (p->source == (const char *) w + row * stride && p->stride == stride && p->cols == cols) { break; }
         }
-        if (!p) { return -1; }
+        if (!p) { return 1; }
         int64_t piece_rows = p->rows < rows - row ? p->rows : rows - row;
         uint32_t batch = vecs < max_vecs ? vecs : max_vecs;
         while (batch > 1 && !soc_accel_job_fits((uint32_t) piece_rows, cols, batch)) { batch--; }

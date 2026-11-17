@@ -20,7 +20,7 @@
 /soc/
 /soc/sw/test_cma_exclusion.c    # #15 @vinle0 CMA rejection regression test
 /tests/test-soc-driver-init.c   # #19 @vinle0 driver initialization fault tests
-/soc/sw/*pinned_mem*            # #11 @AayushMerchant huge-page pinned memory helper and its test
+/soc/sw/*_pinned_mem*           # #11 @AayushMerchant huge-page helper test and board scripts
 /soc/sw/.gitignore              # #11 @AayushMerchant
 /soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
 /soc/hls/hls_macc/              # #5 #6 @Capheuss course tutorial MAC demo, first submission bitstream
@@ -44,7 +44,6 @@
 #    Move a path here as soon as a second issue depends on it.
 /soc/docs/INTERFACE.md          @Capheuss @vinle0 @AayushMerchant
 /soc/docs/HAL_ACCEPTANCE.md     @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 hardware verification
-/soc/docs/hal-acceptance/       @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 recorded acceptance evidence
 /soc/golden/                    @Capheuss @vinle0 @AayushMerchant
 /soc/vivado/build.tcl           @Capheuss @vinle0 @AayushMerchant
 /soc/vivado/build.sh            @Capheuss @vinle0 @AayushMerchant
@@ -54,6 +53,6 @@
 /soc/sw/BRINGUP.md              @Capheuss @vinle0 @AayushMerchant
 /soc/sw/pinned_mem.*            @Capheuss @vinle0 @AayushMerchant
 /soc/sw/Makefile                @Capheuss @vinle0 @AayushMerchant
-/soc/driver/soc_accel_uapi.h     @Capheuss @vinle0 @AayushMerchant
-/ggml/src/ggml-cpu/soc-accel/    @Capheuss @vinle0 @AayushMerchant
+/soc/driver/soc_accel_uapi.h    @Capheuss @vinle0 @AayushMerchant
+/ggml/src/ggml-cpu/soc-accel/   @Capheuss @vinle0 @AayushMerchant
 /tests/test-soc-driver.c        @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 arena and device regressions

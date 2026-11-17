@@ -140,11 +140,19 @@ int main(int argc, char ** argv) {
         for (int r = 0; r < 3; r++) { assert(many_outputs[v * 3 + r] == 32 * (r + 1) * (v + 2)); }
     }
     for (unsigned i = 1; i < n_buffers; i++) { buffers[i].used = buffers[i].size; }
+    soc_q8_0_block bad_scale = weights[0];
+    bad_scale.d = 0x7c00;
+    assert(soc_accel_dev_prepare(&bad_scale, 34, 1, 32) == -1);
+    assert(n_rejected == 1 && skipped_tensors == 1);
+    soc_q8_0_block bad_activations[3] = { activations[0], activations[1], activations[2] };
+    bad_activations[1].d = 0x7e00;
+    calls = 0;
+    assert(soc_accel_dev_batch(weights, 34, 3, 32, bad_activations, 34, output, 3 * sizeof(float), 3) == 1);
     weight_limit = 0;
     soc_q8_0_block skipped = weights[0];
     assert(soc_accel_dev_prepare(&skipped, 34, 1, 32) == -1);
-    assert(n_rejected == 1);
-    assert(soc_accel_dev_batch(&skipped, 34, 1, 32, activations, 34, output, sizeof(float), 1) == -1);
+    assert(n_rejected == 2);
+    assert(soc_accel_dev_batch(&skipped, 34, 1, 32, activations, 34, output, sizeof(float), 1) == 1);
     calls = 0;
     assert(soc_accel_dev_batch(weights, 34, 3, 32, activations, 34, output, 3 * sizeof(float), 3) == 0);
     ggml_backend_cpu_set_invalidation_callback(invalidate);

@@ -41,6 +41,11 @@ static int failing_gemv(const void * w, size_t ws, int64_t rows, int64_t ne00, c
 }
 static const ggml_soc_accel_backend backend_corrupt = { "corrupt", 4864, NULL, corrupting_gemv };
 static const ggml_soc_accel_backend backend_fail    = { "fail",    4864, NULL, failing_gemv };
+static int missing_gemv(const void * w, size_t ws, int64_t rows, int64_t ne00, const void * act, float * out) {
+    (void) w; (void) ws; (void) rows; (void) ne00; (void) act; (void) out;
+    return 1;
+}
+static const ggml_soc_accel_backend backend_miss    = { "miss",    4864, NULL, missing_gemv };
 static int near_gemv(const void * w, size_t ws, int64_t rows, int64_t ne00, const void * act, float * out) {
     auto dot = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->vec_dot;
     for (int64_t r = 0; r < rows; r++) {
@@ -159,6 +164,20 @@ int main() {
     api->get_stats(&st);
     expect_close(fb, stock, "backend fallback");
     CHECK(st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND] == 2, "backend fallbacks %lld", (long long) st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND]);
+
+    // weights that are not in the device arena are a CPU fallback, not a device fault, also in strict mode
+    auto miss = run(be, small, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_ON, &backend_miss);
+    api->get_stats(&st);
+    expect_close(miss, stock, "not packed fallback");
+    CHECK(st.fallbacks[GGML_SOC_ACCEL_FB_NOT_PACKED] == 2 && st.fallbacks[GGML_SOC_ACCEL_FB_BACKEND] == 0,
+          "not packed fallbacks %lld", (long long) st.fallbacks[GGML_SOC_ACCEL_FB_NOT_PACKED]);
+    api->set_strict(true);
+    auto strict_miss = run(be, small, GGML_TYPE_Q8_0, 2, 4, GGML_SOC_ACCEL_ON, &backend_miss);
+    api->set_strict(false);
+    api->get_stats(&st);
+    expect_close(strict_miss, stock, "strict not packed fallback");
+    CHECK(st.fallbacks[GGML_SOC_ACCEL_FB_NOT_PACKED] == 2 && st.jobs == 0,
+          "strict not packed fallbacks %lld", (long long) st.fallbacks[GGML_SOC_ACCEL_FB_NOT_PACKED]);
 
     // ineligible weights take the stock path and are counted
     auto q4 = run(be, small, GGML_TYPE_Q4_0, 2, 4, GGML_SOC_ACCEL_ON);

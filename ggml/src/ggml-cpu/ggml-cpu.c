@@ -3503,13 +3503,12 @@ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp
 
 enum ggml_status ggml_graph_compute(struct ggml_cgraph * cgraph, struct ggml_cplan * cplan) {
     ggml_cpu_init();
-#ifdef GGML_SOC_ACCEL
-    if (!cplan->use_ref) { ggml_soc_accel_prepare(cgraph); }
-#endif
-
     GGML_ASSERT(cplan);
     GGML_ASSERT(cplan->n_threads > 0);
     GGML_ASSERT(cplan->work_size == 0 || cplan->work_data != NULL);
+#ifdef GGML_SOC_ACCEL
+    if (!cplan->use_ref) { ggml_soc_accel_prepare(cgraph); }
+#endif
 
     int n_threads                               = cplan->n_threads;
     struct ggml_threadpool * threadpool = cplan->threadpool;
