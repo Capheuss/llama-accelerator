@@ -61,7 +61,7 @@ python3 scripts/make_submission.py --no-kernel                         # drop th
 Without `--model-sha256` the generator downloads the model to hash it. Pin Hugging Face URLs to
 a commit (`/resolve/<commit>/`, not `/resolve/main/`) so a re-upload cannot change the file.
 
-`gemv_v2.bit`, `.hwh` and `.build.txt` are GEMV v2 (#75, `soc/hls/gemv_v2/`): 250 MHz, its master
+`llama_accel_v2.bit`, `.hwh` and `.build.txt` are GEMV v2 (#75, `soc/hls/gemv_v2/`): 250 MHz, its master
 straight on HP1. `submission.json` does not point at them; the graded run uses v1 until v2 ships with
 the cacheable result read-back (#77). They are named apart from v1 so the two never collide.
 Rebuild with the command in `soc/hls/gemv_v2/README.md`.

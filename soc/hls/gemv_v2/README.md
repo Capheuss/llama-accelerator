@@ -33,16 +33,16 @@ make -C soc/hls/gemv_v2 hls                # Vitis HLS: csim, synthesis, co-simu
 make -C soc/tests/accel check GEMV=$PWD/soc/hls/gemv_v2   # #18's host check against v2
 ```
 
-The bitstream (`soc/overlay/gemv_v2.*`), from a clean tree:
+The bitstream (`soc/overlay/llama_accel_v2.*`), from a clean tree:
 
 ```sh
 S=/misc/scratch/$USER/soc-design
 SOC_HLS_TCL=soc/hls/gemv_v2/run_hls.tcl HLS_STEPS="csynth export" HLS_OUT=$S/hls-gemv_v2 \
 SOC_IP_REPO=$S/hls-gemv_v2/soc_gemv/solution1/impl/ip SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1 SOC_PL_MHZ=250 \
-SOC_NAME=gemv_v2 SOC_BUILD=$S/build-gemv_v2 SOC_OVERLAY=soc/overlay soc/vivado/build.sh
+SOC_NAME=llama_accel_v2 SOC_BUILD=$S/build-gemv_v2 SOC_OVERLAY=soc/overlay soc/vivado/build.sh
 ```
 
-The name `gemv_v2` keeps it apart from v1's `llama_accel.*`, the file the graded run uses.
+The `_v2` suffix keeps it apart from v1's `llama_accel.*`, the file the graded run uses.
 
 ## Results
 
@@ -56,7 +56,7 @@ On the board in MRD mode, #18's case list, bit-exact; every job of every #75 var
 | gate/up, 8 vectors | 1,098 µs (2.24 GB/s) | 683 µs (3.60 GB/s) |
 | down, 8 vectors | 1,050 µs (2.32 GB/s) | 658 µs (3.70 GB/s) |
 
-The committed bitstream (`soc/overlay/gemv_v2.bit`, sha256 `4c44d31e…`, built from `e253144f1`, a
+The committed bitstream (`soc/overlay/llama_accel_v2.bit`, sha256 `4c44d31e…`, built from `e253144f1`, a
 clean tree) passed #18's case list on the board, 635 of 635 jobs bit-exact, in MRD mode
 (2026-11-16). Its single-vector jobs read 3.79 to 3.82 GB/s, 99% of #16's ceiling (peak 3.817). Model
 M's matrices at every vector count reach 95.1 to 99.7% of their single-vector rate (gate/up 95.1% at

@@ -1,4 +1,4 @@
-name:        gemv_v2
+name:        llama_accel_v2
 built:       2026-11-16T23:30:10Z on koopa.ece.utexas.edu, Vivado 2022.2
 commit:      e253144f1e59899a4a3646c8d3ef6525a544ea1f
 ip:          ece382m:soc:soc_gemv:2.0
