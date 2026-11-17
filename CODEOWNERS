@@ -18,8 +18,9 @@
 #    comment. Remove the line (or move it to section 3) when the issue closes or others use it.
 #    Format:  /path/                        # #N @owner short description
 /soc/
-/soc/sw/*pinned_mem*            # #11 @AayushMerchant huge-page pinned memory helper and its test
-/soc/sw/Makefile                # #11 @AayushMerchant build of the soc/sw programs
+/soc/sw/test_cma_exclusion.c    # #15 @vinle0 CMA rejection regression test
+/tests/test-soc-driver-init.c   # #19 @vinle0 driver initialization fault tests
+/soc/sw/*_pinned_mem*           # #11 @AayushMerchant huge-page helper test and board scripts
 /soc/sw/.gitignore              # #11 @AayushMerchant
 /soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
 /soc/hls/hls_macc/              # #5 #6 @Capheuss course tutorial MAC demo, first submission bitstream
@@ -37,10 +38,13 @@
 /soc/hls/gemv_v2/               # #75 @Capheuss GEMV v2: v1's core with coalesced writes, 250 MHz on HP1
 /soc/driver/                    # #64 @Capheuss soc_accel.ko: CMA weight buffer and register window
 /soc/hls/gemv/                  # #12 @AayushMerchant GEMV accelerator in Vitis HLS and its testbench
+/soc/hls/ddr_reader/            # #16 @Capheuss DDR read bandwidth test IP and its testbench
+/soc/model/ddr_bandwidth.csv    # #16 @Capheuss measured PL and CPU read bandwidth
 
 # 3. Shared paths inside issue-owned areas: owned by the whole team, so they need review.
 #    Move a path here as soon as a second issue depends on it.
 /soc/docs/INTERFACE.md          @Capheuss @vinle0 @AayushMerchant
+/soc/docs/HAL_ACCEPTANCE.md     @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 hardware verification
 /soc/golden/                    @Capheuss @vinle0 @AayushMerchant
 /soc/vivado/build.tcl           @Capheuss @vinle0 @AayushMerchant
 /soc/vivado/build.sh            @Capheuss @vinle0 @AayushMerchant
@@ -48,3 +52,8 @@
 /soc/tests/                     @Capheuss @vinle0 @AayushMerchant
 /soc/model/iterations.csv       @Capheuss @vinle0 @AayushMerchant
 /soc/sw/BRINGUP.md              @Capheuss @vinle0 @AayushMerchant
+/soc/sw/pinned_mem.*            @Capheuss @vinle0 @AayushMerchant
+/soc/sw/Makefile                @Capheuss @vinle0 @AayushMerchant
+/soc/driver/soc_accel_uapi.h    @Capheuss @vinle0 @AayushMerchant
+/ggml/src/ggml-cpu/soc-accel/   @Capheuss @vinle0 @AayushMerchant
+/tests/test-soc-driver.c        @Capheuss @vinle0 @AayushMerchant # #15 #19 @vinle0 arena and device regressions
