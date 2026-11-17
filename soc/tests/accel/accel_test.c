@@ -9,7 +9,7 @@
  *   - probe job: HW_VERSION and every HW_CAPS field
  *   - every matrix shape of the baseline (Qwen2.5-0.5B), model M (MNN-Pocket-0.3B) and TinyStories,
  *     at full row count (--quick scales vocabulary-sized ones down), with 1 and with the most vectors
- *     the job size rule (soc_accel_job_fits) allows
+ *     the job size rule (soc_accel_job_fits) allows; model M's also at every count in between (run last)
  *   - every vector count, rows not a multiple of 4, 32 and 5,120 columns, int8 -128
  *   - Lab 2 edge cases: extreme and subnormal scale pairs against extreme values; every FP16 subnormal
  *   - real-model rows from soc/golden/dump_vectors.py files (--vectors)
@@ -259,6 +259,25 @@ static uint32_t max_fitting_vecs(uint32_t rows, uint32_t cols) {
         v--;
     }
     return v;
+}
+
+/* #75: model M's matrices at every vector count between 1 and the most that fits, which shapes()
+ * skips, so multi-vector throughput is measured at each count a prefill job can carry. Run last, so
+ * every earlier job keeps its place in the log. */
+static void model_m_vecs(void) {
+    static const struct {
+        const char * name;
+        uint32_t     rows, cols;
+    } s[] = { { "model M gate/up", 2560, 896 }, { "model M down", 896, 2560 }, { "model M output", 65536, 896 } };
+    for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); i++) {
+        const uint32_t rows = g_quick && s[i].rows > 4096 ? 4096 : s[i].rows;
+        char           name[64];
+        snprintf(name, sizeof(name), "%s%s", s[i].name, rows != s[i].rows ? " (scaled)" : "");
+        const uint32_t vmax = max_fitting_vecs(rows, s[i].cols);
+        for (uint32_t v = 2; v < vmax; v++) {
+            run_random(name, rows, s[i].cols, v, -127, 127);
+        }
+    }
 }
 
 static void shapes(void) {
@@ -526,6 +545,7 @@ int main(int argc, char ** argv) {
         vector_files(vectors);
     }
     back_to_back(g_quick ? 50 : 500);
+    model_m_vecs();
     printf("%d jobs, %d failed, %d skipped\nRESULT: %s\n", g_jobs, g_fail, g_skip, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }

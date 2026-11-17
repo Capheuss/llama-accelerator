@@ -35,6 +35,7 @@
 /soc/sw/restore_overlay.sh      # #8 @Capheuss reload the idle design after a test
 /soc/sw/cma_alloc_test.py       # #64 @Capheuss one-shot CMA allocation sizes on the board (PLAN.md 5.4)
 /soc/sim/                      # #13 @vinle0 HAL test in QEMU + SystemC (Lab 3 flow, stand-in model)
+/soc/hls/gemv_v2/               # #75 @Capheuss GEMV v2: v1's core with coalesced writes, 250 MHz on HP1
 /soc/driver/                    # #64 @Capheuss soc_accel.ko: CMA weight buffer and register window
 /soc/hls/gemv/                  # #12 @AayushMerchant GEMV accelerator in Vitis HLS and its testbench
 /soc/hls/ddr_reader/            # #16 @Capheuss DDR read bandwidth test IP and its testbench

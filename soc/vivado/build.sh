@@ -24,6 +24,11 @@ case "$build/" in
     "$repo"/*) echo "build.sh: SOC_BUILD=$build is inside the repository" >&2; exit 2 ;;
 esac
 [ -n "${SOC_IP_REPO:-}" ] || { echo "build.sh: set SOC_IP_REPO to the exported HLS IP directory" >&2; exit 2; }
+# Vivado runs inside SOC_BUILD, so a relative path would resolve there: make each one absolute
+# against the caller's directory first (#78: SOC_OVERLAY=soc/overlay landed in SOC_BUILD/soc/overlay).
+SOC_IP_REPO=$(realpath -m "$SOC_IP_REPO")
+[ -z "${SOC_OVERLAY:-}" ] || SOC_OVERLAY=$(realpath -m "$SOC_OVERLAY")
+[ -z "${SOC_LOGS:-}" ] || SOC_LOGS=$(realpath -m "$SOC_LOGS")
 if [ -n "${SOC_HLS_TCL:-}" ]; then
     SOC_HLS_TCL=$(realpath "$SOC_HLS_TCL")
     [ -f "$SOC_HLS_TCL" ] || { echo "build.sh: no HLS script $SOC_HLS_TCL" >&2; exit 2; }
@@ -34,6 +39,8 @@ fi
 mkdir -p "$build" "$repo/logs"
 log=$repo/logs/vivado-$name-$(date +%Y%m%d-%H%M%S).log
 export SOC_BUILD=$build SOC_NAME=$name SOC_IP_REPO
+[ -z "${SOC_OVERLAY:-}" ] || export SOC_OVERLAY
+[ -z "${SOC_LOGS:-}" ] || export SOC_LOGS
 xilinx=/usr/local/packages/Xilinx_2022.2
 
 run() {

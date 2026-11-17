@@ -105,6 +105,15 @@ and don't guess what it would contain.
       is `insmod`ed and the overlay applied ("the other two steps are linked"). **The grader
       removes the module after the run.** So each graded run starts from a freshly loaded module,
       and the driver's remove path must leave nothing allocated for the next team.
+    - **Board hygiene (James, 2026-11-16):** the grader now checks for modules left loaded and
+      flags any module a team loads itself; the ones it inserts it also removes. Ours is inserted
+      by the grader from `submission.json`, so this does not affect it. Before every run it also
+      drops caches and compacts memory, and staff removed unneeded tasks to free memory. That
+      moves the movable pages borrowed from CMA, so large `dma_alloc` buffers allocate faster and
+      more reliably. It cannot move immovable driver pages (the ~10 MB measured on our board, see
+      the page map below), so the several-buffer arena is still needed. Our driver leaks rather
+      than frees if the IP is still busy 2 s into removal (only after a job timeout); on the
+      grader that would cost later teams CMA until a reboot.
     - **`llama-server` itself runs as root.** So `/dev/mem`, huge pages and `/proc/self/pagemap`
       work from inside it, and it may allocate contiguous CMA regions.
     - The accelerator must be a **bus master** that does the work from DDR on its own, and all of
