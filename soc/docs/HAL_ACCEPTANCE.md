@@ -47,12 +47,51 @@ For HTTP checks, `SOC_ACCEL=on` launched `llama-server -m <qwen-q8.gguf> -t 1 -t
 
 Both server runs packed 169 tensors into 512 MiB and recorded 1,548 device jobs with zero hardware errors/timeouts. Peak RSS was 992,044 KiB (full) and 992,048 KiB (MRD). Repack took 1.788381528 s and 5.517870523 s respectively. These short eight-token HTTP samples demonstrate actual model execution through the HAL and driver, and startup within 300 s. They are not sustained throughput results, a paired CPU speedup measurement, the full accuracy suite, or an autograder score. Validation-mode CLI timings include CPU reference computation and must not be presented as normal decode throughput. Process RSS and DMA arena capacity are separate quantities, not total physical board memory usage.
 
+## Post-merge board verification
+
+Issues [#19](https://github.com/Capheuss/llama-accelerator/issues/19) and [#20](https://github.com/Capheuss/llama-accelerator/issues/20) were rerun on 2026-11-17 using the merged HAL at `6674f87b8`. The later `dev` commit `66bf93886` changes only the default Web UI build option and its CI coverage, not the HAL, driver or board artifacts. The board used the same accelerator, module and overlay hashes listed above. The tested accelerated binaries were `llama-cli` SHA-256 `5dedc393c8c46e339cd8f78ff8d2d94d47aa36f5de1d86b0d466e459c35ccf99` and `llama-server` SHA-256 `f3f526e931c86b030caff566ada13357564608502b556ef0d1e576857fdb4fb4`.
+
+The CLI runs used Qwen2.5-0.5B-Instruct Q8_0, prompt `Explain why the sky is blue.`, greedy sampling, seed 1 and 64 generated tokens. These are measured `llama-cli` rates [M]:
+
+| Board mode | Threads | Path | Prompt tok/s | Decode tok/s |
+| --- | ---: | --- | ---: | ---: |
+| MRD: CPU 0 at 299,999 kHz | 1 | CPU-only | 0.6 | 0.4 |
+| MRD: CPU 0 at 299,999 kHz | 1 | Accelerator | 11.7 | 2.9 |
+| Full: CPUs 0-3 at 1,199,999 kHz | 4 | CPU-only | 9.8 | 5.5 |
+| Full: CPUs 0-3 at 1,199,999 kHz | 4 | Accelerator | 22.7 | 3.8 |
+
+In the grader's MRD configuration, the measured accelerator speedups are 19.5x for prompt processing and 7.25x for decode. At full CPU speed, prompt processing is 2.32x faster but decode is 0.69x the four-core CPU rate. Validation-mode rates are excluded because that mode also computes the CPU reference.
+
+The MRD TinyStories Q8_0 run generated 64 tokens from `Once upon a time`. Its CPU, accelerator and validate transcripts were identical. The accelerator increased prompt rate from 32.8 to 195.6 tok/s and decode from 11.3 to 43.2 tok/s. It packed all 43 tensors, accelerated 1,721 vectors and 1,061,440 rows in 590 device submissions, and validate mode compared every row with zero outside tolerance. There were no skipped tensors, fallbacks, hardware errors or timeouts.
+
+Both one- and four-thread accelerator runs packed all 169 Q8_0 tensors into a 512 MiB arena and skipped none. Each run accelerated 17,090 output vectors and 40,503,808 rows in 11,852 device submissions, with zero fallback lines, hardware errors or timeouts. Validate mode compared all 40,503,808 rows and found zero outside the interface tolerance. The CPU-enabled and CPU-only transcripts match each other; accelerator `on` and `validate` transcripts match each other. The two pairs diverge because permitted accumulation-order differences change a greedy token choice: zero bad rows establishes that the divergence is within the specified numerical bound rather than a protocol failure.
+
+A grader-shaped MRD smoke run used the public Lab 1 harness to launch `llama-server` with its default accelerator settings, probe the model, select chat mode (`/v1/chat/completions`), run two HellaSwag, two ARC-Easy and two IFEval items, then terminate the server. It completed all six requests with zero item errors:
+
+| Metric | Measured result [M] |
+| --- | ---: |
+| Server load | 28.24 s |
+| Benchmark wall time | 117.47 s |
+| Prefill | 9.36 tok/s |
+| Decode | 2.85 tok/s |
+| Decode, wall-clock | 2.58 tok/s |
+| Median / p95 TTFT | 2,387.8 / 2,756.0 ms |
+| Peak process RSS | 965.6 MiB |
+| Accelerated vectors / rows | 84,517 / 171,014,016 |
+| Device submissions | 30,268 |
+
+The server emitted exactly 169 per-tensor counters, packed 169 tensors, skipped zero, printed no fallback line, and reported zero hardware errors and timeouts. The six-item public score was 45.7, but this is only a workflow smoke test and is not a full benchmark accuracy result or an autograder score.
+
+For the remaining #19 fallback criterion, the module was removed while the accelerator bitstream remained loaded, then `llama-server` was started in MRD mode with the default device path. The server logged the unavailable device once, became ready in 22 s, answered an eight-token request on the CPU at 0.595 prompt tok/s and 0.433 decode tok/s, and exited cleanly. Its final counters showed zero accelerated jobs and the expected CPU fallbacks. The same module was reinserted automatically after the test; `/dev/soc_accel` returned, no process held it, and the board remained in MRD mode. A separate fault-injection run using a nonexistent device path also completed an eight-token `/v1/chat/completions` request.
+
+Raw local evidence is preserved in ignored archive `logs/hal-19-20-postmerge-evidence.tar.gz`, SHA-256 `7f5605a9450c1580e5a262c03b720152ab89fc6acb5629b0b2a2d29252c83278`.
+
 ## Errors encountered and remaining limits
 
 - The initial CPU-versus-FPGA 64-token TinyStories transcript comparison **failed**. FPGA `on` and `validate` text matched each other and the software golden hardware-arithmetic transcript exactly, with zero out-of-bound rows. Accumulation-order precision differences can change greedy token choices. This is numerical validation success, not a bit-exact CPU transcript pass or proof of task accuracy. [Original failure output](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f#file-acceptance-log-txt) and [golden validation](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f#file-tiny-golden-err-txt) are preserved.
 - An SSH terminal caused initial CLI output to bypass redirected stdout. Running the harness detached with `setsid -w` corrected capture. The board lacked `/usr/bin/time`; Python monotonic timing and `resource.getrusage` supplied timing/RSS without installing packages.
 - The MRD cleanup used relative paths after entering its result directory, so two restoration commands failed. Module/overlay removal succeeded; CPU mode and idle bitstream were then restored explicitly and verified. [Final board state](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f#file-final-state-log-txt) records four online cores at the original 1,199,999 kHz, no accelerator device/module/overlay, and successful idle-overlay PS checks. No inference process was left running.
-- Missing-driver CPU fallback was exercised with the CLI. A separate missing/wrong-bitstream **server** acceptance run is not established by these logs, so that issue criterion remains open. Startup ABI/identity/error paths are covered by host mocks. Strict-mode and hardware error injection were host tests, not faults deliberately triggered on the board.
+- Missing-driver CPU fallback was first exercised with the CLI. The post-merge run above establishes the `llama-server` path with the module physically removed. A wrong bitstream was not deliberately loaded. Startup ABI/identity/error paths are covered by host mocks. Strict-mode and hardware error injection were host tests, not faults deliberately triggered on the board.
 - The CMA exclusion regression is a host test with mocked pages. Driver-backed hardware inference does not itself exercise the contingency huge-page path.
 
 ## Host and build verification
@@ -63,4 +102,4 @@ PR preparation on base `01bb4f7bbe676c751088e08ce7ae59f9e8635e31` rebuilt CLI/se
 
 The review fixes split `not_packed` from `backend_error`, reject non-finite weight scales once instead of every prepare, and move the preparation call after the graph plan assertions. They change no board-verified arithmetic. On a fresh build of that commit with GCC 8.5 and `GGML_NATIVE=OFF GGML_LLAMAFILE=OFF`, the three HAL CTests passed 3/3 in 45.8 s: [output](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f#file-hal-review-ctest-txt). The graph test now includes an arena-miss mock that falls back to the CPU in strict mode, and the driver test covers the arena-miss and non-finite-scale return codes. `scripts/lint.sh` passed: [output](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f#file-hal-review-lint-txt). The board was not rerun for this commit.
 
-Reproduce the host checks using [HAL README](../../ggml/src/ggml-cpu/soc-accel/README.md); historical outputs are included in [the gist](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f). No issue acceptance boxes are changed by this report.
+Reproduce the host checks using [HAL README](../../ggml/src/ggml-cpu/soc-accel/README.md); historical outputs are included in [the gist](https://gist.github.com/vinle0/ed6e1958495a6bd26529490897e9ea1f). The post-merge section records the later board acceptance evidence for #19 and #20.
