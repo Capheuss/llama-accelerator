@@ -4,7 +4,7 @@ commit:      e253144f1e59899a4a3646c8d3ef6525a544ea1f
 ip:          ece382m:soc:soc_gemv:2.0
 ip_repo:     /misc/scratch/crodolph/soc-design/hls-gemv_v2/soc_gemv/solution1/impl/ip
 pl_clk0:     requested 250 MHz, actual 250.000000 MHz
-register:    0xA0000000, 64K; HP1 0
+register:    0xA0000000, 64K
 masters:     m_axi_gmem -> S_AXI_HP1_FPD (direct, no SmartConnect)
 timing:      WNS 0.190364 ns, WHS 0.009391 ns, TPWS 0.000000 ns: met
 bit sha256:  4c44d31e03e6809d5205067a5d71db4dea07e566d95ce0f2fa8eea53dcabb0f8

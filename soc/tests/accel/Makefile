@@ -1,6 +1,7 @@
 # Standalone accelerator test (#18).
 #   make check [VECTORS=<dir>] [GEMV=<kernel dir>]   host: accel_test against the HLS kernel in C simulation
-#                                (accel_dev_stub.cpp); GEMV defaults to soc/hls/gemv (v1)
+#                                (accel_dev_stub.cpp); GEMV defaults to soc/hls/gemv (v1). Each kernel
+#                                builds in its own bin/host/<kernel dir name>/
 #   make ARM=1                    board binary bin/arm/accel_test (driver backend, accel_dev_board.c)
 ACCEL_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SOC_DIR   := $(abspath $(ACCEL_DIR)/../..)
@@ -19,7 +20,8 @@ CC      := $(XILINX_GNU)/bin/aarch64-linux-gnu-gcc
 SYSROOT := --sysroot=$(XILINX_GNU)/aarch64-xilinx-linux
 BIN     ?= $(ACCEL_DIR)/bin/arm
 else
-BIN     ?= $(ACCEL_DIR)/bin/host
+# One directory per kernel, so switching GEMV can never link the other kernel's objects (#78).
+BIN     ?= $(ACCEL_DIR)/bin/host/$(notdir $(abspath $(GEMV)))
 endif
 
 CFLAGS     ?= -std=c11 -O2 -Wall -Wextra -Werror

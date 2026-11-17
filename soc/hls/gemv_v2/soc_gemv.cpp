@@ -261,9 +261,6 @@ COMBINE:
     }
 }
 
-/* Results arrive row by row, vecs per row. Array v is at rbase + v * rsb beats (INTERFACE.md section 3.4).
- * Four rows of every vector are gathered, then written as one beat per vector: vecs reads per row, plus
- * vecs writes per 4 rows. Bytes past 4 * rows in the last beat of an array are written as 0. */
 /* v2's result writer (#75): INTERFACE.md's layout (one array per vector), written in bursts. v1
  * (soc/hls/gemv/) writes one beat into each vector's array every 4 rows, each its own single-beat
  * write, scattered megabytes apart when vecs > 1; above 187.5 MHz those writes, not the reads, set the

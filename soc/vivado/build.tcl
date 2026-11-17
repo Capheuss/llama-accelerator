@@ -280,7 +280,7 @@ puts $fh "ip:          $vlnv"
 puts $fh "ip_repo:     $ip_repo"
 puts $fh "hls_clock:   $hls_ns ns (clk_period in the IP's component.xml)"
 puts $fh "pl_clk0:     requested $pl_mhz MHz, actual $pl_act MHz"
-puts $fh "register:    $reg_base, $reg_rng; HP1 $hp1"
+puts $fh "register:    $reg_base, $reg_rng"
 set wiring {}
 foreach m $masters p $hp_ports { lappend wiring "[get_property NAME $m] -> $p" }
 puts $fh "masters:     [join $wiring {, }][expr {$direct ? { (direct, no SmartConnect)} : {}}]"

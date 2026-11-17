@@ -307,8 +307,8 @@ only summarises them, and where the two disagree the spec wins.
   sends one single-beat write per beat, scattered across the vectors' arrays when `vecs` > 1; at 187.5 MHz
   and above those writes, not the reads, set the speed. v2 reads **3.81 GB/s** with one vector (99% of the
   3.84 GB/s DDR ceiling, #16) and 95 to 98% of that with 2 to 8; model M's output matrix takes 16.5 ms
-  against v1's 26.7 ms at 150 MHz (1.62x), 17.2 against 29.2 ms with 7 vectors (1.70x). 22,522 LUTs,
-  239 DSPs, WNS +0.090 ns: little timing margin. The results keep the per-vector layout: an interleaved
+  against v1's 26.7 ms at 150 MHz (1.62x), 17.2 against 29.2 ms with 7 vectors (1.70x). 22,515 LUTs,
+  239 DSPs, WNS +0.190 ns for the committed bitstream (an earlier build of the same design gave +0.090 ns): little timing margin. The results keep the per-vector layout: an interleaved
   layout was 0.1 to 1% faster in hardware but costs the HAL more to reorder than it saves (#75 step 3),
   so the interface is unchanged. Job times of every variant: `soc/model/gemv_v2_jobs.csv`.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with

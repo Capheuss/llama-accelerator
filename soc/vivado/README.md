@@ -19,6 +19,7 @@ The design is one HLS IP, wired by the interfaces it has:
 | `s_axilite` slave | `M_AXI_HPM0_FPD` through an AXI interconnect | `SOC_REG_BASE`, default `0xA0000000`, 64 KiB |
 | first `m_axi` master | `S_AXI_HP0_FPD`, 128 bit, through a SmartConnect | DDR low, `0x0`, 2 GB |
 | second `m_axi` master (`SOC_HP1=1`) | `S_AXI_HP1_FPD`, 128 bit | DDR low, `0x0`, 2 GB |
+| `interrupt`, if the IP has one | `pl_ps_irq0` (GIC SPI 89) | |
 
 Which HP port each master uses is `SOC_MASTER_PORTS`, in master order (default `0`, or `0 1` with
 `SOC_HP1=1`): `SOC_MASTER_PORTS=1` puts a single master on HP1, which reaches the DDR ceiling alone
@@ -26,7 +27,6 @@ at 250 MHz while HP0 does not (#16, #75). By default automation puts a SmartConn
 master and its HP port; `SOC_DIRECT_HP=1` wires the master straight to the port instead, on the same
 clock and at 128 bits on both sides (#75's 250 MHz GEMV). `build.txt` records each master's port and
 whether it is direct.
-| `interrupt`, if the IP has one | `pl_ps_irq0` (GIC SPI 89) | |
 
 On the graded path nothing services the interrupt, although a driver could. Since 2026-11-13 the
 grader loads a kernel module and a device tree overlay with the bitstream (`submission.json`'s
