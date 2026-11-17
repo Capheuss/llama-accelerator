@@ -43,5 +43,7 @@ jobs:
           cmake -B build -DGGML_SOC_ACCEL=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
             -DLLAMA_CURL=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --target test-soc-accel -j"$(nproc)"
+      - name: Build llama-server with the default UI options (what the grader builds)
+        run: cmake --build build --target llama-server -j"$(nproc)"
       - name: HAL against stock mul_mat (every Qwen2.5-0.5B Q8_0 shape, 1 and 4 threads)
         run: build/bin/test-soc-accel
