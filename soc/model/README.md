@@ -6,6 +6,8 @@ measured or estimated, and give the source of each measurement.
 
 This Python is type-checked by `scripts/lint.sh`.
 
+[models.md](models.md) lists every model submitted or tested on the accelerated path, per iteration, with pinned links and SHA-256.
+
 ## iterations.csv
 
 One row per pass through the design loop (PLAN.md section 10.1). Add a row with the same columns:
