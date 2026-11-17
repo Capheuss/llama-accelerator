@@ -27,8 +27,9 @@
 #       https://github.com/Xilinx/XilinxBoardStore.git /misc/scratch/$USER/soc-design/XilinxBoardStore
 #   git -C /misc/scratch/$USER/soc-design/XilinxBoardStore sparse-checkout set boards/Avnet/ultra96v2
 #
-# Writes $SOC_BUILD/<name>.build.txt: source commit (and whether the tree was dirty), IP, clock,
-# timing and the sha256 of the .bit and .hwh. It goes into SOC_OVERLAY with them.
+# Writes $SOC_BUILD/<name>.build.txt: source commit (and whether the tree was dirty), IP, the HLS
+# clock the IP was synthesised for, PL clock, timing and the sha256 of the .bit and .hwh. It goes
+# into SOC_OVERLAY with them.
 #
 # Fails (non-zero exit) on any implementation error, or if setup, hold or pulse-width timing is not
 # met. Then nothing is copied to SOC_OVERLAY; the bitstream and build.txt stay in SOC_BUILD.
@@ -83,7 +84,11 @@ foreach f {vendor library name version} {
     if {![regexp "<spirit:$f>(\[^<\]+)</spirit:$f>" $xml -> v($f)]} { error "no spirit:$f in $ip_repo/component.xml" }
 }
 set vlnv "$v(vendor):$v(library):$v(name):$v(version)"
-puts "build.tcl: IP $vlnv from $ip_repo, output $name, PL clock $pl_mhz MHz, HP1 $hp1"
+# The clock period HLS synthesised the IP for, which Vitis HLS writes into component.xml as clk_period.
+if {![regexp {<spirit:name>clk_period</spirit:name>\s*<spirit:value[^>]*>([^<]+)</spirit:value>} $xml -> hls_ns]} {
+    set hls_ns unknown
+}
+puts "build.tcl: IP $vlnv from $ip_repo (HLS clock $hls_ns ns), output $name, PL clock $pl_mhz MHz, HP1 $hp1"
 
 # --- project and block design ---------------------------------------------------------------
 set_param board.repoPaths [list $boards]
@@ -250,6 +255,7 @@ puts $fh "built:       [clock format [clock seconds] -gmt 1 -format {%Y-%m-%dT%H
 puts $fh "commit:      $commit[expr {$changes eq {} ? {} : { (tree had uncommitted changes)}}]"
 puts $fh "ip:          $vlnv"
 puts $fh "ip_repo:     $ip_repo"
+puts $fh "hls_clock:   $hls_ns ns (clk_period in the IP's component.xml)"
 puts $fh "pl_clk0:     requested $pl_mhz MHz, actual $pl_act MHz"
 puts $fh "register:    $reg_base, $reg_rng; HP1 $hp1"
 puts $fh "timing:      WNS $wns ns, WHS $whs ns, TPWS $tpws ns: [expr {$met ? {met} : {NOT MET}}]"
