@@ -15,7 +15,12 @@
    through its mapping, and read each back through /dev/mem at the buffer's bus address.
 5. --regs, only with a bitstream holding the IP loaded (an unconfigured PL address can hang the
    bus): map the register window, write and read back hls_macc's argument register A (0x10).
-6. Close, and CmaFree comes back.
+6. Cacheable (#77), run right after step 1 while CMA and the buffer slots are free: a 4 MiB
+   SOC_ACCEL_ALLOC_CACHEABLE buffer. A pattern written at its physical address through a cacheable
+   /dev/mem mapping reads back through its own mapping, whole and mapped at a page offset; reading
+   it is several times faster than reading a 4 MiB non-cacheable buffer (so the mapping really is
+   cached); a mapping past its end and an unknown ALLOC flag are refused.
+7. Close, and CmaFree comes back.
 Prints PASS or FAIL per step; exit 0 only if every step passed.
 """
 import argparse
@@ -35,6 +40,7 @@ MMAP_REGS = 1 << 40
 PL_WINDOW = 2 << 30
 REG_BASE, REG_SIZE = 0xA0000000, 0x10000
 MIB = 1 << 20
+ALLOC_CACHEABLE = 1
 
 
 def ioc(direction: int, nr: int, fmt: str) -> int:
@@ -73,9 +79,9 @@ def pattern(offset: int, length: int) -> bytes:
     return struct.pack(f"<{length // 8}Q", *words)
 
 
-def alloc(fd: int, size: int) -> tuple[int, int, int] | None:
+def alloc(fd: int, size: int, flags: int = 0) -> tuple[int, int, int] | None:
     """One ALLOC: (size, bus address, mmap offset), or None if no contiguous block of that size."""
-    req = bytearray(struct.pack(ALLOC_FMT, size, 0, 0, 0, 0))
+    req = bytearray(struct.pack(ALLOC_FMT, size, 0, 0, 0, flags))
     try:
         fcntl.ioctl(fd, IOC_ALLOC, req, True)
     except OSError as e:
@@ -84,6 +90,56 @@ def alloc(fd: int, size: int) -> tuple[int, int, int] | None:
         raise
     got, dma, off, _, _ = struct.unpack(ALLOC_FMT, req)
     return got, dma, off
+
+
+def read_mibs(m: mmap.mmap, size: int) -> float:
+    """MiB/s reading size bytes of m (best of 3)."""
+    best = 1e9
+    for _ in range(3):
+        t0 = time.perf_counter()
+        m[0:size]
+        best = min(best, time.perf_counter() - t0)
+    return size / MIB / best
+
+
+CACHEABLE_SLOTS = 2   # buffers cacheable() keeps until close
+
+
+def cacheable(fd: int) -> None:
+    """Step 6. Runs before the ALLOC step, so CMA and the buffer slots are still free."""
+    try:
+        alloc(fd, 4 * MIB, 2)
+        check(False, "cacheable: an unknown ALLOC flag is refused")
+    except OSError as e:
+        check(e.errno == errno.EINVAL, f"cacheable: an unknown ALLOC flag is refused ({e.strerror})")
+    b, u = alloc(fd, 4 * MIB, ALLOC_CACHEABLE), alloc(fd, 4 * MIB)
+    check(b is not None and u is not None, "cacheable: ALLOC of 4 MiB cacheable and 4 MiB non-cacheable")
+    if b is None or u is None:
+        return
+    size, dma, off = b
+    page = mmap.PAGESIZE
+    # /dev/mem without O_SYNC maps RAM write-back cacheable too (arm64 phys_mem_access_prot). Two
+    # cacheable aliases of one physical address meet in the physically indexed data cache, so the
+    # pattern reads back through the buffer's mapping with no cache maintenance, only if the mapping
+    # really is at dma. (An O_SYNC alias would need DC CIVAC, which Python cannot issue.)
+    cmem = os.open("/dev/mem", os.O_RDWR)
+    try:
+        with mmap.mmap(cmem, size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=dma) as pm, \
+             mmap.mmap(fd, size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=off) as m, \
+             mmap.mmap(fd, page, mmap.MAP_SHARED, mmap.PROT_READ, offset=off + size - page) as tail, \
+             mmap.mmap(fd, u[0], mmap.MAP_SHARED, mmap.PROT_READ, offset=u[2]) as unc:
+            pm[0:size] = pattern(dma, size)
+            check(m[0:size] == pattern(dma, size) and tail[0:page] == pattern(dma + size - page, page),
+                  f"cacheable: buffer at {dma:#x} reads back the /dev/mem pattern, whole and at a page offset")
+            fast, slow = read_mibs(m, size), read_mibs(unc, size)
+            check(fast > 3 * slow, f"cacheable: reads at {fast:.0f} MiB/s, non-cacheable at {slow:.0f} MiB/s")
+    finally:
+        os.close(cmem)
+    try:
+        mmap.mmap(fd, size + page, mmap.MAP_SHARED, mmap.PROT_READ, offset=off).close()
+        check(False, "cacheable: a mapping past the buffer's end is refused")
+    except OSError as e:
+        check(True, f"cacheable: a mapping past the buffer's end is refused ({e.strerror})")
 
 
 def main() -> int:
@@ -101,7 +157,7 @@ def main() -> int:
     info = bytearray(struct.calcsize(INFO_FMT))
     fcntl.ioctl(fd, IOC_INFO, info, True)
     version, max_buffers, reg_base, reg_size, max_alloc = struct.unpack(INFO_FMT, info)
-    check(version == 2 and reg_base == REG_BASE and reg_size == REG_SIZE,
+    check(version == 3 and reg_base == REG_BASE and reg_size == REG_SIZE,
           f"INFO: version {version}, registers {reg_base:#x} size {reg_size:#x}, "
           f"up to {max_buffers} buffers of {max_alloc >> 20} MiB")
 
@@ -116,11 +172,13 @@ def main() -> int:
     except OSError as e:
         check(e.errno == errno.EINVAL, f"a buffer above max_alloc is refused ({e.strerror})")
 
+    cacheable(fd)
+
     bufs = []                       # (size, bus address, mmap offset)
     chunk = min(args.chunk * MIB, max_alloc)
     placed = 0
     t0 = time.time()
-    while placed < total and chunk >= 4 * MIB and len(bufs) < max_buffers:
+    while placed < total and chunk >= 4 * MIB and len(bufs) + CACHEABLE_SLOTS < max_buffers:
         b = alloc(fd, min(chunk, total - placed))
         if b is None:
             chunk //= 2
@@ -161,9 +219,10 @@ def main() -> int:
                 if pm[delta:delta + chunk_b] != pattern(dma + o, chunk_b):
                     bad.append(hex(dma + o))
             n_samples += 1
-    os.close(mem)
     check(not bad, f"address proof: {n_samples} samples of 64 KiB (start, middle, end of every buffer) "
           f"read back through /dev/mem" + (f"; mismatches at {bad}" if bad else ""))
+
+    os.close(mem)
 
     if args.regs:
         regs = mmap.mmap(fd, REG_SIZE, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=MMAP_REGS)

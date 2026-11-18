@@ -37,10 +37,12 @@ static int fake_atexit(void (*callback)(void)) { (void) callback; return 0; }
 #undef atexit
 
 enum scenario { OPEN_FAIL, INFO_FAIL, BAD_ABI, SHORT_REGS, REG_MAP_FAIL, BUSY, PROBE_TIMEOUT,
-                BAD_VERSION, BAD_CAPS, ALLOC_FAIL, BAD_DMA, IO_MAP_FAIL, SUCCESS };
+                BAD_VERSION, BAD_CAPS, ALLOC_FAIL, RES_ALLOC_FAIL, BAD_DMA, IO_MAP_FAIL, SUCCESS };
 static enum scenario scenario;
 static uint32_t * mapped_regs;
 static unsigned ticks, live_maps, closes;
+static uint32_t alloc_flags[2];
+static unsigned n_allocs;
 
 static int fake_open(const char * path, int flags, ...) {
     assert(!strcmp(path, SOC_ACCEL_DEVICE));
@@ -68,8 +70,10 @@ static int fake_ioctl(int value, unsigned long command, ...) {
         return 0;
     }
     assert(command == SOC_ACCEL_IOC_ALLOC);
-    if (scenario == ALLOC_FAIL) { errno = ENOMEM; return -1; }
+    if (scenario == ALLOC_FAIL || (scenario == RES_ALLOC_FAIL && n_allocs == 1)) { errno = ENOMEM; return -1; }
     struct soc_accel_alloc * allocation = request;
+    if (n_allocs < 2) { alloc_flags[n_allocs] = allocation->flags; }
+    n_allocs++;
     allocation->dma_addr = scenario == BAD_DMA ? SOC_ACCEL_DDR_TOP : 0x100000;
     allocation->mmap_offset = SOC_ACCEL_MMAP_STRIDE;
     return 0;
@@ -116,11 +120,13 @@ int main(void) {
     unsetenv("SOC_ACCEL_DEVICE");
     unsetenv("SOC_ACCEL_ARENA_MB");
     for (scenario = OPEN_FAIL; scenario <= SUCCESS; scenario++) {
-        ticks = closes = 0;
+        ticks = closes = n_allocs = 0;
         failed = false;
         int result = soc_accel_dev_init();
         if (scenario == SUCCESS) {
-            assert(result == 0 && n_buffers == 1);
+            assert(result == 0 && n_buffers == 2 && n_allocs == 2);
+            // activations uncached, results read through the cache (#77)
+            assert(alloc_flags[0] == 0 && alloc_flags[1] == SOC_ACCEL_ALLOC_CACHEABLE);
             assert(rd(SOC_ACCEL_ROWS) == 0 && rd(SOC_ACCEL_COLS) == 32 && rd(SOC_ACCEL_VECS) == 1);
             assert(rd(SOC_ACCEL_GIE) == 0 && rd(SOC_ACCEL_IER) == 0);
             cleanup();

@@ -3,6 +3,7 @@
 #   make ARM=1    board binary bin/arm/rescopy
 RC_DIR    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 DRIVER    := $(abspath $(RC_DIR)/../../driver)
+GOLDEN    := $(abspath $(RC_DIR)/../../golden)
 XILINX    ?= /usr/local/packages/Xilinx_2022.2
 XILINX_GNU ?= $(XILINX)/Vitis/2022.2/gnu/aarch64/lin/aarch64-linux
 
@@ -20,9 +21,9 @@ CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror
 .PHONY: all check clean
 all: $(BIN)/rescopy
 
-$(BIN)/rescopy: $(RC_DIR)/rescopy.c $(DRIVER)/soc_accel_uapi.h
+$(BIN)/rescopy: $(RC_DIR)/rescopy.c $(DRIVER)/soc_accel_uapi.h $(GOLDEN)/soc_accel_regs.h
 	mkdir -p $(BIN)
-	$(CC) $(CFLAGS) $(SYSROOT) -I$(DRIVER) $< -o $@
+	$(CC) $(CFLAGS) $(SYSROOT) -I$(DRIVER) -I$(GOLDEN) $< -o $@
 
 check: $(BIN)/rescopy
 	$(BIN)/rescopy --cached --repeat 3

@@ -91,7 +91,9 @@
 /* How long start-up waits for a job left running by a killed process. soc_accel_job_fits() keeps
  * every job's timeout at or below it. */
 #define SOC_ACCEL_STARTUP_WAIT_NS 2000000000ull
-/* The driver buffer holding the current job's activations and results (INTERFACE.md section 4.2). */
+/* Per-job budget for activations plus results (INTERFACE.md section 4.2); soc_accel_job_fits() keeps
+ * every job within it. Software keeps them in two driver buffers: activations (non-cacheable, at most
+ * SOC_ACCEL_ACT_BYTES) and results (cacheable, #77, at most SOC_ACCEL_IO_BYTES). */
 #define SOC_ACCEL_IO_BYTES      (2u * 1024u * 1024u)
 typedef char soc_accel_nacc_check[(SOC_ACCEL_NACC >= 1u && SOC_ACCEL_NACC <= 16u && (SOC_ACCEL_NACC & (SOC_ACCEL_NACC - 1u)) == 0u) ? 1 : -1];
 
@@ -101,6 +103,8 @@ typedef char soc_accel_nacc_check[(SOC_ACCEL_NACC >= 1u && SOC_ACCEL_NACC <= 16u
 #define SOC_ACCEL_RECORD_BYTES(cols) (SOC_ACCEL_SCALE_BYTES(cols) + (cols))
 #define SOC_ACCEL_RESULT_BYTES(rows) SOC_ACCEL_ROUND_UP(4u * (rows), SOC_ACCEL_ALIGN)
 #define SOC_ACCEL_MAX_RECORD_BYTES   SOC_ACCEL_RECORD_BYTES(SOC_ACCEL_MAX_COLS)
+/* Activation bytes of the largest job: SOC_ACCEL_MAX_VECS records of SOC_ACCEL_MAX_COLS. */
+#define SOC_ACCEL_ACT_BYTES          ((uint64_t) SOC_ACCEL_MAX_VECS * SOC_ACCEL_MAX_RECORD_BYTES)
 /* vecs result arrays, array v at RES_ADDR + v * SOC_ACCEL_RESULT_BYTES(rows) */
 #define SOC_ACCEL_RESULTS_BYTES(rows, vecs) ((uint64_t) (vecs) * SOC_ACCEL_RESULT_BYTES(rows))
 
@@ -114,12 +118,12 @@ static inline uint64_t soc_accel_timeout_ns(uint32_t rows, uint32_t cols, uint32
     return 10000000ull + 10ull * soc_accel_span_bytes(rows, cols) + 2ull * rows * cols * vecs;
 }
 
-/* I/O buffer space one job needs: vecs activation records, then vecs result arrays. */
+/* Activation plus result bytes of one job: vecs activation records and vecs result arrays. */
 static inline uint64_t soc_accel_io_bytes(uint32_t rows, uint32_t cols, uint32_t vecs) {
     return (uint64_t) vecs * SOC_ACCEL_RECORD_BYTES(cols) + SOC_ACCEL_RESULTS_BYTES(rows, vecs);
 }
 
-/* The HAL's size rule for a job (INTERFACE.md section 4.2): it fits the I/O buffer, and its timeout is
+/* The HAL's size rule for a job (INTERFACE.md section 4.2): it fits SOC_ACCEL_IO_BYTES, and its timeout is
  * at most the start-up wait, so a job a killed process left running ends within that wait. */
 static inline int soc_accel_job_fits(uint32_t rows, uint32_t cols, uint32_t vecs) {
     return soc_accel_io_bytes(rows, cols, vecs) <= SOC_ACCEL_IO_BYTES &&
@@ -137,6 +141,23 @@ static inline int soc_accel_job_in_range(uint32_t rows, uint32_t cols, uint32_t 
 /* Chunk table translation of an arena offset (XLATE=1). */
 static inline uint32_t soc_accel_xlate(const uint32_t * table, uint32_t offset) {
     return (table[offset >> SOC_ACCEL_CHUNK_SHIFT] & ~SOC_ACCEL_CHUNK_MASK) | (offset & SOC_ACCEL_CHUNK_MASK);
+}
+
+/* DC CIVAC over [p, p + n) by cache line (CTR_EL0.DminLine), then DSB SY: the CPU side of the cache
+ * protocol for a cacheable result buffer (INTERFACE.md section 6.3). A no-op off AArch64. */
+static inline void soc_accel_civac(const void * p, uint64_t n) {
+#if defined(__aarch64__)
+    uint64_t ctr;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    const uintptr_t line = (uintptr_t) 4 << ((ctr >> 16) & 15); /* DminLine: log2 of 4-byte words */
+    for (uintptr_t a = (uintptr_t) p & ~(line - 1); a < (uintptr_t) p + n; a += line) {
+        __asm__ volatile("dc civac, %0" ::"r"(a) : "memory");
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
+    (void) p;
+    (void) n;
+#endif
 }
 
 #endif /* SOC_ACCEL_REGS_H */
