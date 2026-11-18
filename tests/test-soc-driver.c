@@ -13,6 +13,7 @@ static int fake_clock(clockid_t id, struct timespec * ts);
 static int calls;
 static int complete;
 static int emulate;
+static int preempt; /* the job finishes while the poller is descheduled past its deadline */
 static void * address(uint32_t bus) {
     for (unsigned i = 0; i < n_buffers; i++) {
         if (bus >= buffers[i].bus && (uint64_t) bus < (uint64_t) buffers[i].bus + buffers[i].size) {
@@ -26,6 +27,12 @@ static int fake_clock(clockid_t id, struct timespec * ts) {
     (void) id;
     ts->tv_sec = 0;
     ts->tv_nsec = calls++ * 1000000;
+    if (preempt && calls > 1) {
+        /* Woken 10 s later: far past any job timeout, and the job finished while the thread slept. */
+        ts->tv_sec = 10;
+        regs[SOC_ACCEL_AP_CTRL / 4] = SOC_ACCEL_AP_IDLE;
+        return 0;
+    }
     if (complete && calls > 1) {
         if (emulate && rd(SOC_ACCEL_AP_CTRL) == SOC_ACCEL_AP_START) {
             soc_gemv_hw_job(rd(SOC_ACCEL_ROWS), rd(SOC_ACCEL_COLS), rd(SOC_ACCEL_VECS), address(rd(SOC_ACCEL_W_ADDR)),
@@ -90,6 +97,15 @@ int main(int argc, char ** argv) {
     memory[SOC_ACCEL_AP_RETURN / 4] = SOC_ACCEL_OK;
     assert(submit(4, 32, 0x1000, 0x2000, 0x3000) == -1);
     assert(failed);
+    /* A job that finished while the poller was descheduled past its deadline is not a timeout. */
+    failed = false;
+    calls = 0;
+    preempt = 1;
+    const uint64_t timeouts_before = timeouts;
+    memory[SOC_ACCEL_AP_CTRL / 4] = SOC_ACCEL_AP_START;
+    assert(submit(4, 32, 0x1000, 0x2000, 0x3000) == 0);
+    assert(!failed && timeouts == timeouts_before);
+    preempt = 0;
     failed = false;
     complete = 1;
     memory[SOC_ACCEL_AP_CTRL / 4] = SOC_ACCEL_AP_IDLE;
@@ -184,7 +200,7 @@ int main(int argc, char ** argv) {
     invalidate(large_weights, large_rows * sizeof(*large_weights));
     free(large_weights); free(large_output);
     free(buffers[0].cpu); free(buffers[1].cpu); free(buffers[2].cpu);
-    puts("driver polling: success, hardware error, timeout PASS");
+    puts("driver polling: success, hardware error, timeout, finished while descheduled PASS");
     puts("arena round trip, reuse, split buffers, vector batches, row splits, partial offload, buffer lifetime invalidation PASS");
     for (int i = 1; i < argc; i++) { round_trip_file(argv[i]); }
     return 0;

@@ -100,9 +100,14 @@ static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, 
     wr(SOC_ACCEL_FLAGS, 0); wr(SOC_ACCEL_CT_ADDR, 0); wr(SOC_ACCEL_CT_LEN, 0);
     barrier();
     wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
-    uint64_t deadline = now_ns() + soc_accel_timeout_ns(rows, cols, vecs);
-    while (!SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) {
-        if (now_ns() >= deadline) {
+    const uint64_t deadline = now_ns() + soc_accel_timeout_ns(rows, cols, vecs);
+    for (;;) {
+        // The clock before the status: a timeout then always rests on a status read after the deadline.
+        // Read the other way round, a thread descheduled between the two (one core in MRD mode, sharing it
+        // with the server's other threads) wakes past the deadline and fails a job that finished meanwhile.
+        const uint64_t t = now_ns();
+        if (SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) { break; }
+        if (t >= deadline) {
             fprintf(stderr, "soc_accel: job timeout; device disabled\n");
             timeouts++;
             failed = true;
@@ -156,9 +161,11 @@ int soc_accel_dev_init(void) {
     }
     reg_mapping = p;
     regs = p;
-    uint64_t deadline = now_ns() + SOC_ACCEL_STARTUP_WAIT_NS;
-    while (!SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) {
-        if (now_ns() >= deadline) {
+    const uint64_t deadline = now_ns() + SOC_ACCEL_STARTUP_WAIT_NS;
+    for (;;) {
+        const uint64_t t = now_ns(); // the clock before the status, as in submit_vectors()
+        if (SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) { break; }
+        if (t >= deadline) {
             snprintf(init_error, sizeof(init_error), "device still busy after startup wait");
             goto fail;
         }
