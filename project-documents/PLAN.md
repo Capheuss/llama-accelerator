@@ -280,7 +280,7 @@ only summarises them, and where the two disagree the spec wins.
 ```
  DDR (weight records)           local memory                DDR (I/O buffer)
         |                  up to max_vecs activation records      ^
-   AXI master read (HP0, later HP0+HP1)        |                  |
+   AXI master read (v1 HP0; v2 HP1 direct)     |                  |
         v                                      v                  |
    reader --> scale decode --> 16x int8 MAC per beat --> NACC accumulators --> combine --> AXI master write
         ^
@@ -301,6 +301,16 @@ only summarises them, and where the two disagree the spec wins.
 - **Throughput target:** one block (32 MACs) per cycle, 3.2 GMAC/s at 100 MHz, already at or above what one
   HP port can deliver. v1 (#12) does one block per two cycles. Width beyond 32 only pays with a second read
   port.
+- **v2 (#75, `soc/hls/gemv_v2/`), measured on the board [M]:** the same core at 250 MHz, its master wired
+  straight to HP1 (no SmartConnect, `build.tcl` `SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1`), with coalesced
+  result writes (64 beats of each vector collected on chip, then one burst per vector). v1's writer
+  sends one single-beat write per beat, scattered across the vectors' arrays when `vecs` > 1; at 187.5 MHz
+  and above those writes, not the reads, set the speed. v2 reads **3.81 GB/s** with one vector (99% of the
+  3.84 GB/s DDR ceiling, #16) and 95 to 98% of that with 2 to 8; model M's output matrix takes 16.5 ms
+  against v1's 26.7 ms at 150 MHz (1.62x), 17.2 against 29.2 ms with 7 vectors (1.70x). 22,515 LUTs,
+  239 DSPs, WNS +0.190 ns for the committed bitstream (an earlier build of the same design gave +0.090 ns): little timing margin. The results keep the per-vector layout: an interleaved
+  layout was 0.1 to 1% faster in hardware but costs the HAL more to reorder than it saves (#75 step 3),
+  so the interface is unchanged. Job times of every variant: `soc/model/gemv_v2_jobs.csv`.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
   ggml's CPU path it matches within the bound of spec section 8, `2 x (nb + 6) x 2^-24 x S`.
@@ -375,6 +385,13 @@ runs as `root`; `/dev/mem` and `/proc/self/pagemap` open; `nr_hugepages` is writ
   `fabric` node stays on `uio_pdrv_genirq` and reads the same registers as our driver.
 - ~~The uncached copy time against the 300 s start limit.~~ Resolved by #64's board tests: 700 MiB
   in about 0.5 to 0.6 s (1.2 to 1.36 GB/s), so the one-time weight copy is far inside the limit.
+
+**Reading results back is slow** (#75 step 3, `soc/model/rescopy.csv`) [M]. The CPU reads the
+non-cacheable I/O buffer at about 58 MB/s in MRD mode, so copying model M's decode output takes 4.2 ms
+against 16.5 ms of v2 GEMV time, and prefill results take longer to read than to compute. The same copy
+from cache is about 13x faster. #77 follows the HAL (#19): a cacheable I/O buffer, with `DC CIVAC` over
+the result area before each job and after it (allowed at EL0, so still no system call per job). The
+first optimization pass ships v2 together with that HAL.
 
 **The CPU-only run timed out** (FINAL_PROJECT_CONTEXT.md): 22 of 50 items in an hour, 160 s per
 item. So the accelerator is not only for the speed score: without at least 2.25x the CPU-only speed,
@@ -577,6 +594,10 @@ B_read  = min(MAC width * f_pl, HP port rate * ports, DDR rate)
   than 20% means the model is missing a term.
 - Use it for three things: the MRD claim (300 MHz, one core), choosing the next optimization, and the
   1-hour budget.
+- v2's measured terms (#75) [M]: `B_read` = 3.81 GB/s for one vector and 95 to 98% of it for 2 to 8
+  (`soc/model/gemv_v2_jobs.csv`), so model M's weights take about 85 ms per token. The result copy is a
+  separate CPU term, about 58 MB/s from the non-cacheable buffer today: roughly 20 ms per decode token
+  [E], about 1.5 ms once #77 reads through the cache [E].
 
 Benchmark time budget at full speed [E]: IFEval is at most 2,560 generated tokens, about 8 minutes
 at 5.4 tok/s. Forty ranking items are prompt-only. Lab 1's CPU-only runs completed, so the budget

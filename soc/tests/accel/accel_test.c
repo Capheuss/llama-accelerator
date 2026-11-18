@@ -1,7 +1,7 @@
 /* Standalone accelerator test against the golden model (#18). No llama.cpp: hardware and interface
  * faults show up here apart from HAL faults.
  *
- *   accel_test [--quick] [--repeat N] [--vectors DIR] [--seed S]
+ *   accel_test [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]
  *
  * Runs jobs through the device layer (accel_dev.h: the board through /dev/soc_accel, or the host stub)
  * and compares every result bit for bit with soc_gemv_hw_job() (soc/golden), which INTERFACE.md
@@ -9,7 +9,7 @@
  *   - probe job: HW_VERSION and every HW_CAPS field
  *   - every matrix shape of the baseline (Qwen2.5-0.5B), model M (MNN-Pocket-0.3B) and TinyStories,
  *     at full row count (--quick scales vocabulary-sized ones down), with 1 and with the most vectors
- *     the job size rule (soc_accel_job_fits) allows
+ *     the job size rule (soc_accel_job_fits) allows; model M's also at every count in between (run last)
  *   - every vector count, rows not a multiple of 4, 32 and 5,120 columns, int8 -128
  *   - Lab 2 edge cases: extreme and subnormal scale pairs against extreme values; every FP16 subnormal
  *   - real-model rows from soc/golden/dump_vectors.py files (--vectors)
@@ -18,7 +18,13 @@
  * Each result is checked; so is every byte the job must not write: the activations, 64 guard bytes
  * after the result arrays, and the first and last weight beats. Wall time per job is measured from the
  * write of AP_START to AP_CTRL reading finished (the IP has no cycle counter); with --repeat N each job
- * runs N times and the fastest is reported. Exit status: 0 if every check passed. */
+ * runs N times and the fastest is reported. Exit status: 0 if every check passed.
+ * Activations go in the I/O buffer (non-cacheable) and results in their own buffer, as the HAL places
+ * them. Every job, error jobs included, follows INTERFACE.md 6.3's cache protocol: DC CIVAC over the
+ * result area after finishing, as the HAL does, and also before AP_START, because this test (unlike the
+ * HAL) writes guard bytes there. --cached maps the result buffer write-back cacheable (#77), as the HAL
+ * does, so a missed or misplaced invalidate shows up as wrong results; without it the buffer is
+ * non-cacheable and the maintenance does nothing. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <inttypes.h>
@@ -37,7 +43,8 @@
 #define W_ALLOC_MAX (160u << 20) /* the baseline's output matrix is 145.9 MB of records */
 #define W_ALLOC_MIN (8u << 20)
 
-static accel_buf wbuf, iobuf;
+static accel_buf wbuf, iobuf, resbuf;
+static int       g_cached;
 static int       g_jobs, g_fail, g_skip, g_repeat = 1, g_quick;
 static uint64_t  g_rng = 0x9E3779B97F4A7C15ull;
 
@@ -167,12 +174,14 @@ static void report(int ok, const char * what, const job_t * j, double us, const 
 }
 
 /* Runs one job and checks it. Weights go at a random 16-byte aligned offset in the weight buffer,
- * activations at the start of the I/O buffer and the result arrays right after them (INTERFACE.md 4.2). */
+ * activations at the start of the I/O buffer and the result arrays at the start of the result buffer
+ * (INTERFACE.md 4.2). */
 static void run_job(const char * what, const job_t * j) {
     const uint32_t rb = SOC_ACCEL_RECORD_BYTES(j->cols);
     const uint64_t span = soc_accel_span_bytes(j->rows, j->cols);
     const size_t   abytes = (size_t) j->vecs * rb, rbytes = (size_t) SOC_ACCEL_RESULTS_BYTES(j->rows, j->vecs);
-    if (span > wbuf.size || abytes + rbytes + GUARD_BYTES > iobuf.size || !soc_accel_job_fits(j->rows, j->cols, j->vecs)) {
+    if (span > wbuf.size || abytes > iobuf.size || rbytes + GUARD_BYTES > resbuf.size ||
+        !soc_accel_job_fits(j->rows, j->cols, j->vecs)) {
         g_skip++;
         printf("skip %-38s rows %6u cols %4u vecs %u  (%s)\n", what, j->rows, j->cols, j->vecs,
                span > wbuf.size ? "weight buffer too small" : "outside the job size rule");
@@ -195,10 +204,11 @@ static void run_job(const char * what, const job_t * j) {
     char   detail[160] = "";
     int    ok = 1;
     for (int rep = 0; rep < g_repeat && ok; rep++) {
-        memset(iobuf.cpu + abytes, GUARD, rbytes + GUARD_BYTES);
+        memset(resbuf.cpu, GUARD, rbytes + GUARD_BYTES);
+        soc_accel_civac(resbuf.cpu, rbytes + GUARD_BYTES); /* the guard writes must not land after the job */
         double  us;
-        int64_t ret = start_and_wait(j->rows, j->cols, j->vecs, wbuf.bus + (uint32_t) woff, iobuf.bus,
-                                     iobuf.bus + (uint32_t) abytes, 0, &us);
+        int64_t ret = start_and_wait(j->rows, j->cols, j->vecs, wbuf.bus + (uint32_t) woff, iobuf.bus, resbuf.bus,
+                                     0, &us);
         finish_or_die(ret);
         best = rep == 0 || us < best ? us : best;
         if (ret != SOC_ACCEL_OK) {
@@ -206,7 +216,8 @@ static void run_job(const char * what, const job_t * j) {
             ok = 0;
             break;
         }
-        memcpy(got, iobuf.cpu + abytes, rbytes + GUARD_BYTES);
+        soc_accel_civac(resbuf.cpu, rbytes + GUARD_BYTES);
+        memcpy(got, resbuf.cpu, rbytes + GUARD_BYTES);
         uint32_t bad = 0, first_v = 0, first_r = 0;
         float    gv = 0, wv = 0;
         for (uint32_t v = 0; v < j->vecs; v++) {
@@ -259,6 +270,25 @@ static uint32_t max_fitting_vecs(uint32_t rows, uint32_t cols) {
         v--;
     }
     return v;
+}
+
+/* #75: model M's matrices at every vector count between 1 and the most that fits, which shapes()
+ * skips, so multi-vector throughput is measured at each count a prefill job can carry. Run last, so
+ * every earlier job keeps its place in the log. */
+static void model_m_vecs(void) {
+    static const struct {
+        const char * name;
+        uint32_t     rows, cols;
+    } s[] = { { "model M gate/up", 2560, 896 }, { "model M down", 896, 2560 }, { "model M output", 65536, 896 } };
+    for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); i++) {
+        const uint32_t rows = g_quick && s[i].rows > 4096 ? 4096 : s[i].rows;
+        char           name[64];
+        snprintf(name, sizeof(name), "%s%s", s[i].name, rows != s[i].rows ? " (scaled)" : "");
+        const uint32_t vmax = max_fitting_vecs(rows, s[i].cols);
+        for (uint32_t v = 2; v < vmax; v++) {
+            run_random(name, rows, s[i].cols, v, -127, 127);
+        }
+    }
 }
 
 static void shapes(void) {
@@ -342,17 +372,20 @@ static void edge_cases(void) {
     job_free(&j);
 }
 
-/* An error job must return its code and write nothing; the next good job must pass. */
+/* An error job must return its code and write nothing to either buffer; the next good job must pass. */
 static void run_error(const char * what, uint32_t want, uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w,
                       uint32_t act, uint32_t res, uint32_t flags) {
     const size_t n = 4096;
     memset(iobuf.cpu, GUARD, n);
+    memset(resbuf.cpu, GUARD, n);
+    soc_accel_civac(resbuf.cpu, n);
     double  us;
     int64_t ret = start_and_wait(rows, cols, vecs, w, act, res, flags, &us);
     finish_or_die(ret);
+    soc_accel_civac(resbuf.cpu, n);
     int clean = 1;
     for (size_t k = 0; k < n; k++) {
-        clean &= iobuf.cpu[k] == GUARD;
+        clean &= iobuf.cpu[k] == GUARD && resbuf.cpu[k] == GUARD;
     }
     char detail[96];
     snprintf(detail, sizeof(detail), "AP_RETURN %" PRId64 " (%s), want %u (%s)%s", ret, err_name((uint32_t) ret), want,
@@ -365,7 +398,7 @@ static void run_error(const char * what, uint32_t want, uint32_t rows, uint32_t 
 }
 
 static void errors(void) {
-    const uint32_t W = wbuf.bus, A = iobuf.bus, R = iobuf.bus + 2048, TOP = (uint32_t) SOC_ACCEL_DDR_TOP;
+    const uint32_t W = wbuf.bus, A = iobuf.bus, R = resbuf.bus + 2048, TOP = (uint32_t) SOC_ACCEL_DDR_TOP;
     run_error("error: XLATE (not built)", SOC_ACCEL_ERR_FLAGS, 4, 64, 1, W, A, R, SOC_ACCEL_FLAG_XLATE);
     run_error("error: reserved flag", SOC_ACCEL_ERR_FLAGS, 4, 64, 1, W, A, R, 0x80000000u);
     run_error("error: cols 0", SOC_ACCEL_ERR_COLS, 4, 0, 1, W, A, R, 0);
@@ -492,31 +525,34 @@ int main(int argc, char ** argv) {
             vectors = argv[++i];
         } else if (!strcmp(argv[i], "--seed") && i + 1 < argc) {
             g_rng = strtoull(argv[++i], NULL, 0) | 1;
+        } else if (!strcmp(argv[i], "--cached")) {
+            g_cached = 1;
         } else {
-            fprintf(stderr, "usage: %s [--quick] [--repeat N] [--vectors DIR] [--seed S]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n", argv[0]);
             return 2;
         }
     }
-    printf("accel_test: %s, SOC_ACCEL_NACC %u, SOC_ACCEL_MAX_COLS %u, SOC_ACCEL_MAX_VECS %u, repeat %d%s\n",
-           accel_dev_name(), SOC_ACCEL_NACC, SOC_ACCEL_MAX_COLS, SOC_ACCEL_MAX_VECS, g_repeat, g_quick ? ", quick" : "");
+    printf("accel_test: %s, SOC_ACCEL_NACC %u, SOC_ACCEL_MAX_COLS %u, SOC_ACCEL_MAX_VECS %u, repeat %d%s%s\n",
+           accel_dev_name(), SOC_ACCEL_NACC, SOC_ACCEL_MAX_COLS, SOC_ACCEL_MAX_VECS, g_repeat, g_quick ? ", quick" : "",
+           g_cached ? ", cacheable result buffer" : "");
     char err[256];
     if (accel_dev_open(err, sizeof(err)) != 0) {
         printf("FAIL %s\nRESULT: FAIL\n", err);
         return 1;
     }
-    if (accel_dev_alloc(IO_ALLOC, &iobuf) != 0) {
-        printf("FAIL cannot allocate the %u-byte I/O buffer\nRESULT: FAIL\n", IO_ALLOC);
+    if (accel_dev_alloc(IO_ALLOC, &iobuf, 0) != 0 || accel_dev_alloc(IO_ALLOC, &resbuf, g_cached) != 0) {
+        printf("FAIL cannot allocate the %u-byte I/O and result buffers\nRESULT: FAIL\n", IO_ALLOC);
         return 1;
     }
     /* Largest weight buffer CMA gives, halving on failure (it fragments over a board's uptime). */
-    for (size_t s = W_ALLOC_MAX; s >= W_ALLOC_MIN && accel_dev_alloc(s, &wbuf) != 0; s /= 2) {
+    for (size_t s = W_ALLOC_MAX; s >= W_ALLOC_MIN && accel_dev_alloc(s, &wbuf, 0) != 0; s /= 2) {
     }
     if (!wbuf.cpu) {
         printf("FAIL cannot allocate a weight buffer of %u MB or more\nRESULT: FAIL\n", W_ALLOC_MIN >> 20);
         return 1;
     }
-    printf("buffers: weights %zu MB at 0x%08x, I/O %zu KB at 0x%08x\n", wbuf.size >> 20, wbuf.bus,
-           iobuf.size >> 10, iobuf.bus);
+    printf("buffers: weights %zu MB at 0x%08x, I/O %zu KB at 0x%08x, results %zu KB at 0x%08x\n", wbuf.size >> 20,
+           wbuf.bus, iobuf.size >> 10, iobuf.bus, resbuf.size >> 10, resbuf.bus);
 
     probe();
     errors();
@@ -526,6 +562,7 @@ int main(int argc, char ** argv) {
         vector_files(vectors);
     }
     back_to_back(g_quick ? 50 : 500);
+    model_m_vecs();
     printf("%d jobs, %d failed, %d skipped\nRESULT: %s\n", g_jobs, g_fail, g_skip, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }
