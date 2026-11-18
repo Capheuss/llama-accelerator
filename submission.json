@@ -7,8 +7,8 @@
     "hwh_sha256": "f7a55c34904bdfc9cde15b1d21f55023146babc900f00ff10312f55cac5d57bf"
   },
   "model": {
-    "url": "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/657e078c94084481950a2d555a941481f715536b/LFM2.5-350M-Q8_0.gguf",
-    "sha256": "be036a757295e550098b85e13f6af2735d0fa73b41e1156a40c7d8e8e32a5766"
+    "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/1a3c8a8615b2a7e0f8ae1deecf61ca33464b137a/tiny-lm-8M-Q8_0.gguf",
+    "sha256": "d2227b07595c0129be6066c0f6c6b552357d5c2a80c308ee8d2eb4af4a4b8733"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",
