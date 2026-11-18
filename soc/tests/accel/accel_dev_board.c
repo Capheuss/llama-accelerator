@@ -53,10 +53,11 @@ int accel_dev_open(char * err, size_t errlen) {
     return 0;
 }
 
-int accel_dev_alloc(size_t size, accel_buf * b) {
+int accel_dev_alloc(size_t size, accel_buf * b, int cacheable) {
     struct soc_accel_alloc a;
     memset(&a, 0, sizeof(a));
-    a.size = size;
+    a.size  = size;
+    a.flags = cacheable ? SOC_ACCEL_ALLOC_CACHEABLE : 0;
     if (ioctl(fd, SOC_ACCEL_IOC_ALLOC, &a) < 0) {
         return -1;
     }

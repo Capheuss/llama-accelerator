@@ -96,10 +96,11 @@ int main(int argc, char ** argv) {
     emulate = 1;
     max_vecs = 8;
     fd = 12345;
-    n_buffers = 3;
-    buffers[0] = (struct buffer) { calloc(1, SOC_ACCEL_IO_BYTES), 0x100000, SOC_ACCEL_IO_BYTES, 0 };
-    buffers[1] = (struct buffer) { calloc(1, 96), 0x400000, 96, 0 };
-    buffers[2] = (struct buffer) { calloc(1, 96), 0x500000, 96, 0 };
+    n_buffers = 4;
+    buffers[0] = (struct buffer) { calloc(1, SOC_ACCEL_ACT_BYTES), 0x100000, SOC_ACCEL_ACT_BYTES, 0 };
+    buffers[1] = (struct buffer) { calloc(1, SOC_ACCEL_IO_BYTES), 0x300000, SOC_ACCEL_IO_BYTES, 0 };
+    buffers[2] = (struct buffer) { calloc(1, 96), 0x600000, 96, 0 };
+    buffers[3] = (struct buffer) { calloc(1, 96), 0x700000, 96, 0 };
     _Alignas(64) soc_q8_0_block weights[3] = {0};
     soc_q8_0_block activations[3] = {0}, unpacked[3] = {0};
     for (int i = 0; i < 3; i++) {
@@ -107,8 +108,8 @@ int main(int argc, char ** argv) {
         for (int j = 0; j < 32; j++) { weights[i].qs[j] = i + 1; activations[i].qs[j] = i + 2; }
     }
     assert(soc_accel_dev_prepare(weights, 34, 3, 32) == 0);
-    size_t used = buffers[1].used;
-    assert(soc_accel_dev_prepare(weights, 34, 3, 32) == 0 && buffers[1].used == used);
+    size_t used = buffers[2].used;
+    assert(soc_accel_dev_prepare(weights, 34, 3, 32) == 0 && buffers[2].used == used);
     for (struct piece * p = pieces; p; p = p->next) {
         size_t row = ((const soc_q8_0_block *) p->source - weights);
         for (int64_t i = 0; i < p->rows; i++) {
@@ -139,7 +140,7 @@ int main(int argc, char ** argv) {
     for (int v = 0; v < 9; v++) {
         for (int r = 0; r < 3; r++) { assert(many_outputs[v * 3 + r] == 32 * (r + 1) * (v + 2)); }
     }
-    for (unsigned i = 1; i < n_buffers; i++) { buffers[i].used = buffers[i].size; }
+    for (unsigned i = FIRST_WEIGHT; i < n_buffers; i++) { buffers[i].used = buffers[i].size; }
     soc_q8_0_block bad_scale = weights[0];
     bad_scale.d = 0x7c00;
     assert(soc_accel_dev_prepare(&bad_scale, 34, 1, 32) == -1);
@@ -159,19 +160,20 @@ int main(int argc, char ** argv) {
     ggml_backend_buffer_t source_buffer = ggml_backend_cpu_buffer_from_ptr(weights, sizeof(weights));
     ggml_backend_buffer_free(source_buffer);
     ggml_backend_cpu_set_invalidation_callback(NULL);
-    assert(pieces == NULL && buffers[1].used == 0);
-    assert(buffers[2].used == 0);
+    assert(pieces == NULL && buffers[2].used == 0);
+    assert(buffers[3].used == 0);
     for (unsigned i = 0; i < n_buffers; i++) { free(buffers[i].cpu); }
     const uint32_t large_rows = 600000;
     soc_q8_0_block * large_weights = malloc(large_rows * sizeof(*large_weights));
     float * large_output = malloc(large_rows * sizeof(*large_output));
     assert(large_weights && large_output);
     for (uint32_t r = 0; r < large_rows; r++) { large_weights[r] = weights[0]; }
-    n_buffers = 2;
-    buffers[0] = (struct buffer) { calloc(1, SOC_ACCEL_IO_BYTES), 0x100000, SOC_ACCEL_IO_BYTES, 0 };
+    n_buffers = 3;
+    buffers[0] = (struct buffer) { calloc(1, SOC_ACCEL_ACT_BYTES), 0x100000, SOC_ACCEL_ACT_BYTES, 0 };
+    buffers[1] = (struct buffer) { calloc(1, SOC_ACCEL_IO_BYTES), 0x300000, SOC_ACCEL_IO_BYTES, 0 };
     size_t large_bytes = (size_t) large_rows * SOC_ACCEL_RECORD_BYTES(32);
-    buffers[1] = (struct buffer) { calloc(1, large_bytes), 0x400000, large_bytes, 0 };
-    assert(buffers[0].cpu && buffers[1].cpu);
+    buffers[2] = (struct buffer) { calloc(1, large_bytes), 0x600000, large_bytes, 0 };
+    assert(buffers[0].cpu && buffers[1].cpu && buffers[2].cpu);
     calls = 0;
     assert(soc_accel_dev_prepare(large_weights, 34, large_rows, 32) == 0);
     uint64_t before_jobs = jobs;
@@ -181,7 +183,7 @@ int main(int argc, char ** argv) {
     for (uint32_t r = 0; r < large_rows; r++) { assert(large_output[r] == 64); }
     invalidate(large_weights, large_rows * sizeof(*large_weights));
     free(large_weights); free(large_output);
-    free(buffers[0].cpu); free(buffers[1].cpu);
+    free(buffers[0].cpu); free(buffers[1].cpu); free(buffers[2].cpu);
     puts("driver polling: success, hardware error, timeout PASS");
     puts("arena round trip, reuse, split buffers, vector batches, row splits, partial offload, buffer lifetime invalidation PASS");
     for (int i = 1; i < argc; i++) { round_trip_file(argv[i]); }

@@ -191,3 +191,435 @@ down,896,8,memcpy,per-vector,cached,1,299,9,20.28,21.87,3.051,mrd cached
 down,896,8,scalar,interleaved,cached,1,299,9,118.27,119.14,16.620,mrd cached
 down,896,8,neon,interleaved,cached,1,299,9,60.18,63.04,8.795,mrd cached
 down,896,8,two-pass,interleaved,cached,1,299,9,82.37,86.89,12.122,mrd cached
+output,65536,1,memcpy,per-vector,soc_accel,1,299,9,4213.76,4218.89,64.375,mrd soc_accel #77
+output,65536,1,scalar,interleaved,soc_accel,1,299,9,18053.27,18129.27,276.631,mrd soc_accel #77
+output,65536,1,neon,interleaved,soc_accel,1,299,9,4215.04,4217.35,64.352,mrd soc_accel #77
+output,65536,1,two-pass,interleaved,soc_accel,1,299,9,4411.63,4413.22,67.340,mrd soc_accel #77
+output,65536,1,civac+memcpy,per-vector,soc_accel,1,299,9,4290.86,4293.64,65.516,mrd soc_accel #77
+output,65536,1,civac,per-vector,soc_accel,1,299,9,74.46,74.47,1.136,mrd soc_accel #77
+output,65536,2,memcpy,per-vector,soc_accel,1,299,9,8430.28,8433.78,64.345,mrd soc_accel #77
+output,65536,2,scalar,interleaved,soc_accel,1,299,9,36137.84,36183.82,276.061,mrd soc_accel #77
+output,65536,2,neon,interleaved,soc_accel,1,299,9,16864.89,16888.52,128.849,mrd soc_accel #77
+output,65536,2,two-pass,interleaved,soc_accel,1,299,9,9059.70,9075.59,69.241,mrd soc_accel #77
+output,65536,2,civac+memcpy,per-vector,soc_accel,1,299,9,8578.98,8584.49,65.494,mrd soc_accel #77
+output,65536,2,civac,per-vector,soc_accel,1,299,9,148.39,148.40,1.132,mrd soc_accel #77
+output,65536,3,memcpy,per-vector,soc_accel,1,299,9,12650.40,12661.92,64.402,mrd soc_accel #77
+output,65536,3,scalar,interleaved,soc_accel,1,299,9,50929.22,51313.62,260.995,mrd soc_accel #77
+output,65536,3,neon,interleaved,soc_accel,1,299,9,25480.97,25793.57,131.193,mrd soc_accel #77
+output,65536,3,two-pass,interleaved,soc_accel,1,299,9,14927.51,15012.54,76.358,mrd soc_accel #77
+output,65536,3,civac+memcpy,per-vector,soc_accel,1,299,9,12870.97,12959.61,65.916,mrd soc_accel #77
+output,65536,3,civac,per-vector,soc_accel,1,299,9,222.31,222.32,1.131,mrd soc_accel #77
+output,65536,4,memcpy,per-vector,soc_accel,1,299,9,17051.13,17103.74,65.246,mrd soc_accel #77
+output,65536,4,scalar,interleaved,soc_accel,1,299,9,67929.60,68743.42,262.235,mrd soc_accel #77
+output,65536,4,neon,interleaved,soc_accel,1,299,9,34230.28,34334.52,130.976,mrd soc_accel #77
+output,65536,4,two-pass,interleaved,soc_accel,1,299,9,20272.55,20473.20,78.099,mrd soc_accel #77
+output,65536,4,civac+memcpy,per-vector,soc_accel,1,299,9,17336.17,17444.33,66.545,mrd soc_accel #77
+output,65536,4,civac,per-vector,soc_accel,1,299,9,296.24,296.24,1.130,mrd soc_accel #77
+output,65536,5,memcpy,per-vector,soc_accel,1,299,9,21348.30,21795.36,66.514,mrd soc_accel #77
+output,65536,5,scalar,interleaved,soc_accel,1,299,9,85453.96,85879.93,262.085,mrd soc_accel #77
+output,65536,5,neon,interleaved,soc_accel,1,299,9,85246.24,85753.73,261.700,mrd soc_accel #77
+output,65536,5,two-pass,interleaved,soc_accel,1,299,9,28203.26,28354.93,86.532,mrd soc_accel #77
+output,65536,5,civac+memcpy,per-vector,soc_accel,1,299,9,21740.62,22117.95,67.499,mrd soc_accel #77
+output,65536,5,civac,per-vector,soc_accel,1,299,9,370.15,370.19,1.130,mrd soc_accel #77
+output,65536,6,memcpy,per-vector,soc_accel,1,299,9,26040.59,26645.22,67.762,mrd soc_accel #77
+output,65536,6,scalar,interleaved,soc_accel,1,299,9,103123.44,103607.37,263.487,mrd soc_accel #77
+output,65536,6,neon,interleaved,soc_accel,1,299,9,52636.02,53083.25,134.998,mrd soc_accel #77
+output,65536,6,two-pass,interleaved,soc_accel,1,299,9,30790.64,31245.42,79.461,mrd soc_accel #77
+output,65536,6,civac+memcpy,per-vector,soc_accel,1,299,9,26285.95,27052.56,68.798,mrd soc_accel #77
+output,65536,6,civac,per-vector,soc_accel,1,299,9,444.09,444.17,1.130,mrd soc_accel #77
+output,65536,7,memcpy,per-vector,soc_accel,1,299,9,30381.56,31604.85,68.893,mrd soc_accel #77
+output,65536,7,scalar,interleaved,soc_accel,1,299,9,120002.04,120573.95,262.830,mrd soc_accel #77
+output,65536,7,neon,interleaved,soc_accel,1,299,9,119859.46,120397.19,262.445,mrd soc_accel #77
+output,65536,7,two-pass,interleaved,soc_accel,1,299,9,41054.18,41611.07,90.705,mrd soc_accel #77
+output,65536,7,civac+memcpy,per-vector,soc_accel,1,299,9,31112.18,31868.14,69.467,mrd soc_accel #77
+output,65536,7,civac,per-vector,soc_accel,1,299,9,518.50,520.18,1.134,mrd soc_accel #77
+output,65536,8,memcpy,per-vector,soc_accel,1,299,9,35388.23,35948.17,68.566,mrd soc_accel #77
+output,65536,8,scalar,interleaved,soc_accel,1,299,9,137188.41,137779.27,262.793,mrd soc_accel #77
+output,65536,8,neon,interleaved,soc_accel,1,299,9,70698.79,71238.66,135.877,mrd soc_accel #77
+output,65536,8,two-pass,interleaved,soc_accel,1,299,9,42300.52,42501.45,81.065,mrd soc_accel #77
+output,65536,8,civac+memcpy,per-vector,soc_accel,1,299,9,35792.54,36679.18,69.960,mrd soc_accel #77
+output,65536,8,civac,per-vector,soc_accel,1,299,9,594.26,598.58,1.142,mrd soc_accel #77
+gate/up,2560,1,memcpy,per-vector,soc_accel,1,299,9,164.44,164.95,64.432,mrd soc_accel #77
+gate/up,2560,1,scalar,interleaved,soc_accel,1,299,9,702.61,702.82,274.537,mrd soc_accel #77
+gate/up,2560,1,neon,interleaved,soc_accel,1,299,9,164.73,164.87,64.401,mrd soc_accel #77
+gate/up,2560,1,two-pass,interleaved,soc_accel,1,299,9,171.29,171.43,66.964,mrd soc_accel #77
+gate/up,2560,1,civac+memcpy,per-vector,soc_accel,1,299,9,167.43,167.81,65.549,mrd soc_accel #77
+gate/up,2560,1,civac,per-vector,soc_accel,1,299,9,3.38,3.40,1.328,mrd soc_accel #77
+gate/up,2560,2,memcpy,per-vector,soc_accel,1,299,9,328.62,328.84,64.227,mrd soc_accel #77
+gate/up,2560,2,scalar,interleaved,soc_accel,1,299,9,1404.56,1404.87,274.389,mrd soc_accel #77
+gate/up,2560,2,neon,interleaved,soc_accel,1,299,9,655.94,656.05,128.136,mrd soc_accel #77
+gate/up,2560,2,two-pass,interleaved,soc_accel,1,299,9,354.38,355.68,69.469,mrd soc_accel #77
+gate/up,2560,2,civac+memcpy,per-vector,soc_accel,1,299,9,334.67,334.83,65.397,mrd soc_accel #77
+gate/up,2560,2,civac,per-vector,soc_accel,1,299,9,6.26,6.27,1.225,mrd soc_accel #77
+gate/up,2560,3,memcpy,per-vector,soc_accel,1,299,9,493.26,493.46,64.252,mrd soc_accel #77
+gate/up,2560,3,scalar,interleaved,soc_accel,1,299,9,1973.31,1978.71,257.645,mrd soc_accel #77
+gate/up,2560,3,neon,interleaved,soc_accel,1,299,9,984.84,985.83,128.363,mrd soc_accel #77
+gate/up,2560,3,two-pass,interleaved,soc_accel,1,299,9,558.16,558.95,72.780,mrd soc_accel #77
+gate/up,2560,3,civac+memcpy,per-vector,soc_accel,1,299,9,501.72,501.96,65.359,mrd soc_accel #77
+gate/up,2560,3,civac,per-vector,soc_accel,1,299,9,9.20,9.21,1.199,mrd soc_accel #77
+gate/up,2560,4,memcpy,per-vector,soc_accel,1,299,9,657.27,657.74,64.233,mrd soc_accel #77
+gate/up,2560,4,scalar,interleaved,soc_accel,1,299,9,2624.86,2650.74,258.861,mrd soc_accel #77
+gate/up,2560,4,neon,interleaved,soc_accel,1,299,9,1316.41,1318.43,128.753,mrd soc_accel #77
+gate/up,2560,4,two-pass,interleaved,soc_accel,1,299,9,742.24,743.70,72.627,mrd soc_accel #77
+gate/up,2560,4,civac+memcpy,per-vector,soc_accel,1,299,9,669.05,669.62,65.393,mrd soc_accel #77
+gate/up,2560,4,civac,per-vector,soc_accel,1,299,9,12.09,12.12,1.184,mrd soc_accel #77
+gate/up,2560,5,memcpy,per-vector,soc_accel,1,299,9,821.49,822.21,64.235,mrd soc_accel #77
+gate/up,2560,5,scalar,interleaved,soc_accel,1,299,9,3280.75,3302.89,258.038,mrd soc_accel #77
+gate/up,2560,5,neon,interleaved,soc_accel,1,299,9,3280.06,3302.50,258.008,mrd soc_accel #77
+gate/up,2560,5,two-pass,interleaved,soc_accel,1,299,9,1031.73,1032.48,80.662,mrd soc_accel #77
+gate/up,2560,5,civac+memcpy,per-vector,soc_accel,1,299,9,836.36,836.97,65.388,mrd soc_accel #77
+gate/up,2560,5,civac,per-vector,soc_accel,1,299,9,14.98,15.06,1.177,mrd soc_accel #77
+gate/up,2560,6,memcpy,per-vector,soc_accel,1,299,9,986.02,986.61,64.232,mrd soc_accel #77
+gate/up,2560,6,scalar,interleaved,soc_accel,1,299,9,3936.86,3958.05,257.685,mrd soc_accel #77
+gate/up,2560,6,neon,interleaved,soc_accel,1,299,9,1976.22,1981.90,129.030,mrd soc_accel #77
+gate/up,2560,6,two-pass,interleaved,soc_accel,1,299,9,1113.78,1116.96,72.719,mrd soc_accel #77
+gate/up,2560,6,civac+memcpy,per-vector,soc_accel,1,299,9,1002.90,1003.86,65.355,mrd soc_accel #77
+gate/up,2560,6,civac,per-vector,soc_accel,1,299,9,17.86,17.88,1.164,mrd soc_accel #77
+gate/up,2560,7,memcpy,per-vector,soc_accel,1,299,9,1150.06,1151.76,64.272,mrd soc_accel #77
+gate/up,2560,7,scalar,interleaved,soc_accel,1,299,9,4612.43,4612.97,257.420,mrd soc_accel #77
+gate/up,2560,7,neon,interleaved,soc_accel,1,299,9,4612.31,4613.93,257.474,mrd soc_accel #77
+gate/up,2560,7,two-pass,interleaved,soc_accel,1,299,9,1441.61,1443.43,80.549,mrd soc_accel #77
+gate/up,2560,7,civac+memcpy,per-vector,soc_accel,1,299,9,1170.37,1171.10,65.352,mrd soc_accel #77
+gate/up,2560,7,civac,per-vector,soc_accel,1,299,9,20.75,20.76,1.159,mrd soc_accel #77
+gate/up,2560,8,memcpy,per-vector,soc_accel,1,299,9,1314.04,1315.01,64.209,mrd soc_accel #77
+gate/up,2560,8,scalar,interleaved,soc_accel,1,299,9,5266.98,5269.15,257.283,mrd soc_accel #77
+gate/up,2560,8,neon,interleaved,soc_accel,1,299,9,2660.18,2688.50,131.274,mrd soc_accel #77
+gate/up,2560,8,two-pass,interleaved,soc_accel,1,299,9,1495.35,1495.93,73.043,mrd soc_accel #77
+gate/up,2560,8,civac+memcpy,per-vector,soc_accel,1,299,9,1337.28,1338.40,65.352,mrd soc_accel #77
+gate/up,2560,8,civac,per-vector,soc_accel,1,299,9,23.64,23.65,1.155,mrd soc_accel #77
+down,896,1,memcpy,per-vector,soc_accel,1,299,9,58.06,58.22,64.980,mrd soc_accel #77
+down,896,1,scalar,interleaved,soc_accel,1,299,9,246.15,246.21,274.788,mrd soc_accel #77
+down,896,1,neon,interleaved,soc_accel,1,299,9,58.10,58.19,64.946,mrd soc_accel #77
+down,896,1,two-pass,interleaved,soc_accel,1,299,9,60.56,60.62,67.658,mrd soc_accel #77
+down,896,1,civac+memcpy,per-vector,soc_accel,1,299,9,59.16,59.40,66.298,mrd soc_accel #77
+down,896,1,civac,per-vector,soc_accel,1,299,9,1.52,1.52,1.696,mrd soc_accel #77
+down,896,2,memcpy,per-vector,soc_accel,1,299,9,115.66,115.79,64.617,mrd soc_accel #77
+down,896,2,scalar,interleaved,soc_accel,1,299,9,491.87,491.96,274.530,mrd soc_accel #77
+down,896,2,neon,interleaved,soc_accel,1,299,9,230.00,230.02,128.359,mrd soc_accel #77
+down,896,2,two-pass,interleaved,soc_accel,1,299,9,123.67,123.96,69.176,mrd soc_accel #77
+down,896,2,civac+memcpy,per-vector,soc_accel,1,299,9,117.91,118.02,65.857,mrd soc_accel #77
+down,896,2,civac,per-vector,soc_accel,1,299,9,2.52,2.53,1.412,mrd soc_accel #77
+down,896,3,memcpy,per-vector,soc_accel,1,299,9,173.20,173.41,64.511,mrd soc_accel #77
+down,896,3,scalar,interleaved,soc_accel,1,299,9,690.53,691.85,257.383,mrd soc_accel #77
+down,896,3,neon,interleaved,soc_accel,1,299,9,344.46,345.17,128.412,mrd soc_accel #77
+down,896,3,two-pass,interleaved,soc_accel,1,299,9,193.89,194.12,72.217,mrd soc_accel #77
+down,896,3,civac+memcpy,per-vector,soc_accel,1,299,9,176.46,176.67,65.724,mrd soc_accel #77
+down,896,3,civac,per-vector,soc_accel,1,299,9,3.53,3.54,1.317,mrd soc_accel #77
+down,896,4,memcpy,per-vector,soc_accel,1,299,9,230.75,231.02,64.458,mrd soc_accel #77
+down,896,4,scalar,interleaved,soc_accel,1,299,9,918.44,919.19,256.472,mrd soc_accel #77
+down,896,4,neon,interleaved,soc_accel,1,299,9,459.51,459.98,128.342,mrd soc_accel #77
+down,896,4,two-pass,interleaved,soc_accel,1,299,9,258.06,258.79,72.207,mrd soc_accel #77
+down,896,4,civac+memcpy,per-vector,soc_accel,1,299,9,235.08,235.42,65.686,mrd soc_accel #77
+down,896,4,civac,per-vector,soc_accel,1,299,9,4.54,4.54,1.267,mrd soc_accel #77
+down,896,5,memcpy,per-vector,soc_accel,1,299,9,288.36,288.63,64.427,mrd soc_accel #77
+down,896,5,scalar,interleaved,soc_accel,1,299,9,1147.76,1148.96,256.465,mrd soc_accel #77
+down,896,5,neon,interleaved,soc_accel,1,299,9,1147.58,1148.50,256.362,mrd soc_accel #77
+down,896,5,two-pass,interleaved,soc_accel,1,299,9,360.86,361.61,80.717,mrd soc_accel #77
+down,896,5,civac+memcpy,per-vector,soc_accel,1,299,9,293.74,293.90,65.603,mrd soc_accel #77
+down,896,5,civac,per-vector,soc_accel,1,299,9,5.55,5.55,1.239,mrd soc_accel #77
+down,896,6,memcpy,per-vector,soc_accel,1,299,9,346.16,346.45,64.444,mrd soc_accel #77
+down,896,6,scalar,interleaved,soc_accel,1,299,9,1376.79,1378.59,256.434,mrd soc_accel #77
+down,896,6,neon,interleaved,soc_accel,1,299,9,688.60,689.53,128.260,mrd soc_accel #77
+down,896,6,two-pass,interleaved,soc_accel,1,299,9,389.24,390.12,72.568,mrd soc_accel #77
+down,896,6,civac+memcpy,per-vector,soc_accel,1,299,9,352.33,352.43,65.557,mrd soc_accel #77
+down,896,6,civac,per-vector,soc_accel,1,299,9,6.59,6.60,1.228,mrd soc_accel #77
+down,896,7,memcpy,per-vector,soc_accel,1,299,9,403.78,403.96,64.408,mrd soc_accel #77
+down,896,7,scalar,interleaved,soc_accel,1,299,9,1606.57,1607.78,256.342,mrd soc_accel #77
+down,896,7,neon,interleaved,soc_accel,1,299,9,1606.73,1607.94,256.368,mrd soc_accel #77
+down,896,7,two-pass,interleaved,soc_accel,1,299,9,502.95,503.48,80.274,mrd soc_accel #77
+down,896,7,civac+memcpy,per-vector,soc_accel,1,299,9,410.92,411.11,65.548,mrd soc_accel #77
+down,896,7,civac,per-vector,soc_accel,1,299,9,7.61,7.62,1.215,mrd soc_accel #77
+down,896,8,memcpy,per-vector,soc_accel,1,299,9,461.44,461.70,64.411,mrd soc_accel #77
+down,896,8,scalar,interleaved,soc_accel,1,299,9,1836.25,1857.65,259.158,mrd soc_accel #77
+down,896,8,neon,interleaved,soc_accel,1,299,9,919.31,920.02,128.351,mrd soc_accel #77
+down,896,8,two-pass,interleaved,soc_accel,1,299,9,520.66,522.31,72.867,mrd soc_accel #77
+down,896,8,civac+memcpy,per-vector,soc_accel,1,299,9,469.67,470.04,65.574,mrd soc_accel #77
+down,896,8,civac,per-vector,soc_accel,1,299,9,8.62,8.62,1.203,mrd soc_accel #77
+output,65536,1,memcpy,per-vector,soc_accel_cacheable,1,299,9,193.88,196.44,2.997,mrd soc_accel cacheable #77
+output,65536,1,scalar,interleaved,soc_accel_cacheable,1,299,9,2066.20,2202.67,33.610,mrd soc_accel cacheable #77
+output,65536,1,neon,interleaved,soc_accel_cacheable,1,299,9,193.67,195.76,2.987,mrd soc_accel cacheable #77
+output,65536,1,two-pass,interleaved,soc_accel_cacheable,1,299,9,392.86,398.29,6.077,mrd soc_accel cacheable #77
+output,65536,1,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,321.77,322.01,4.913,mrd soc_accel cacheable #77
+output,65536,1,civac,per-vector,soc_accel_cacheable,1,299,9,69.18,69.18,1.056,mrd soc_accel cacheable #77
+output,65536,2,memcpy,per-vector,soc_accel_cacheable,1,299,9,393.84,395.39,3.017,mrd soc_accel cacheable #77
+output,65536,2,scalar,interleaved,soc_accel_cacheable,1,299,9,2953.43,3005.51,22.930,mrd soc_accel cacheable #77
+output,65536,2,neon,interleaved,soc_accel_cacheable,1,299,9,626.44,628.04,4.792,mrd soc_accel cacheable #77
+output,65536,2,two-pass,interleaved,soc_accel_cacheable,1,299,9,1061.38,1096.13,8.363,mrd soc_accel cacheable #77
+output,65536,2,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,669.18,670.87,5.118,mrd soc_accel cacheable #77
+output,65536,2,civac,per-vector,soc_accel_cacheable,1,299,9,137.88,137.88,1.052,mrd soc_accel cacheable #77
+output,65536,3,memcpy,per-vector,soc_accel_cacheable,1,299,9,607.34,651.02,3.311,mrd soc_accel cacheable #77
+output,65536,3,scalar,interleaved,soc_accel_cacheable,1,299,9,4263.57,4317.38,21.959,mrd soc_accel cacheable #77
+output,65536,3,neon,interleaved,soc_accel_cacheable,1,299,9,1992.49,2052.35,10.439,mrd soc_accel cacheable #77
+output,65536,3,two-pass,interleaved,soc_accel_cacheable,1,299,9,3121.70,3217.31,16.364,mrd soc_accel cacheable #77
+output,65536,3,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,1064.04,1066.58,5.425,mrd soc_accel cacheable #77
+output,65536,3,civac,per-vector,soc_accel_cacheable,1,299,9,206.57,206.58,1.051,mrd soc_accel cacheable #77
+output,65536,4,memcpy,per-vector,soc_accel_cacheable,1,299,9,940.87,1022.26,3.900,mrd soc_accel cacheable #77
+output,65536,4,scalar,interleaved,soc_accel_cacheable,1,299,9,5333.25,5397.56,20.590,mrd soc_accel cacheable #77
+output,65536,4,neon,interleaved,soc_accel_cacheable,1,299,9,2667.52,2735.26,10.434,mrd soc_accel cacheable #77
+output,65536,4,two-pass,interleaved,soc_accel_cacheable,1,299,9,4120.50,4227.44,16.126,mrd soc_accel cacheable #77
+output,65536,4,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,1515.69,1520.84,5.802,mrd soc_accel cacheable #77
+output,65536,4,civac,per-vector,soc_accel_cacheable,1,299,9,275.28,275.29,1.050,mrd soc_accel cacheable #77
+output,65536,5,memcpy,per-vector,soc_accel_cacheable,1,299,9,1366.74,1444.34,4.408,mrd soc_accel cacheable #77
+output,65536,5,scalar,interleaved,soc_accel_cacheable,1,299,9,6464.24,6511.22,19.871,mrd soc_accel cacheable #77
+output,65536,5,neon,interleaved,soc_accel_cacheable,1,299,9,6257.33,6311.95,19.263,mrd soc_accel cacheable #77
+output,65536,5,two-pass,interleaved,soc_accel_cacheable,1,299,9,7991.27,8009.52,24.443,mrd soc_accel cacheable #77
+output,65536,5,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,1959.50,1974.12,6.025,mrd soc_accel cacheable #77
+output,65536,5,civac,per-vector,soc_accel_cacheable,1,299,9,343.96,344.04,1.050,mrd soc_accel cacheable #77
+output,65536,6,memcpy,per-vector,soc_accel_cacheable,1,299,9,1800.38,1910.88,4.860,mrd soc_accel cacheable #77
+output,65536,6,scalar,interleaved,soc_accel_cacheable,1,299,9,8572.23,8585.42,21.834,mrd soc_accel cacheable #77
+output,65536,6,neon,interleaved,soc_accel_cacheable,1,299,9,4425.07,4461.93,11.347,mrd soc_accel cacheable #77
+output,65536,6,two-pass,interleaved,soc_accel_cacheable,1,299,9,6403.16,6573.82,16.718,mrd soc_accel cacheable #77
+output,65536,6,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,2382.58,2425.25,6.168,mrd soc_accel cacheable #77
+output,65536,6,civac,per-vector,soc_accel_cacheable,1,299,9,412.66,413.42,1.051,mrd soc_accel cacheable #77
+output,65536,7,memcpy,per-vector,soc_accel_cacheable,1,299,9,2250.74,2323.43,5.065,mrd soc_accel cacheable #77
+output,65536,7,scalar,interleaved,soc_accel_cacheable,1,299,9,9925.28,10062.24,21.934,mrd soc_accel cacheable #77
+output,65536,7,neon,interleaved,soc_accel_cacheable,1,299,9,9738.96,9866.40,21.507,mrd soc_accel cacheable #77
+output,65536,7,two-pass,interleaved,soc_accel_cacheable,1,299,9,12275.34,12386.58,27.001,mrd soc_accel cacheable #77
+output,65536,7,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,2823.34,2868.49,6.253,mrd soc_accel cacheable #77
+output,65536,7,civac,per-vector,soc_accel_cacheable,1,299,9,481.76,482.12,1.051,mrd soc_accel cacheable #77
+output,65536,8,memcpy,per-vector,soc_accel_cacheable,1,299,9,2648.75,2721.49,5.191,mrd soc_accel cacheable #77
+output,65536,8,scalar,interleaved,soc_accel_cacheable,1,299,9,12117.13,12262.12,23.388,mrd soc_accel cacheable #77
+output,65536,8,neon,interleaved,soc_accel_cacheable,1,299,9,6599.14,6756.85,12.888,mrd soc_accel cacheable #77
+output,65536,8,two-pass,interleaved,soc_accel_cacheable,1,299,9,9355.89,9517.74,18.154,mrd soc_accel cacheable #77
+output,65536,8,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,3229.73,3281.28,6.259,mrd soc_accel cacheable #77
+output,65536,8,civac,per-vector,soc_accel_cacheable,1,299,9,551.22,553.86,1.056,mrd soc_accel cacheable #77
+gate/up,2560,1,memcpy,per-vector,soc_accel_cacheable,1,299,9,6.99,7.14,2.789,mrd soc_accel cacheable #77
+gate/up,2560,1,scalar,interleaved,soc_accel_cacheable,1,299,9,85.94,85.94,33.572,mrd soc_accel cacheable #77
+gate/up,2560,1,neon,interleaved,soc_accel_cacheable,1,299,9,7.11,7.22,2.820,mrd soc_accel cacheable #77
+gate/up,2560,1,two-pass,interleaved,soc_accel_cacheable,1,299,9,14.03,16.04,6.266,mrd soc_accel cacheable #77
+gate/up,2560,1,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,13.15,13.54,5.289,mrd soc_accel cacheable #77
+gate/up,2560,1,civac,per-vector,soc_accel_cacheable,1,299,9,3.12,3.13,1.223,mrd soc_accel cacheable #77
+gate/up,2560,2,memcpy,per-vector,soc_accel_cacheable,1,299,9,13.93,13.97,2.729,mrd soc_accel cacheable #77
+gate/up,2560,2,scalar,interleaved,soc_accel_cacheable,1,299,9,113.97,114.71,22.403,mrd soc_accel cacheable #77
+gate/up,2560,2,neon,interleaved,soc_accel_cacheable,1,299,9,26.90,28.66,5.598,mrd soc_accel cacheable #77
+gate/up,2560,2,two-pass,interleaved,soc_accel_cacheable,1,299,9,41.34,42.99,8.397,mrd soc_accel cacheable #77
+gate/up,2560,2,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,25.39,25.88,5.055,mrd soc_accel cacheable #77
+gate/up,2560,2,civac,per-vector,soc_accel_cacheable,1,299,9,5.79,5.80,1.133,mrd soc_accel cacheable #77
+gate/up,2560,3,memcpy,per-vector,soc_accel_cacheable,1,299,9,21.61,22.29,2.902,mrd soc_accel cacheable #77
+gate/up,2560,3,scalar,interleaved,soc_accel_cacheable,1,299,9,149.70,150.84,19.640,mrd soc_accel cacheable #77
+gate/up,2560,3,neon,interleaved,soc_accel_cacheable,1,299,9,65.68,67.04,8.729,mrd soc_accel cacheable #77
+gate/up,2560,3,two-pass,interleaved,soc_accel_cacheable,1,299,9,89.34,90.97,11.845,mrd soc_accel cacheable #77
+gate/up,2560,3,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,37.57,37.92,4.938,mrd soc_accel cacheable #77
+gate/up,2560,3,civac,per-vector,soc_accel_cacheable,1,299,9,8.54,8.54,1.112,mrd soc_accel cacheable #77
+gate/up,2560,4,memcpy,per-vector,soc_accel_cacheable,1,299,9,30.51,32.75,3.198,mrd soc_accel cacheable #77
+gate/up,2560,4,scalar,interleaved,soc_accel_cacheable,1,299,9,185.63,186.56,18.218,mrd soc_accel cacheable #77
+gate/up,2560,4,neon,interleaved,soc_accel_cacheable,1,299,9,85.95,87.44,8.539,mrd soc_accel cacheable #77
+gate/up,2560,4,two-pass,interleaved,soc_accel_cacheable,1,299,9,117.87,119.75,11.695,mrd soc_accel cacheable #77
+gate/up,2560,4,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,49.48,49.73,4.857,mrd soc_accel cacheable #77
+gate/up,2560,4,civac,per-vector,soc_accel_cacheable,1,299,9,11.22,11.22,1.096,mrd soc_accel cacheable #77
+gate/up,2560,5,memcpy,per-vector,soc_accel_cacheable,1,299,9,39.38,41.62,3.252,mrd soc_accel cacheable #77
+gate/up,2560,5,scalar,interleaved,soc_accel_cacheable,1,299,9,220.80,222.06,17.348,mrd soc_accel cacheable #77
+gate/up,2560,5,neon,interleaved,soc_accel_cacheable,1,299,9,212.17,213.11,16.649,mrd soc_accel cacheable #77
+gate/up,2560,5,two-pass,interleaved,soc_accel_cacheable,1,299,9,251.39,252.60,19.734,mrd soc_accel cacheable #77
+gate/up,2560,5,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,62.49,63.17,4.935,mrd soc_accel cacheable #77
+gate/up,2560,5,civac,per-vector,soc_accel_cacheable,1,299,9,13.90,13.91,1.087,mrd soc_accel cacheable #77
+gate/up,2560,6,memcpy,per-vector,soc_accel_cacheable,1,299,9,44.14,48.32,3.146,mrd soc_accel cacheable #77
+gate/up,2560,6,scalar,interleaved,soc_accel_cacheable,1,299,9,260.60,261.64,17.034,mrd soc_accel cacheable #77
+gate/up,2560,6,neon,interleaved,soc_accel_cacheable,1,299,9,130.16,130.53,8.498,mrd soc_accel cacheable #77
+gate/up,2560,6,two-pass,interleaved,soc_accel_cacheable,1,299,9,175.15,177.19,11.536,mrd soc_accel cacheable #77
+gate/up,2560,6,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,74.26,74.49,4.850,mrd soc_accel cacheable #77
+gate/up,2560,6,civac,per-vector,soc_accel_cacheable,1,299,9,16.58,16.59,1.080,mrd soc_accel cacheable #77
+gate/up,2560,7,memcpy,per-vector,soc_accel_cacheable,1,299,9,52.16,54.92,3.065,mrd soc_accel cacheable #77
+gate/up,2560,7,scalar,interleaved,soc_accel_cacheable,1,299,9,299.15,302.15,16.861,mrd soc_accel cacheable #77
+gate/up,2560,7,neon,interleaved,soc_accel_cacheable,1,299,9,293.15,294.08,16.411,mrd soc_accel cacheable #77
+gate/up,2560,7,two-pass,interleaved,soc_accel_cacheable,1,299,9,350.00,351.51,19.616,mrd soc_accel cacheable #77
+gate/up,2560,7,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,86.75,87.57,4.887,mrd soc_accel cacheable #77
+gate/up,2560,7,civac,per-vector,soc_accel_cacheable,1,299,9,19.27,19.28,1.076,mrd soc_accel cacheable #77
+gate/up,2560,8,memcpy,per-vector,soc_accel_cacheable,1,299,9,59.67,61.62,3.009,mrd soc_accel cacheable #77
+gate/up,2560,8,scalar,interleaved,soc_accel_cacheable,1,299,9,345.41,346.33,16.911,mrd soc_accel cacheable #77
+gate/up,2560,8,neon,interleaved,soc_accel_cacheable,1,299,9,183.82,186.30,9.097,mrd soc_accel cacheable #77
+gate/up,2560,8,two-pass,interleaved,soc_accel_cacheable,1,299,9,248.92,250.06,12.210,mrd soc_accel cacheable #77
+gate/up,2560,8,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,99.14,99.45,4.856,mrd soc_accel cacheable #77
+gate/up,2560,8,civac,per-vector,soc_accel_cacheable,1,299,9,21.95,21.96,1.072,mrd soc_accel cacheable #77
+down,896,1,memcpy,per-vector,soc_accel_cacheable,1,299,9,2.75,2.75,3.069,mrd soc_accel cacheable #77
+down,896,1,scalar,interleaved,soc_accel_cacheable,1,299,9,30.28,30.29,33.807,mrd soc_accel cacheable #77
+down,896,1,neon,interleaved,soc_accel_cacheable,1,299,9,2.70,2.70,3.013,mrd soc_accel cacheable #77
+down,896,1,two-pass,interleaved,soc_accel_cacheable,1,299,9,5.06,5.06,5.648,mrd soc_accel cacheable #77
+down,896,1,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,5.32,5.36,5.982,mrd soc_accel cacheable #77
+down,896,1,civac,per-vector,soc_accel_cacheable,1,299,9,1.39,1.39,1.551,mrd soc_accel cacheable #77
+down,896,2,memcpy,per-vector,soc_accel_cacheable,1,299,9,5.27,5.34,2.980,mrd soc_accel cacheable #77
+down,896,2,scalar,interleaved,soc_accel_cacheable,1,299,9,39.27,39.82,22.222,mrd soc_accel cacheable #77
+down,896,2,neon,interleaved,soc_accel_cacheable,1,299,9,8.67,8.68,4.844,mrd soc_accel cacheable #77
+down,896,2,two-pass,interleaved,soc_accel_cacheable,1,299,9,13.44,13.99,7.807,mrd soc_accel cacheable #77
+down,896,2,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,9.50,9.74,5.436,mrd soc_accel cacheable #77
+down,896,2,civac,per-vector,soc_accel_cacheable,1,299,9,2.32,2.33,1.300,mrd soc_accel cacheable #77
+down,896,3,memcpy,per-vector,soc_accel_cacheable,1,299,9,7.59,7.77,2.891,mrd soc_accel cacheable #77
+down,896,3,scalar,interleaved,soc_accel_cacheable,1,299,9,51.33,51.40,19.123,mrd soc_accel cacheable #77
+down,896,3,neon,interleaved,soc_accel_cacheable,1,299,9,21.63,22.78,8.475,mrd soc_accel cacheable #77
+down,896,3,two-pass,interleaved,soc_accel_cacheable,1,299,9,30.66,31.90,11.868,mrd soc_accel cacheable #77
+down,896,3,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,13.53,14.14,5.260,mrd soc_accel cacheable #77
+down,896,3,civac,per-vector,soc_accel_cacheable,1,299,9,3.26,3.26,1.213,mrd soc_accel cacheable #77
+down,896,4,memcpy,per-vector,soc_accel_cacheable,1,299,9,10.08,10.34,2.885,mrd soc_accel cacheable #77
+down,896,4,scalar,interleaved,soc_accel_cacheable,1,299,9,63.94,64.42,17.975,mrd soc_accel cacheable #77
+down,896,4,neon,interleaved,soc_accel_cacheable,1,299,9,28.05,28.48,7.947,mrd soc_accel cacheable #77
+down,896,4,two-pass,interleaved,soc_accel_cacheable,1,299,9,39.73,41.36,11.540,mrd soc_accel cacheable #77
+down,896,4,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,18.43,18.59,5.187,mrd soc_accel cacheable #77
+down,896,4,civac,per-vector,soc_accel_cacheable,1,299,9,4.19,4.19,1.169,mrd soc_accel cacheable #77
+down,896,5,memcpy,per-vector,soc_accel_cacheable,1,299,9,12.51,12.64,2.822,mrd soc_accel cacheable #77
+down,896,5,scalar,interleaved,soc_accel_cacheable,1,299,9,76.93,77.60,17.322,mrd soc_accel cacheable #77
+down,896,5,neon,interleaved,soc_accel_cacheable,1,299,9,73.98,74.64,16.661,mrd soc_accel cacheable #77
+down,896,5,two-pass,interleaved,soc_accel_cacheable,1,299,9,88.46,89.78,20.041,mrd soc_accel cacheable #77
+down,896,5,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,22.51,23.25,5.190,mrd soc_accel cacheable #77
+down,896,5,civac,per-vector,soc_accel_cacheable,1,299,9,5.12,5.13,1.145,mrd soc_accel cacheable #77
+down,896,6,memcpy,per-vector,soc_accel_cacheable,1,299,9,14.69,15.04,2.798,mrd soc_accel cacheable #77
+down,896,6,scalar,interleaved,soc_accel_cacheable,1,299,9,89.82,90.86,16.902,mrd soc_accel cacheable #77
+down,896,6,neon,interleaved,soc_accel_cacheable,1,299,9,44.75,45.80,8.520,mrd soc_accel cacheable #77
+down,896,6,two-pass,interleaved,soc_accel_cacheable,1,299,9,62.10,63.66,11.842,mrd soc_accel cacheable #77
+down,896,6,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,26.76,27.06,5.034,mrd soc_accel cacheable #77
+down,896,6,civac,per-vector,soc_accel_cacheable,1,299,9,6.10,6.11,1.137,mrd soc_accel cacheable #77
+down,896,7,memcpy,per-vector,soc_accel_cacheable,1,299,9,17.61,18.20,2.902,mrd soc_accel cacheable #77
+down,896,7,scalar,interleaved,soc_accel_cacheable,1,299,9,102.34,103.67,16.530,mrd soc_accel cacheable #77
+down,896,7,neon,interleaved,soc_accel_cacheable,1,299,9,98.94,100.29,15.991,mrd soc_accel cacheable #77
+down,896,7,two-pass,interleaved,soc_accel_cacheable,1,299,9,120.68,123.07,19.623,mrd soc_accel cacheable #77
+down,896,7,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,31.18,31.71,5.056,mrd soc_accel cacheable #77
+down,896,7,civac,per-vector,soc_accel_cacheable,1,299,9,7.06,7.07,1.127,mrd soc_accel cacheable #77
+down,896,8,memcpy,per-vector,soc_accel_cacheable,1,299,9,20.46,21.24,2.963,mrd soc_accel cacheable #77
+down,896,8,scalar,interleaved,soc_accel_cacheable,1,299,9,118.43,119.48,16.669,mrd soc_accel cacheable #77
+down,896,8,neon,interleaved,soc_accel_cacheable,1,299,9,61.17,62.73,8.752,mrd soc_accel cacheable #77
+down,896,8,two-pass,interleaved,soc_accel_cacheable,1,299,9,83.98,85.11,11.874,mrd soc_accel cacheable #77
+down,896,8,civac+memcpy,per-vector,soc_accel_cacheable,1,299,9,35.18,35.69,4.979,mrd soc_accel cacheable #77
+down,896,8,civac,per-vector,soc_accel_cacheable,1,299,9,8.00,8.00,1.116,mrd soc_accel cacheable #77
+output,65536,1,memcpy,per-vector,cached,1,299,9,194.33,195.99,2.991,mrd cached #77
+output,65536,1,scalar,interleaved,cached,1,299,9,2050.57,2203.88,33.629,mrd cached #77
+output,65536,1,neon,interleaved,cached,1,299,9,194.60,195.37,2.981,mrd cached #77
+output,65536,1,two-pass,interleaved,cached,1,299,9,391.47,395.11,6.029,mrd cached #77
+output,65536,1,civac+memcpy,per-vector,cached,1,299,9,319.13,321.38,4.904,mrd cached #77
+output,65536,1,civac,per-vector,cached,1,299,9,69.18,69.19,1.056,mrd cached #77
+output,65536,2,memcpy,per-vector,cached,1,299,9,389.35,396.74,3.027,mrd cached #77
+output,65536,2,scalar,interleaved,cached,1,299,9,2926.13,2963.94,22.613,mrd cached #77
+output,65536,2,neon,interleaved,cached,1,299,9,624.42,627.53,4.788,mrd cached #77
+output,65536,2,two-pass,interleaved,cached,1,299,9,1062.30,1088.55,8.305,mrd cached #77
+output,65536,2,civac+memcpy,per-vector,cached,1,299,9,684.21,689.27,5.259,mrd cached #77
+output,65536,2,civac,per-vector,cached,1,299,9,137.88,137.89,1.052,mrd cached #77
+output,65536,3,memcpy,per-vector,cached,1,299,9,651.89,698.08,3.551,mrd cached #77
+output,65536,3,scalar,interleaved,cached,1,299,9,4223.46,4298.01,21.861,mrd cached #77
+output,65536,3,neon,interleaved,cached,1,299,9,1957.18,2025.82,10.304,mrd cached #77
+output,65536,3,two-pass,interleaved,cached,1,299,9,3061.84,3285.03,16.709,mrd cached #77
+output,65536,3,civac+memcpy,per-vector,cached,1,299,9,1091.07,1093.37,5.561,mrd cached #77
+output,65536,3,civac,per-vector,cached,1,299,9,206.58,206.59,1.051,mrd cached #77
+output,65536,4,memcpy,per-vector,cached,1,299,9,1010.78,1082.58,4.130,mrd cached #77
+output,65536,4,scalar,interleaved,cached,1,299,9,5230.47,5295.12,20.199,mrd cached #77
+output,65536,4,neon,interleaved,cached,1,299,9,2574.42,2643.59,10.084,mrd cached #77
+output,65536,4,two-pass,interleaved,cached,1,299,9,4126.58,4227.13,16.125,mrd cached #77
+output,65536,4,civac+memcpy,per-vector,cached,1,299,9,1532.45,1538.96,5.871,mrd cached #77
+output,65536,4,civac,per-vector,cached,1,299,9,275.27,275.28,1.050,mrd cached #77
+output,65536,5,memcpy,per-vector,cached,1,299,9,1400.17,1475.58,4.503,mrd cached #77
+output,65536,5,scalar,interleaved,cached,1,299,9,6255.10,6330.05,19.318,mrd cached #77
+output,65536,5,neon,interleaved,cached,1,299,9,6041.68,6080.35,18.556,mrd cached #77
+output,65536,5,two-pass,interleaved,cached,1,299,9,7662.56,7722.32,23.567,mrd cached #77
+output,65536,5,civac+memcpy,per-vector,cached,1,299,9,1955.05,1976.15,6.031,mrd cached #77
+output,65536,5,civac,per-vector,cached,1,299,9,343.97,343.97,1.050,mrd cached #77
+output,65536,6,memcpy,per-vector,cached,1,299,9,1808.63,1909.62,4.856,mrd cached #77
+output,65536,6,scalar,interleaved,cached,1,299,9,8218.78,8411.36,21.391,mrd cached #77
+output,65536,6,neon,interleaved,cached,1,299,9,4262.18,4362.46,11.094,mrd cached #77
+output,65536,6,two-pass,interleaved,cached,1,299,9,6188.31,6377.74,16.219,mrd cached #77
+output,65536,6,civac+memcpy,per-vector,cached,1,299,9,2363.25,2408.04,6.124,mrd cached #77
+output,65536,6,civac,per-vector,cached,1,299,9,412.66,412.74,1.050,mrd cached #77
+output,65536,7,memcpy,per-vector,cached,1,299,9,2220.57,2282.87,4.976,mrd cached #77
+output,65536,7,scalar,interleaved,cached,1,299,9,9889.51,9976.89,21.748,mrd cached #77
+output,65536,7,neon,interleaved,cached,1,299,9,9737.24,9792.85,21.347,mrd cached #77
+output,65536,7,two-pass,interleaved,cached,1,299,9,12246.48,12280.57,26.770,mrd cached #77
+output,65536,7,civac+memcpy,per-vector,cached,1,299,9,2798.73,2838.03,6.186,mrd cached #77
+output,65536,7,civac,per-vector,cached,1,299,9,481.69,482.36,1.051,mrd cached #77
+output,65536,8,memcpy,per-vector,cached,1,299,9,2611.23,2684.75,5.121,mrd cached #77
+output,65536,8,scalar,interleaved,cached,1,299,9,11706.02,11930.80,22.756,mrd cached #77
+output,65536,8,neon,interleaved,cached,1,299,9,6561.30,6662.57,12.708,mrd cached #77
+output,65536,8,two-pass,interleaved,cached,1,299,9,9272.83,9510.86,18.141,mrd cached #77
+output,65536,8,civac+memcpy,per-vector,cached,1,299,9,3213.35,3259.00,6.216,mrd cached #77
+output,65536,8,civac,per-vector,cached,1,299,9,550.63,553.14,1.055,mrd cached #77
+gate/up,2560,1,memcpy,per-vector,cached,1,299,9,7.26,7.30,2.852,mrd cached #77
+gate/up,2560,1,scalar,interleaved,cached,1,299,9,78.71,86.07,33.622,mrd cached #77
+gate/up,2560,1,neon,interleaved,cached,1,299,9,6.90,6.92,2.703,mrd cached #77
+gate/up,2560,1,two-pass,interleaved,cached,1,299,9,14.04,14.34,5.602,mrd cached #77
+gate/up,2560,1,civac+memcpy,per-vector,cached,1,299,9,13.33,13.61,5.316,mrd cached #77
+gate/up,2560,1,civac,per-vector,cached,1,299,9,3.12,3.13,1.223,mrd cached #77
+gate/up,2560,2,memcpy,per-vector,cached,1,299,9,14.22,14.45,2.822,mrd cached #77
+gate/up,2560,2,scalar,interleaved,cached,1,299,9,113.45,113.90,22.247,mrd cached #77
+gate/up,2560,2,neon,interleaved,cached,1,299,9,25.42,26.67,5.209,mrd cached #77
+gate/up,2560,2,two-pass,interleaved,cached,1,299,9,41.97,43.77,8.549,mrd cached #77
+gate/up,2560,2,civac+memcpy,per-vector,cached,1,299,9,25.58,25.91,5.061,mrd cached #77
+gate/up,2560,2,civac,per-vector,cached,1,299,9,5.86,5.86,1.145,mrd cached #77
+gate/up,2560,3,memcpy,per-vector,cached,1,299,9,21.34,22.06,2.873,mrd cached #77
+gate/up,2560,3,scalar,interleaved,cached,1,299,9,149.63,151.38,19.710,mrd cached #77
+gate/up,2560,3,neon,interleaved,cached,1,299,9,64.52,66.08,8.604,mrd cached #77
+gate/up,2560,3,two-pass,interleaved,cached,1,299,9,89.52,91.85,11.960,mrd cached #77
+gate/up,2560,3,civac+memcpy,per-vector,cached,1,299,9,37.51,37.92,4.938,mrd cached #77
+gate/up,2560,3,civac,per-vector,cached,1,299,9,8.54,8.54,1.112,mrd cached #77
+gate/up,2560,4,memcpy,per-vector,cached,1,299,9,28.79,30.84,3.012,mrd cached #77
+gate/up,2560,4,scalar,interleaved,cached,1,299,9,185.10,186.18,18.181,mrd cached #77
+gate/up,2560,4,neon,interleaved,cached,1,299,9,86.02,87.27,8.523,mrd cached #77
+gate/up,2560,4,two-pass,interleaved,cached,1,299,9,118.99,119.90,11.709,mrd cached #77
+gate/up,2560,4,civac+memcpy,per-vector,cached,1,299,9,49.26,50.02,4.885,mrd cached #77
+gate/up,2560,4,civac,per-vector,cached,1,299,9,11.22,11.23,1.097,mrd cached #77
+gate/up,2560,5,memcpy,per-vector,cached,1,299,9,36.83,39.70,3.102,mrd cached #77
+gate/up,2560,5,scalar,interleaved,cached,1,299,9,221.63,222.64,17.394,mrd cached #77
+gate/up,2560,5,neon,interleaved,cached,1,299,9,212.38,213.22,16.658,mrd cached #77
+gate/up,2560,5,two-pass,interleaved,cached,1,299,9,251.02,251.97,19.685,mrd cached #77
+gate/up,2560,5,civac+memcpy,per-vector,cached,1,299,9,62.08,62.57,4.888,mrd cached #77
+gate/up,2560,5,civac,per-vector,cached,1,299,9,13.90,13.91,1.087,mrd cached #77
+gate/up,2560,6,memcpy,per-vector,cached,1,299,9,44.76,47.45,3.089,mrd cached #77
+gate/up,2560,6,scalar,interleaved,cached,1,299,9,261.05,262.96,17.120,mrd cached #77
+gate/up,2560,6,neon,interleaved,cached,1,299,9,129.99,130.55,8.499,mrd cached #77
+gate/up,2560,6,two-pass,interleaved,cached,1,299,9,176.15,177.73,11.571,mrd cached #77
+gate/up,2560,6,civac+memcpy,per-vector,cached,1,299,9,73.50,74.50,4.850,mrd cached #77
+gate/up,2560,6,civac,per-vector,cached,1,299,9,16.59,16.59,1.080,mrd cached #77
+gate/up,2560,7,memcpy,per-vector,cached,1,299,9,51.97,56.11,3.131,mrd cached #77
+gate/up,2560,7,scalar,interleaved,cached,1,299,9,300.84,302.26,16.867,mrd cached #77
+gate/up,2560,7,neon,interleaved,cached,1,299,9,291.78,294.61,16.440,mrd cached #77
+gate/up,2560,7,two-pass,interleaved,cached,1,299,9,347.93,349.61,19.510,mrd cached #77
+gate/up,2560,7,civac+memcpy,per-vector,cached,1,299,9,86.24,87.36,4.875,mrd cached #77
+gate/up,2560,7,civac,per-vector,cached,1,299,9,19.27,19.28,1.076,mrd cached #77
+gate/up,2560,8,memcpy,per-vector,cached,1,299,9,60.18,63.25,3.088,mrd cached #77
+gate/up,2560,8,scalar,interleaved,cached,1,299,9,342.06,342.67,16.732,mrd cached #77
+gate/up,2560,8,neon,interleaved,cached,1,299,9,181.93,182.95,8.933,mrd cached #77
+gate/up,2560,8,two-pass,interleaved,cached,1,299,9,245.98,247.56,12.088,mrd cached #77
+gate/up,2560,8,civac+memcpy,per-vector,cached,1,299,9,98.62,99.21,4.844,mrd cached #77
+gate/up,2560,8,civac,per-vector,cached,1,299,9,21.96,21.96,1.072,mrd cached #77
+down,896,1,memcpy,per-vector,cached,1,299,9,2.74,2.76,3.081,mrd cached #77
+down,896,1,scalar,interleaved,cached,1,299,9,27.60,30.38,33.907,mrd cached #77
+down,896,1,neon,interleaved,cached,1,299,9,2.70,2.94,3.281,mrd cached #77
+down,896,1,two-pass,interleaved,cached,1,299,9,5.06,5.06,5.648,mrd cached #77
+down,896,1,civac+memcpy,per-vector,cached,1,299,9,5.30,5.42,6.050,mrd cached #77
+down,896,1,civac,per-vector,cached,1,299,9,1.39,1.39,1.551,mrd cached #77
+down,896,2,memcpy,per-vector,cached,1,299,9,5.30,5.47,3.052,mrd cached #77
+down,896,2,scalar,interleaved,cached,1,299,9,39.44,39.88,22.255,mrd cached #77
+down,896,2,neon,interleaved,cached,1,299,9,8.89,9.29,5.185,mrd cached #77
+down,896,2,two-pass,interleaved,cached,1,299,9,14.64,16.59,9.258,mrd cached #77
+down,896,2,civac+memcpy,per-vector,cached,1,299,9,9.48,9.82,5.480,mrd cached #77
+down,896,2,civac,per-vector,cached,1,299,9,2.32,2.33,1.300,mrd cached #77
+down,896,3,memcpy,per-vector,cached,1,299,9,7.43,7.56,2.812,mrd cached #77
+down,896,3,scalar,interleaved,cached,1,299,9,51.70,51.96,19.331,mrd cached #77
+down,896,3,neon,interleaved,cached,1,299,9,21.86,22.26,8.282,mrd cached #77
+down,896,3,two-pass,interleaved,cached,1,299,9,30.48,31.26,11.630,mrd cached #77
+down,896,3,civac+memcpy,per-vector,cached,1,299,9,14.12,14.43,5.368,mrd cached #77
+down,896,3,civac,per-vector,cached,1,299,9,3.26,3.26,1.213,mrd cached #77
+down,896,4,memcpy,per-vector,cached,1,299,9,10.22,10.53,2.938,mrd cached #77
+down,896,4,scalar,interleaved,cached,1,299,9,64.08,64.93,18.117,mrd cached #77
+down,896,4,neon,interleaved,cached,1,299,9,28.73,29.38,8.198,mrd cached #77
+down,896,4,two-pass,interleaved,cached,1,299,9,40.04,41.36,11.540,mrd cached #77
+down,896,4,civac+memcpy,per-vector,cached,1,299,9,18.16,18.65,5.204,mrd cached #77
+down,896,4,civac,per-vector,cached,1,299,9,4.19,4.20,1.172,mrd cached #77
+down,896,5,memcpy,per-vector,cached,1,299,9,12.82,13.18,2.942,mrd cached #77
+down,896,5,scalar,interleaved,cached,1,299,9,76.96,77.55,17.311,mrd cached #77
+down,896,5,neon,interleaved,cached,1,299,9,73.62,74.11,16.543,mrd cached #77
+down,896,5,two-pass,interleaved,cached,1,299,9,88.40,89.49,19.976,mrd cached #77
+down,896,5,civac+memcpy,per-vector,cached,1,299,9,22.50,23.12,5.161,mrd cached #77
+down,896,5,civac,per-vector,cached,1,299,9,5.12,5.13,1.145,mrd cached #77
+down,896,6,memcpy,per-vector,cached,1,299,9,15.45,15.97,2.971,mrd cached #77
+down,896,6,scalar,interleaved,cached,1,299,9,88.46,90.25,16.788,mrd cached #77
+down,896,6,neon,interleaved,cached,1,299,9,43.62,44.36,8.252,mrd cached #77
+down,896,6,two-pass,interleaved,cached,1,299,9,63.64,64.83,12.060,mrd cached #77
+down,896,6,civac+memcpy,per-vector,cached,1,299,9,26.82,27.40,5.097,mrd cached #77
+down,896,6,civac,per-vector,cached,1,299,9,6.10,6.11,1.137,mrd cached #77
+down,896,7,memcpy,per-vector,cached,1,299,9,17.62,17.96,2.864,mrd cached #77
+down,896,7,scalar,interleaved,cached,1,299,9,101.31,102.16,16.289,mrd cached #77
+down,896,7,neon,interleaved,cached,1,299,9,98.63,99.66,15.890,mrd cached #77
+down,896,7,two-pass,interleaved,cached,1,299,9,120.46,122.21,19.484,mrd cached #77
+down,896,7,civac+memcpy,per-vector,cached,1,299,9,31.20,31.41,5.008,mrd cached #77
+down,896,7,civac,per-vector,cached,1,299,9,7.06,7.07,1.127,mrd cached #77
+down,896,8,memcpy,per-vector,cached,1,299,9,20.40,21.10,2.944,mrd cached #77
+down,896,8,scalar,interleaved,cached,1,299,9,117.62,119.25,16.637,mrd cached #77
+down,896,8,neon,interleaved,cached,1,299,9,59.81,62.44,8.711,mrd cached #77
+down,896,8,two-pass,interleaved,cached,1,299,9,83.09,85.48,11.926,mrd cached #77
+down,896,8,civac+memcpy,per-vector,cached,1,299,9,35.05,35.61,4.968,mrd cached #77
+down,896,8,civac,per-vector,cached,1,299,9,8.00,8.01,1.118,mrd cached #77

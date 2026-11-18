@@ -9,7 +9,8 @@
  *     open file, each returning its bus address (the address the accelerator's AXI masters use) and
  *     its mmap offset. Several moderate buffers rather than one large one: CMA fragments over a
  *     board's uptime, and GEMV rows are independent, so the HAL splits matrices across buffers.
- *   - mmap: one of those buffers (non-cacheable for the CPU), or the register window (device memory).
+ *   - mmap: one of those buffers (non-cacheable for the CPU, or write-back cacheable if allocated
+ *     with SOC_ACCEL_ALLOC_CACHEABLE), or the register window (device memory).
  *   - release: frees every buffer once the file and every mapping of it are gone, but never while
  *     the accelerator may still be using them (below).
  *   - remove: the same, with a bounded wait.
@@ -73,6 +74,7 @@ struct soc_accel_buf {
 	void *cookie;             /* from dma_alloc_attrs() */
 	dma_addr_t dma;
 	size_t size;
+	bool cacheable;           /* SOC_ACCEL_ALLOC_CACHEABLE */
 };
 
 /* Buffers of a closed file, kept until the IP is idle. */
@@ -288,7 +290,7 @@ static long soc_accel_alloc(struct soc_accel_file *sf, void __user *arg)
 
 	if (copy_from_user(&req, arg, sizeof(req)))
 		return -EFAULT;
-	if (!req.size || req.size > SOC_ACCEL_MAX_ALLOC)
+	if (!req.size || req.size > SOC_ACCEL_MAX_ALLOC || (req.flags & ~SOC_ACCEL_ALLOC_CACHEABLE))
 		return -EINVAL;
 
 	mutex_lock(&sf->lock);
@@ -298,6 +300,13 @@ static long soc_accel_alloc(struct soc_accel_file *sf, void __user *arg)
 	}
 	b = &sf->bufs[sf->n_bufs];
 	b->size = PAGE_ALIGN(req.size);
+	b->cacheable = req.flags & SOC_ACCEL_ALLOC_CACHEABLE;
+	/* The cacheable mmap maps the allocated pages directly, which needs dma-direct: there the
+	 * DMA_ATTR_NO_KERNEL_MAPPING cookie is the first struct page. Behind an IOMMU it is not. */
+	if (b->cacheable && device_iommu_mapped(sa->dev)) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
 	/* No warning on failure: the HAL retries with smaller sizes, so a failure is expected. */
 	b->cookie = dma_alloc_attrs(sa->dev, b->size, &b->dma, GFP_KERNEL | __GFP_NOWARN,
 					SOC_ACCEL_DMA_ATTRS);
@@ -317,7 +326,6 @@ static long soc_accel_alloc(struct soc_accel_file *sf, void __user *arg)
 	req.dma_addr = b->dma;
 	req.index = sf->n_bufs;
 	req.mmap_offset = (u64)(sf->n_bufs + 1) * SOC_ACCEL_MMAP_STRIDE;
-	req.reserved = 0;
 	sf->n_bufs++;   /* counted before copy_to_user, so a fault still frees it on release */
 	if (copy_to_user(arg, &req, sizeof(req)))
 		ret = -EFAULT;
@@ -391,7 +399,13 @@ static int soc_accel_mmap(struct file *f, struct vm_area_struct *vma)
 			 * attributes. */
 			vma->vm_pgoff -= slot * stride;
 			vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
-			ret = dma_mmap_attrs(sa->dev, vma, b->cookie, b->dma, b->size, SOC_ACCEL_DMA_ATTRS);
+			if (b->cacheable)
+				/* The vma's default attributes are write-back cacheable, like the kernel's
+				 * linear map of these CMA pages, so no alias has mismatched attributes.
+				 * vm_iomap_memory() checks vm_pgoff and the length against the buffer. */
+				ret = vm_iomap_memory(vma, page_to_phys((struct page *)b->cookie), b->size);
+			else
+				ret = dma_mmap_attrs(sa->dev, vma, b->cookie, b->dma, b->size, SOC_ACCEL_DMA_ATTRS);
 		}
 		mutex_unlock(&sf->lock);
 	}

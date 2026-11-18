@@ -32,7 +32,8 @@ int accel_dev_open(char * err, size_t errlen) {
     return 0;
 }
 
-int accel_dev_alloc(size_t size, accel_buf * b) {
+int accel_dev_alloc(size_t size, accel_buf * b, int cacheable) {
+    (void) cacheable;
     size = (size + 4095) & ~(size_t) 4095;
     if (ddr_used + size > STUB_BYTES) {
         return -1;
