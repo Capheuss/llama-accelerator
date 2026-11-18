@@ -38,7 +38,7 @@ $(BIN):
 $(BIN)/gemv_q8_0.o: $(GOLDEN)/gemv_q8_0.c $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
-$(BIN)/accel_test.o: $(ACCEL_DIR)/accel_test.c $(ACCEL_DIR)/accel_dev.h $(GOLDEN)/gemv_q8_0.h | $(BIN)
+$(BIN)/accel_test.o: $(ACCEL_DIR)/accel_test.c $(ACCEL_DIR)/accel_dev.h $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/gemv_exact.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
 ifeq ($(ARM),1)

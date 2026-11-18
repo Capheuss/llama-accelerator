@@ -12,7 +12,9 @@
  *     the job size rule (soc_accel_job_fits) allows; model M's also at every count in between (run last)
  *   - every vector count, rows not a multiple of 4, 32 and 5,120 columns, int8 -128
  *   - Lab 2 edge cases: extreme and subnormal scale pairs against extreme values; every FP16 subnormal
- *   - real-model rows from soc/golden/dump_vectors.py files (--vectors)
+ *   - real-model rows from soc/golden/dump_vectors.py files (SOCGEMV1) and #104's capture_vectors files
+ *     (SOCGEMV2: whole matrices, up to 8 vectors) (--vectors). SOCGEMV2 Q4_0 files are skipped: this
+ *     core computes Q8_0 only
  *   - every error code and the order between them; the next job after each error must pass
  *   - back-to-back random jobs
  * Each result is checked; so is every byte the job must not write: the activations, 64 guard bytes
@@ -34,6 +36,7 @@
 #include <time.h>
 
 #include "accel_dev.h"
+#include "gemv_exact.h"
 #include "gemv_q8_0.h"
 #include "soc_accel_regs.h"
 
@@ -432,19 +435,38 @@ static void back_to_back(int n) {
     printf("back-to-back: %d jobs in %.1f ms, %d failed\n", n, (now_us() - t0) / 1e3, g_fail - f0);
 }
 
+/* 1: loaded, 0: unreadable, -1: a format this core does not compute (skipped). SOCGEMV1 (dump_vectors.py):
+ * rows, then one activation. SOCGEMV2 (#104, gemv_exact.h): rows, vecs activations, then stored results,
+ * which are not read: this test's reference is soc_gemv_hw_job, the v1/v2 hardware order. */
 static int load_vectors(job_t * j, const char * path) {
-    FILE *              f = fopen(path, "rb");
-    soc_gemv_vec_header h;
-    if (!f || fread(&h, sizeof(h), 1, f) != 1 || memcmp(h.magic, SOC_GEMV_VEC_MAGIC, 8) != 0 || h.rows == 0 ||
-        h.rows > SOC_ACCEL_MAX_ROWS || h.cols == 0 || h.cols % 32 || h.cols > SOC_ACCEL_MAX_COLS) {
+    FILE * f = fopen(path, "rb");
+    union {
+        soc_gemv_vec_header  v1;
+        soc_gemv_vec2_header v2;
+    } h;
+    uint32_t rows = 0, cols = 0, vecs = 1, fmt = SOC_FMT_Q8_0;
+    if (f && fread(&h.v1, sizeof(h.v1), 1, f) == 1) {
+        if (!memcmp(h.v1.magic, SOC_GEMV_VEC_MAGIC, 8)) {
+            rows = h.v1.rows, cols = h.v1.cols;
+        } else if (!memcmp(h.v1.magic, SOC_GEMV_VEC2_MAGIC, 8) &&
+                   fread((char *) &h + sizeof(h.v1), sizeof(h.v2) - sizeof(h.v1), 1, f) == 1) {
+            rows = h.v2.rows, cols = h.v2.cols, vecs = h.v2.vecs, fmt = h.v2.fmt;
+        }
+    }
+    if (rows == 0 || rows > SOC_ACCEL_MAX_ROWS || cols == 0 || cols % 32 || cols > SOC_ACCEL_MAX_COLS || vecs == 0 ||
+        vecs > SOC_ACCEL_MAX_VECS || (fmt != SOC_FMT_Q8_0 && fmt != SOC_FMT_Q4_0)) {
         if (f) {
             fclose(f);
         }
         return 0;
     }
-    const size_t rb = SOC_ACCEL_RECORD_BYTES(h.cols);
-    job_alloc(j, h.rows, h.cols, 1);
-    const int ok = fread(j->w, rb, h.rows, f) == h.rows && fread(j->a, rb, 1, f) == 1;
+    if (fmt != SOC_FMT_Q8_0) {
+        fclose(f);
+        return -1;
+    }
+    const size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
+    job_alloc(j, rows, cols, vecs);
+    const int ok = fread(j->w, rb, rows, f) == rows && fread(j->a, rb, vecs, f) == vecs;
     fclose(f);
     return ok;
 }
@@ -475,7 +497,11 @@ static void vector_files(const char * dir) {
         char  path[4096];
         job_t j;
         snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
-        if (!load_vectors(&j, path)) {
+        const int loaded = load_vectors(&j, path);
+        if (loaded < 0) {
+            g_skip++;
+            printf("skip %-38s (Q4_0 weights: this core computes Q8_0 only)\n", names[i]);
+        } else if (!loaded) {
             printf("FAIL cannot read %s\n", path);
             g_fail++;
         } else {
