@@ -116,8 +116,10 @@ is the same within tolerance.
 Release: the final Classroom 50 submission on **2026-12-08** [fixed by the course], with the
 presentation on 2026-12-10. It is feasible because the riskiest parts are already done and measured:
 - **The product works end to end on the grader.** The first accelerated graded run (2026-11-17,
-  `5fedcf69`) finished all 50 items in 13.1 minutes with score **52.4 at 2.71 tok/s** [M,
-  `results/group-2/5fedcf6998a7.json`]. The CPU-only submission had timed out after 22 items.
+  `5fedcf69`, Qwen2.5-0.5B) finished all 50 items in 13.1 minutes with score **52.4 at 2.71 tok/s** [M,
+  `results/group-2/5fedcf6998a7.json`]. The second (`fb7ded0c`, LFM2.5-350M on the same v1 build) scored
+  **51.1 at 4.59 tok/s** in 7.6 minutes [M, `results/group-2/fb7ded0c1335.json`]. The CPU-only
+  submission had timed out after 22 items.
 - **The MRD speed is met with margin.** 2.9 tok/s decode in MRD mode against 0.5 required [M].
 - **The interface, golden model, accelerator v1, bitstream, driver and HAL are merged and tested on the
   board** (#9, #10, #12, #17, #18, #19, #20, #64).
@@ -137,8 +139,8 @@ met by (section 8.3). **Status** is as of 2026-11-17.
 
 | ID | Requirement | Class | Pri | Due | Justification | Verification | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| R-M1 | Decode speed >= 0.5 tok/s on one A53 at 300 MHz plus accelerators | E | 1 | M1 | MRD performance metric | Board in MRD mode, accelerated build; performance model maps it to the ASIC clock | **Met:** 2.9 tok/s decode [M, HAL_ACCEPTANCE.md]; graded 2.71 tok/s [M] |
-| R-M2 | Benchmark accuracy score > 20.0 | E | 1 | M1 | MRD performance metric | Course benchmark on the accelerated build | **Met:** 52.4 graded [M] |
+| R-M1 | Decode speed >= 0.5 tok/s on one A53 at 300 MHz plus accelerators | E | 1 | M1 | MRD performance metric | Board in MRD mode, accelerated build; performance model maps it to the ASIC clock | **Met:** 2.9 tok/s decode [M, HAL_ACCEPTANCE.md]; graded 2.71 (iteration 1) and 4.59 tok/s (iteration 2) [M] |
+| R-M2 | Benchmark accuracy score > 20.0 | E | 1 | M1 | MRD performance metric | Course benchmark on the accelerated build | **Met:** 52.4 and 51.1 graded [M] |
 | R-M3 | Accelerator area <= 0.5 mm^2 in 45 nm or 32/28 nm | E | 1 | M2 first, M5 final | MRD area metric | ASIC synthesis with FreePDK45 plus a memory estimate; 28 nm by scaling (#27, #34) | Flow running on the v1 RTL (#27) |
 | R-M4 | Additional system power for the accelerators < 100 mW | E | 1 | M3 first, M5 final | MRD power metric | Synthesis power report with activity from a real GEMV job, plus memory power (#33) | Not started; waits on #27 |
 | R-M5 | The costed SoC is one A53 at 300 MHz plus accelerators, in 45 nm or 32/28 nm; the submitted RTL is the costed RTL | E | 1 | M5 | MRD platform | Every MRD claim states the configuration and the RTL's commit | Ongoing |
@@ -149,15 +151,15 @@ met by (section 8.3). **Status** is as of 2026-11-17.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | R-S1 | Submitted through Classroom 50 before 2026-12-08 | E | 1 | M5 | Deadline | `Submit` workflow run, commit on Classroom 50 `main` (#38) | Pipeline proven; three submissions so far |
 | R-S2 | Submitted as a modified llama.cpp repository with all modified code, HLS/RTL files, Vivado files, the bitstream (`.bit`) and the hardware handoff (`.hwh`) | E | 1 | M5 | Grading and reproducibility | Clean-clone build; `scripts/check_submission.py` | Met for every submission so far |
-| R-S3 | A top-level `submission.json` that matches the course schema and names the model (`.gguf` URL pinned to a commit, with its SHA-256) and the bitstream and hwh | E | 1 | M0 | The autograder reads it | Schema and hash checks in `scripts/check_submission.py`; `--model` downloads and hashes | Met |
-| R-S4 | All benchmarks complete in one run within **1 hour** (raised from the spec's 30 minutes on 2026-11-12), not counting download and build | E | 1 | M1 | Otherwise no score at all | Timed run on the board in MRD mode; the graded run's wall time | **Met:** 13.1 min [M, graded] |
+| R-S3 | A top-level `submission.json` that matches the course schema and names the model (`.gguf` URL pinned to a commit, with its SHA-256) and the bitstream and hwh | E | 1 | M0 | The autograder reads it | Schema and hash checks in `scripts/check_submission.py`; `--model` downloads and hashes | Met. #85 briefly put `/resolve/main/` on `dev`; #88 pinned it to `657e078c` before #90, so every graded commit, `fb7ded0c` included, has a pinned URL |
+| R-S4 | All benchmarks complete in one run within **1 hour** (raised from the spec's 30 minutes on 2026-11-12), not counting download and build | E | 1 | M1 | Otherwise no score at all | Timed run on the board in MRD mode; the graded run's wall time | **Met:** 13.1 min (iteration 1), 7.6 min (iteration 2) [M, graded] |
 | R-S5 | The graded design is on `main` of the Classroom 50 repository; other branches are not graded | E | 1 | M5 | Autograder rule | Score on the daily table | Met |
 | R-S6 | Final presentation slides and the code submitted; slides on Canvas | E | 1 | M6 | Course deliverable | M6 checklist (#40) | Not started |
 | R-S7 | Individual report rating team members' contributions, on Canvas | E | 1 | M6 | Course deliverable | Each member, by Dec 10 | Not started |
 | R-S8 | Design reviews and final presentation in class | E | 1 | M6 | Course activity | Calendar | Ongoing |
 | R-S9 | No setup script: the grader loads the bitstream and, if `submission.json` names them, inserts one kernel module and applies one device tree overlay (allowed since 2026-11-13), then runs the benchmark. The module must unload cleanly | E | 1 | M1 | The grader's environment; a leftover module is flagged | Cold start on the board in the grader's order; the graded run reports `module_unloaded_cleanly` | **Met:** unloaded cleanly [M, graded] |
 | R-S10 | The product builds from source and serves `llama-server` (not only `llama-cli`) | E | 1 | M1 | The grader builds from our source and the harness launches `llama-server` | Benchmark harness on the board; the graded run | Met |
-| R-S11 | The server is ready within the harness's 300 s boot limit, including model load and weight repacking | E | 1 | M1 | Harness timeout | Server-ready time in the benchmark log | **Met:** 59.4 s on the grader [M] |
+| R-S11 | The server is ready within the harness's 300 s boot limit, including model load and weight repacking | E | 1 | M1 | Harness timeout | Server-ready time in the benchmark log | **Met:** 59.4 s (iteration 1) and 34.7 s (iteration 2) on the grader [M] |
 
 The public harness also times each item out at 60 s. The grader does not enforce that limit (graded
 items up to 226 s still scored [M, FINAL_PROJECT_CONTEXT.md]), so it is a target (section 4), not a
@@ -200,9 +202,9 @@ The specification lists the activities the project must include. Each is a deliv
 
 | ID | Requirement | Class | Pri | Due | Justification | Verification | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| R-D1 | Submit a point on the Pareto front of speed against score, in the grader's configuration | D | 1 | M5 | That is how the leaderboard ranks; the grader runs one core at 300 MHz | Daily published scores | First point 52.4 / 2.71 tok/s; LFM2.5-350M submitted (iteration 2) |
+| R-D1 | Submit a point on the Pareto front of speed against score, in the grader's configuration | D | 1 | M5 | That is how the leaderboard ranks; the grader runs one core at 300 MHz | Daily published scores | **Not met yet.** Both our points are beaten on both axes: 52.4 at 2.71 tok/s by group-9's 52.8 at 8.35, and 51.1 at 4.59 tok/s by group-9 and by group-5's 51.2 at 7.85 [M, published results, 2026-11-17]. v2 plus #77 is predicted at about 6 to 6.5 tok/s [E, #22]; Q4_0 (#81) would roughly double the weight rate |
 | R-D2 | Weight read bandwidth at the DDR ceiling: higher PL clock, a direct HP port, coalesced result writes | D | 1 | M3 | Speed is bound by weight bandwidth; the PL can read 3.84 GB/s [M, #16] | DDR reader test (#16); on-board job timing (#18, #75) | v1 2.35 GB/s [M]; v2 3.81 GB/s [M, #78] |
-| R-D3 | Result read-back and per-job overhead small against job time | D | 1 | M3 | Reading results from the uncached buffer runs at about 58 MB/s, 26% of decode's GEMV time [M, #75] | rescopy test (`soc/tests/rescopy/`); per-op timers (#25) | Cacheable read-back in #77 |
+| R-D3 | Result read-back and per-job overhead small against job time | D | 1 | M3 | Reading results from the uncached buffer runs at about 58 MB/s: 25.5% of the GEMV time for model M's output matrix at one vector on v2 [M, #75], about 13% of a Qwen token's weight streaming on v1 [E, #22] | rescopy test (`soc/tests/rescopy/`); per-op timers (#25) | Cacheable read-back in #77 |
 | R-D4 | At full speed (four cores), beat the CPU on decode at equal score | D | 3 | n/a | Lab 1's setting; not graded | Benchmark, accelerated against CPU-only, full speed | Decode 0.69x of the CPU [M]; low priority since the grader runs one core |
 
 ### 3.6 Optional requirements, with the reason for their low priority
@@ -228,13 +230,13 @@ The specification lists the activities the project must include. Each is a deliv
 | --- | --- | --- | --- |
 | Decode speed, MRD mode (one A53 at 300 MHz + accelerator) | >= 0.5 tok/s [T, R-M1] | CPU only 0.4; accelerated **2.9** tok/s (7.25x) [M] | `llama-cli`, Qwen2.5-0.5B Q8_0, HAL_ACCEPTANCE.md |
 | Prompt speed, MRD mode | As high as possible: most of the benchmark is prompt processing | CPU only 0.6; accelerated **11.7** tok/s (19.5x) [M] | Same |
-| Graded throughput | Highest on the Pareto front at the chosen score [T, R-D1] | **2.71 tok/s, score 52.4** [M] | Graded run `5fedcf69`, 2026-11-17 |
-| Accuracy score | > 20.0 [T, R-M2]; within noise of CPU-only [T, R-F4] | 52.4 [M] | Graded run |
-| Benchmark run time | <= 1 hour whole run [T, R-S4]; <= 60 s per item [T, harness target] | 13.1 min; items 3.9 to 82.8 s (median about 9 s) [M] | Graded run log |
-| Server start-up | <= 300 s including model load and repacking [T, R-S11] | 59.4 s on the grader, 22 to 30 s on our board [M] | Graded run; #80 |
+| Graded throughput | Highest on the Pareto front at the chosen score [T, R-D1] | **2.71 tok/s at 52.4** (iteration 1); **4.59 tok/s at 51.1** (iteration 2) [M] | Graded runs `5fedcf69` and `fb7ded0c`, 2026-11-17 |
+| Accuracy score | > 20.0 [T, R-M2]; within noise of CPU-only [T, R-F4] | 52.4 (iteration 1), 51.1 (iteration 2) [M] | Graded runs |
+| Benchmark run time | <= 1 hour whole run [T, R-S4]; <= 60 s per item [T, harness target] | 13.1 min, items 3.9 to 82.8 s, median about 9 s (iteration 1); 7.6 min (iteration 2) [M] | Graded run logs |
+| Server start-up | <= 300 s including model load and repacking [T, R-S11] | 59.4 s (iteration 1) and 34.7 s (iteration 2) on the grader; 28 to 30 s accelerated on our board, 22 s CPU fallback [M] | Graded runs; #80; HAL_ACCEPTANCE.md |
 | Peak memory (R-F9) | <= 1.5 GB resident [T] | 966 to 970 MiB with a 512 MiB weight arena [M] | HAL_ACCEPTANCE.md |
 | Weight read rate | At the DDR ceiling, 3.84 GB/s [T, R-D2] | v1 at 150 MHz: 2.35 to 2.39 GB/s; v2 at 250 MHz: 3.79 to 3.82 GB/s [M] | #18 board test; #78 |
-| Result read-back | Not more than 10% of GEMV time [T, R-D3] | About 58 MB/s from the uncached buffer, 26% of decode's GEMV time [M] | `soc/model/rescopy.csv` (#75) |
+| Result read-back | Not more than 10% of GEMV time [T, R-D3] | About 58 MB/s from the uncached buffer: 25.5% of the GEMV time for model M's output matrix on v2 [M]; about 13% per Qwen token on v1 [E, #22] | `soc/model/rescopy.csv` (#75) |
 | Accelerator area (45 nm) | <= 0.5 mm^2 [T, R-M3] | Not estimated yet; FPGA v1: 239 DSP, 18,346 LUT, 23,950 FF, 25.5 BRAM tiles [M, post-route] | #17; ASIC estimate in #27, #34 |
 | Accelerator power | < 100 mW additional [T, R-M4] | Not estimated | #33 |
 | Accelerator clock | Highest that closes timing [T]; ASIC clock from synthesis | FPGA v1 150 MHz (WNS +1.470 ns), v2 250 MHz (WNS +0.190 ns) [M, post-route] | #17, #78 |
@@ -378,7 +380,7 @@ bring-up (#6), Vivado Tcl flow (#7), bitstream load scripts (#8), performance mo
 | Numerics | IEEE FP32, no fused multiply-add, fixed summation order with `SOC_ACCEL_NACC` accumulators | Bit-exact against the golden model; CPU agreement only within tolerance (R-F3) |
 | ASIC flow | Xilinx FP cores cannot be synthesized for an ASIC; the installed 45 nm library is OSU's `gscl45nm`, not Nangate; Design Compiler does not start on our host | ChipWare stand-ins for the FP cores, stated (#27); Genus in place of DC |
 | Shared board | One Ultra96 for three people | Announce board use; own directories; host-side tests for everything that does not need hardware |
-| Tools | 2022.2 releases on the LRC servers; CI runs lint only | Builds and tests run on the LRC machines and the board |
+| Tools | 2022.2 releases on the LRC servers; CI runs lint, a host build of `llama-server` (the grader's target, default options) and the HAL test; board tests run by hand | Builds and tests run on the LRC machines and the board |
 | Schedule | Code due Dec 8, presentation Dec 10 | Freeze on Dec 7 (section 8.3) |
 
 ---
@@ -390,8 +392,8 @@ bring-up (#6), Vivado Tcl flow (#7), bitstream load scripts (#8), performance mo
 | Who | Track | Owns |
 | --- | --- | --- |
 | vinle0 | Software | Baselines, profiling, HAL, arena, validation, robustness, model evaluation |
-| AayushMerchant | Hardware | Interface, golden model, HLS accelerator, v1 bitstream, on-board accelerator test, ASIC estimates and power, PRD |
-| Capheuss | Platform | Repository and submission, Vivado flow, board bring-up, driver, DDR test, v2, gates, performance model |
+| AayushMerchant | Hardware | Interface, golden model, GEMV v1 and its bitstream, on-board accelerator test, Q4_0 format, golden model and HAL support (#30), ASIC estimates and power, PRD |
+| Capheuss | Platform | Repository and submission, Vivado flow, board bring-up, driver, DDR test, v2, v3 (the Q4_0 core, #81), gates, performance model |
 
 Hardware: one Ultra96 board (shared), LRC servers for tools. Every change goes through a reviewed pull
 request into `dev`; a merge from `dev` into `master` is a graded submission (AGENTS.md).
@@ -413,7 +415,7 @@ request into `dev`; a merge from `dev` into `master` is a graded submission (AGE
 | Date | Milestone | Status |
 | --- | --- | --- |
 | Fri Nov 13 | M0: CPU-only pipeline proven and pushed to the autograder; GEMV v1 passes C simulation | Done |
-| **Tue Nov 17** | **M1: first design iteration**: accelerated `llama-server` completes the benchmark; PRD draft | **Done**: 52.4 at 2.71 tok/s graded |
+| **Tue Nov 17** | **M1: first design iteration**: accelerated `llama-server` completes the benchmark; PRD draft | **Done**: 52.4 at 2.71 tok/s graded; iteration 2 (LFM2.5-350M) 51.1 at 4.59 tok/s |
 | Mon Nov 23 | M2: gate G2, model and quantization decision; first ASIC synthesis numbers | |
 | Sun Nov 29 | M3: gate G3, last feature; performance, power and area model with real numbers | |
 | Mon Dec 7 | M4: freeze | |
