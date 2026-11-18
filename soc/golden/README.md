@@ -73,8 +73,17 @@ make golden-vectors LLAMA_BUILD=<static build> GGML_BUILD=<same> HARNESS=<course
 ```
 
 It captures, re-checks every file with `test_gemv_exact` (stored exact results bit for bit, ggml within tolerance) and
-rewrites `vectors-manifest.json` (every file with shape and SHA-256, the models' hashes, the prompts). On LRC the output is
-in `/misc/scratch/akm4397/soc-golden-104` (90 MB).
+rewrites `vectors-manifest.json` (every file with shape and SHA-256, the models' hashes, the prompts).
+
+**Download** (90 MB, 1,032 files, public): the Hugging Face dataset
+[Tractorman/accel-lm-5M-golden-vectors](https://huggingface.co/datasets/Tractorman/accel-lm-5M-golden-vectors) at
+commit `fda6a74d1fac1f7552b576cf28fbd3be292b9c4a`. Every file matches `vectors-manifest.json` [M: fresh download, all
+1,011 manifest hashes]:
+
+```sh
+hf download Tractorman/accel-lm-5M-golden-vectors --repo-type dataset \
+    --revision fda6a74d1fac1f7552b576cf28fbd3be292b9c4a --local-dir <dir>
+```
 
 Build the golden model with `-ffp-contract=off`. The Makefile adds it after `CFLAGS`, so a `CFLAGS=` on the command line
 cannot drop it. Changing `GGML_BUILD`, `LAB2_PART3`, `CFLAGS` or the compiler rebuilds everything (`bin/*/config.stamp`).
