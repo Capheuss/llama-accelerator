@@ -599,6 +599,22 @@ B_read  = min(MAC width * f_pl, HP port rate * ports, DDR rate)
   separate CPU term, about 58 MB/s from the non-cacheable buffer today: roughly 20 ms per decode token
   [E], about 1.5 ms once #77 reads through the cache [E].
 
+**Calibration against graded runs (#22) [M].** The predictions recorded before each graded run, against the grader's
+result (`soc/model/iterations.csv`):
+
+| Iteration | Predicted, MRD tok/s | Graded tok/s | Error | How predicted |
+| --- | ---: | ---: | ---: | --- |
+| 2, v1, LFM2.5-350M | ~4 | 4.59 | +15% | G1's per-token split scaled by weight bytes |
+| 3, v2 + #77, tiny-lm-8M | 41.1 | 40.08 | -2.5% | board run of the exact files, MRD |
+| 4, v2 + #77, LFM2.5-350M | 6.0 to 6.5 | 6.89 | +6 to 15% | iteration 2's measured token, v2's weight rate, #77's copy |
+| 5, v2 + #77, tiny-lm-8M fine-tuned | 59.09 | 61.36 | +3.8% | board run of the exact files, MRD |
+
+- **Both methods meet the 20% rule.** The hand model is good enough to rank options. A board run of the exact submitted
+  files in MRD mode predicts the grader within a few percent, so it's the check before every push.
+- **The hardware alone, iteration 2 to 4 (same model):** 1.50x, at an identical score.
+- **For tiny-lm-class models, the GEMV is no longer the main cost.** Weight streaming is ~2 of iteration 5's 16.3 ms per
+  token [E]. The rest is per-job overhead and CPU-side ops, which is what #25's profile and #81 Part B measure next.
+
 Benchmark time budget at full speed [E]: IFEval is at most 2,560 generated tokens, about 8 minutes
 at 5.4 tok/s. Forty ranking items are prompt-only. Lab 1's CPU-only runs completed, so the budget
 holds as long as the accelerated build is not slower than the CPU, which the fallback guarantees in
@@ -677,10 +693,10 @@ the Dec 8 push should be a build the grader has already scored once, with only f
 | Date | Milestone | Content |
 | --- | --- | --- |
 | Thu Dec 10 | M6: presentation | Final presentation and slides on Canvas, peer reports |
-| Tue Dec 8 | **M5: due** | Final measurements and metrics on the frozen design (both board modes, area, power, timing), then the final Classroom 50 push |
-| Mon Dec 7 | M4: freeze | Final bitstream, model and software chosen and verified. Only measurement, packaging and documentation after this |
-| Sun Nov 29 | M3 | Pass 3 done (G3). Performance, power and area model complete with real numbers |
-| Mon Nov 23 | M2 | Pass 2 done (G2), model and quantization decision made. First ASIC synthesis numbers |
+| Tue Dec 8 | **M5: due** | All final-submission tasks: the ASIC synthesis flow, power and area estimates and the MRD compliance table (#27, #33, #34), final measurements (#37), the last Classroom 50 push (#38), and the final PRD and documentation (#39) |
+| Mon Dec 7 | M4: freeze | Last design iteration submitted and verified. Grading takes our best submitted point (the one closest to the Pareto front), so there is no single final design to choose: after this, only measurement, packaging and documentation |
+| Sun Nov 29 | M3: final push | v3 (#81), the next hardware iteration: Q4 and Q8 accelerator versions, each with its HAL (#30, #31), plus fused layer ops where #25's profile shows the gain. Custom models at Q4 and Q8 and at several sizes (#26). Keep iterating and submitting; each graded run is a candidate point |
+| Mon Nov 23 | M2 | **Done 2026-11-18.** v2 at 250 MHz on HP1 and the cacheable read-back (#75, #76, #77) graded in iterations 3 to 5. 32.4 at 61.36 tok/s is on the Pareto front. G2 (#29): explore both 4-bit and 8-bit with two model lines. ASIC numbers moved to M5 |
 | **Tue Nov 17** | **M1: first design iteration** | Passes 0 and 1 complete: accelerated `llama-server` finishes the benchmark on the board in both modes (B0 to B5), with one row in `iterations.csv`. Speed may be below the CPU. PRD draft done |
 | Fri Nov 13 | M0: pipeline proven | B0 done and a CPU-only submission pushed to the autograder. Tutorial example running (B1). HAL passes on the host with the software backend. GEMV v1 passes C simulation |
 
@@ -719,7 +735,8 @@ Three parallel tracks so each of us can work independently from day one (week 1 
 
 | Decision | Recommendation | Main tradeoff |
 | --- | --- | --- |
-| Model | Qwen2.5-0.5B-Instruct Q8_0 now; Q4_0 decided at G2 on measured data | First accelerated numbers may trail the CPU |
+| Model | G2 (2026-11-18): **two lines, Q4_0 and Q8_0.** Our fine-tuned tiny-lm-8M (iteration 5: 32.4 at 61.36 tok/s, on the front) is the base, made more accurate by further fine-tuning and larger at Q4 (#26). Each format runs on its own v3 accelerator and HAL version (#81, #30, #31) | Two cores and two HAL versions to verify |
+| Final design | None to choose: grading takes the best submitted point. Each iteration that improves on the front is submitted | More graded runs to track (`soc/model/models.md`, `iterations.csv`) |
 | Accelerator boundary | Whole Q8_0 GEMV per job | More hardware control logic than a dot product |
 | More kernels | Only when the accelerated profile shows one above 5% | May leave some speed unused |
 | Weight access | Accelerator reads repacked weights from pinned DDR as AXI master | Load-time copy, extra memory, needs root |

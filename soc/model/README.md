@@ -19,6 +19,9 @@ One row per pass through the design loop (PLAN.md section 10.1). Add a row with 
   and `peak_rss_mb` are measured: copy them from the `runs.csv` row that `soc/tests/run_bench.sh`
   wrote, and put that run's JSON path in `run_json`. Never fill a measured column with an estimate.
 - Use one line per row and no commas inside a cell (put prose in `notes`).
+- Graded rows (iterations 0 to 5) take `mrd_tok_s` and `score` from the grader's published JSON (`run_json`, a path in
+  [ECE382M-20/results](https://github.com/ECE382M-20/results)): the grader runs in MRD mode. Their `pred_mrd_tok_s`
+  is the prediction made before the run (#22), often a board run of the exact submitted files.
 
 Measure with `soc/tests/board_mode.sh full|mrd` then `soc/tests/run_bench.sh full|mrd <model>`;
 `soc/tests/decode_test.sh full|mrd <model>` gives the deterministic decode check. Per-op timers: set
