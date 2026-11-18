@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "bitstream": {
-    "bitstream_path": "soc/overlay/llama_accel.bit",
-    "bitstream_sha256": "461de0fd7ce3ad4538732245f439550a03db84d9fa843175941f207a9fce3a48",
-    "hwh_path": "soc/overlay/llama_accel.hwh",
-    "hwh_sha256": "f7a55c34904bdfc9cde15b1d21f55023146babc900f00ff10312f55cac5d57bf"
+    "bitstream_path": "soc/overlay/llama_accel_v2.bit",
+    "bitstream_sha256": "4c44d31e03e6809d5205067a5d71db4dea07e566d95ce0f2fa8eea53dcabb0f8",
+    "hwh_path": "soc/overlay/llama_accel_v2.hwh",
+    "hwh_sha256": "fdcd9b27b17560fad0a157adc65d46e60a11b64a5d9184aaba037ab2ee88163b"
   },
   "model": {
     "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/1a3c8a8615b2a7e0f8ae1deecf61ca33464b137a/tiny-lm-8M-Q8_0.gguf",
