@@ -19,8 +19,9 @@ typedef struct {
 
 /* Opens the device and maps the register window. 0 on success; otherwise err says why. */
 int          accel_dev_open(char * err, size_t errlen);
-/* Allocates a buffer of at least size bytes. 0 on success. */
-int          accel_dev_alloc(size_t size, accel_buf * b);
+/* Allocates a buffer of at least size bytes, mapped write-back cacheable if cacheable (#77). 0 on
+ * success. */
+int          accel_dev_alloc(size_t size, accel_buf * b, int cacheable);
 uint32_t     accel_rd(uint32_t off);
 void         accel_wr(uint32_t off, uint32_t v);
 /* Orders the CPU's buffer writes before a register write that starts a job, and the job's

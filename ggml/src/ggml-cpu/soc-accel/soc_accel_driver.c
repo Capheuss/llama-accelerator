@@ -22,6 +22,8 @@ struct piece { const void * source; size_t stride; int64_t rows, cols; struct bu
 static int fd = -1;
 static volatile uint32_t * regs;
 static void * reg_mapping;
+// buffers[0]: activations, uncached; buffers[1]: results, cacheable (#77); weights from FIRST_WEIGHT on.
+#define FIRST_WEIGHT 2u
 static struct buffer buffers[SOC_ACCEL_MAX_BUFFERS];
 static unsigned n_buffers;
 static struct piece * pieces;
@@ -48,7 +50,7 @@ static void invalidate(const void * data, size_t size) {
     }
     if (!overlaps) { return; }
     while (pieces) { struct piece * next = pieces->next; free(pieces); pieces = next; }
-    for (unsigned i = 1; i < n_buffers; i++) { buffers[i].used = 0; }
+    for (unsigned i = FIRST_WEIGHT; i < n_buffers; i++) { buffers[i].used = 0; }
     n_rejected = 0;
 }
 static void cleanup(void) {
@@ -78,17 +80,17 @@ static void barrier(void) {
 }
 static uint32_t rd(unsigned off) { return regs[off / 4]; }
 static void wr(unsigned off, uint32_t value) { regs[off / 4] = value; }
-static struct buffer * alloc_buffer(size_t size) {
+static struct buffer * alloc_buffer(size_t size, uint32_t flags) {
     if (n_buffers == SOC_ACCEL_MAX_BUFFERS) { return NULL; }
-    if (n_buffers && size > weight_limit - weight_bytes) { return NULL; }
-    struct soc_accel_alloc a = { .size = size };
+    if (n_buffers >= FIRST_WEIGHT && size > weight_limit - weight_bytes) { return NULL; }
+    struct soc_accel_alloc a = { .size = size, .flags = flags };
     if (ioctl(fd, SOC_ACCEL_IOC_ALLOC, &a) < 0) { return NULL; }
     if (a.size < size || a.dma_addr >= SOC_ACCEL_DDR_TOP || a.size > SOC_ACCEL_DDR_TOP - a.dma_addr) { return NULL; }
     void * p = mmap(NULL, a.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t) a.mmap_offset);
     if (p == MAP_FAILED) { return NULL; }
     struct buffer * b = &buffers[n_buffers++];
     *b = (struct buffer) { p, (uint32_t) a.dma_addr, a.size, 0 };
-    if (n_buffers > 1) { weight_bytes += a.size; }
+    if (n_buffers > FIRST_WEIGHT) { weight_bytes += a.size; }
     return b;
 }
 static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs) {
@@ -98,9 +100,14 @@ static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, 
     wr(SOC_ACCEL_FLAGS, 0); wr(SOC_ACCEL_CT_ADDR, 0); wr(SOC_ACCEL_CT_LEN, 0);
     barrier();
     wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
-    uint64_t deadline = now_ns() + soc_accel_timeout_ns(rows, cols, vecs);
-    while (!SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) {
-        if (now_ns() >= deadline) {
+    const uint64_t deadline = now_ns() + soc_accel_timeout_ns(rows, cols, vecs);
+    for (;;) {
+        // The clock before the status: a timeout then always rests on a status read after the deadline.
+        // Read the other way round, a thread descheduled between the two (one core in MRD mode, sharing it
+        // with the server's other threads) wakes past the deadline and fails a job that finished meanwhile.
+        const uint64_t t = now_ns();
+        if (SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) { break; }
+        if (t >= deadline) {
             fprintf(stderr, "soc_accel: job timeout; device disabled\n");
             timeouts++;
             failed = true;
@@ -154,9 +161,11 @@ int soc_accel_dev_init(void) {
     }
     reg_mapping = p;
     regs = p;
-    uint64_t deadline = now_ns() + SOC_ACCEL_STARTUP_WAIT_NS;
-    while (!SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) {
-        if (now_ns() >= deadline) {
+    const uint64_t deadline = now_ns() + SOC_ACCEL_STARTUP_WAIT_NS;
+    for (;;) {
+        const uint64_t t = now_ns(); // the clock before the status, as in submit_vectors()
+        if (SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) { break; }
+        if (t >= deadline) {
             snprintf(init_error, sizeof(init_error), "device still busy after startup wait");
             goto fail;
         }
@@ -174,8 +183,9 @@ int soc_accel_dev_init(void) {
         snprintf(init_error, sizeof(init_error), "unsupported HW_VERSION=0x%08x HW_CAPS=0x%08x", rd(SOC_ACCEL_HW_VERSION), rd(SOC_ACCEL_HW_CAPS));
         goto fail;
     }
-    if (!alloc_buffer(SOC_ACCEL_IO_BYTES)) {
-        snprintf(init_error, sizeof(init_error), "cannot allocate or map the 2 MiB I/O buffer");
+    // max_vecs <= SOC_ACCEL_MAX_VECS, and soc_accel_job_fits() keeps results within SOC_ACCEL_IO_BYTES.
+    if (!alloc_buffer(SOC_ACCEL_ACT_BYTES, 0) || !alloc_buffer(SOC_ACCEL_IO_BYTES, SOC_ACCEL_ALLOC_CACHEABLE)) {
+        snprintf(init_error, sizeof(init_error), "cannot allocate or map the activation and result buffers");
         goto fail;
     }
     max_vecs = SOC_ACCEL_CAP_MAX_VECS(rd(SOC_ACCEL_HW_CAPS));
@@ -184,6 +194,7 @@ int soc_accel_dev_init(void) {
     ggml_backend_cpu_set_invalidation_callback(invalidate);
     return 0;
 fail:
+    while (n_buffers) { n_buffers--; munmap(buffers[n_buffers].cpu, buffers[n_buffers].size); }
     if (reg_mapping) { munmap(reg_mapping, SOC_ACCEL_MAP_SIZE); reg_mapping = NULL; regs = NULL; }
     close(fd); fd = -1;
     return -1;
@@ -212,14 +223,14 @@ int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t c
     struct piece * added = NULL;
     while (row < rows) {
         struct buffer * b = NULL;
-        for (unsigned i = 1; i < n_buffers; i++) {
+        for (unsigned i = FIRST_WEIGHT; i < n_buffers; i++) {
             if (buffers[i].size - buffers[i].used >= rb) { b = &buffers[i]; break; }
         }
         if (!b || b->size - b->used < rb) {
             b = NULL;
             size_t requested = (uint64_t) rows * rb > (128u << 20) ? (256u << 20) : (128u << 20);
             for (size_t size = requested; size >= (4u << 20); size /= 2) {
-                b = alloc_buffer(size);
+                b = alloc_buffer(size, 0);
                 if (b) { break; }
             }
         }
@@ -259,7 +270,7 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
             if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return 1; }
         }
     }
-    struct buffer * io = &buffers[0];
+    struct buffer * io = &buffers[0], * res = &buffers[1];
     size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
     unsigned char record[SOC_ACCEL_MAX_RECORD_BYTES];
     for (int64_t row = 0; row < rows;) {
@@ -282,10 +293,13 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
             for (int64_t first = 0; first < piece_rows;) {
                 uint32_t count = (uint32_t) (piece_rows - first);
                 if (count > split_rows) { count = split_rows; }
-                if (submit_vectors(count, cols, p->buffer->bus + p->offset + first * rb, io->bus, io->bus + nv * rb, nv)) { return -1; }
+                if (submit_vectors(count, cols, p->buffer->bus + p->offset + first * rb, io->bus, res->bus, nv)) { return -1; }
+                // The CPU never writes the result buffer, so it holds no dirty line to clean before the job;
+                // drop the clean lines it fetched before or during the job (INTERFACE.md 6.3).
+                soc_accel_civac(res->cpu, SOC_ACCEL_RESULTS_BYTES(count, nv));
                 for (uint32_t i = 0; i < nv; i++) {
                     memcpy((char *) out + (v + i) * out_stride + (row + first) * sizeof(float),
-                           io->cpu + nv * rb + i * SOC_ACCEL_RESULT_BYTES(count), count * sizeof(float));
+                           res->cpu + i * SOC_ACCEL_RESULT_BYTES(count), count * sizeof(float));
                 }
                 first += count;
             }

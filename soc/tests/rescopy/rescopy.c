@@ -1,9 +1,10 @@
 /* #75 step 3: what the HAL pays to copy a GEMV job's results into ggml's dst, per result layout.
  *
- *   rescopy [--repeat 9] [--csv file] [--label text] [--cached]
+ *   rescopy [--repeat 9] [--csv file] [--label text] [--cached | --civac]
  *
- * The source is a /dev/soc_accel buffer (#64), non-cacheable, as the HAL reads it (INTERFACE.md 6.2
- * step 8); --cached uses a malloc buffer instead (host runs, and for comparison). The destination is a
+ * The source is a /dev/soc_accel buffer (#64), non-cacheable, as #19's HAL read it (INTERFACE.md 6.2
+ * step 8); --civac allocates it write-back cacheable (SOC_ACCEL_ALLOC_CACHEABLE, #77), as the HAL now
+ * reads it; --cached uses a malloc buffer instead (host runs, and for comparison). The destination is a
  * cached heap buffer laid out as ggml's mul_mat output: dst(r, v) = dst[v * rows + r], each vector
  * contiguous. For model M's matrices at 1 to 8 vectors it times:
  *
@@ -13,6 +14,9 @@
  *                5 and 7 vectors fall back to the scalar loop
  *   two-pass     interleaved: one memcpy of the whole result area into cached scratch, then the neon
  *                de-interleave from there
+ *   civac+memcpy #77's per-job cost with a cacheable buffer: DC CIVAC over the result area (after the
+ *                job, INTERFACE.md 6.3), then memcpy, so it reads from DDR, not from a cache-hot copy
+ *   civac        the DC CIVAC pass alone (output not checked)
  *
  * Every method's output is checked against the expected values before it is timed. Never maps the
  * register window, so any bitstream (or the idle hls_macc design) may be loaded.
@@ -29,6 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "soc_accel_regs.h"
 #include "soc_accel_uapi.h"
 
 #if defined(__aarch64__)
@@ -57,6 +62,17 @@ static void copy_memcpy(float * dst, const float * src, uint32_t rows, uint32_t 
     for (uint32_t v = 0; v < vecs; v++) {
         memcpy(dst + (size_t) v * rows, src + (size_t) v * st, (size_t) rows * 4);
     }
+}
+
+static void civac_only(float * dst, const float * src, uint32_t rows, uint32_t vecs, float * scratch) {
+    (void) dst;
+    (void) scratch;
+    soc_accel_civac(src, (size_t) vecs * stride_of(rows) * 4);
+}
+
+static void civac_memcpy(float * dst, const float * src, uint32_t rows, uint32_t vecs, float * scratch) {
+    civac_only(dst, src, rows, vecs, scratch);
+    copy_memcpy(dst, src, rows, vecs, scratch);
 }
 
 static void deint_scalar(float * dst, const float * src, uint32_t rows, uint32_t vecs, float * scratch) {
@@ -169,7 +185,7 @@ static int cmp_d(const void * a, const void * b) {
     return x < y ? -1 : x > y;
 }
 
-static float * open_source(int cached, size_t bytes, int * fd_out) {
+static float * open_source(int cached, int cacheable, size_t bytes, int * fd_out) {
     if (cached) {
         void * p = NULL;
         return posix_memalign(&p, 64, bytes) == 0 ? (float *) p : NULL;
@@ -181,7 +197,8 @@ static float * open_source(int cached, size_t bytes, int * fd_out) {
     }
     struct soc_accel_alloc a;
     memset(&a, 0, sizeof(a));
-    a.size = bytes;
+    a.size  = bytes;
+    a.flags = cacheable ? SOC_ACCEL_ALLOC_CACHEABLE : 0;
     if (ioctl(fd, SOC_ACCEL_IOC_ALLOC, &a) < 0) {
         fprintf(stderr, "SOC_ACCEL_IOC_ALLOC %zu: %s\n", bytes, strerror(errno));
         return NULL;
@@ -192,13 +209,13 @@ static float * open_source(int cached, size_t bytes, int * fd_out) {
         return NULL;
     }
     *fd_out = fd;
-    printf("source: %s buffer, %llu bytes at bus address 0x%llx (non-cacheable)\n", SOC_ACCEL_DEVICE,
-           (unsigned long long) a.size, (unsigned long long) a.dma_addr);
+    printf("source: %s buffer, %llu bytes at bus address 0x%llx (%s)\n", SOC_ACCEL_DEVICE,
+           (unsigned long long) a.size, (unsigned long long) a.dma_addr, cacheable ? "cacheable" : "non-cacheable");
     return (float *) m;
 }
 
 int main(int argc, char ** argv) {
-    int          repeat = 9, cached = 0;
+    int          repeat = 9, cached = 0, cacheable = 0;
     const char * csv_path = NULL;
     const char * label    = "";
     for (int i = 1; i < argc; i++) {
@@ -210,18 +227,21 @@ int main(int argc, char ** argv) {
             label = argv[++i];
         } else if (!strcmp(argv[i], "--cached")) {
             cached = 1;
+        } else if (!strcmp(argv[i], "--civac")) {
+            cacheable = 1;
         } else {
-            fprintf(stderr, "usage: %s [--repeat 9] [--csv file] [--label text] [--cached]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--repeat 9] [--csv file] [--label text] [--cached | --civac]\n", argv[0]);
             return 2;
         }
     }
-    if (repeat < 1 || repeat > 64) {
+    if (repeat < 1 || repeat > 64 || (cached && cacheable)) {
+        fprintf(stderr, "%s: --repeat must be 1 to 64, and --cached and --civac exclude each other\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     const size_t bytes = (size_t) MAX_VECS * stride_of(MAX_ROWS) * 4;
     int          fd    = -1;
-    float *      src   = open_source(cached, bytes, &fd);
+    float *      src   = open_source(cached, cacheable, bytes, &fd);
     float *      dst   = malloc(bytes);
     float *      scr   = malloc(bytes);
     if (!src || !dst || !scr) {
@@ -259,13 +279,16 @@ int main(int argc, char ** argv) {
         const char * name;
         copy_fn      fn;
         int          interleaved;
+        int          checked;
     } methods[] = {
-        { "memcpy", copy_memcpy, 0 },
-        { "scalar", deint_scalar, 1 },
+        { "memcpy", copy_memcpy, 0, 1 },
+        { "scalar", deint_scalar, 1, 1 },
 #if defined(__aarch64__)
-        { "neon", deint_neon, 1 },
-        { "two-pass", deint_two_pass, 1 },
+        { "neon", deint_neon, 1, 1 },
+        { "two-pass", deint_two_pass, 1, 1 },
 #endif
+        { "civac+memcpy", civac_memcpy, 0, 1 },
+        { "civac", civac_only, 0, 0 },
     };
     const int nm = (int) (sizeof(methods) / sizeof(methods[0]));
     struct {
@@ -274,7 +297,7 @@ int main(int argc, char ** argv) {
     } shapes[] = { { "output", 65536 }, { "gate/up", 2560 }, { "down", 896 } };
 
     int fails = 0;
-    printf("%-8s %6s %4s  %-9s %10s %10s %8s\n", "matrix", "rows", "vecs", "method", "best us", "median us",
+    printf("%-8s %6s %4s  %-12s %10s %10s %8s\n", "matrix", "rows", "vecs", "method", "best us", "median us",
            "ns/res");
     for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++) {
         for (uint32_t vecs = 1; vecs <= MAX_VECS; vecs++) {
@@ -283,7 +306,7 @@ int main(int argc, char ** argv) {
                 fill(src, rows, vecs, methods[m].interleaved);
                 memset(dst, 0, (size_t) rows * vecs * 4);
                 methods[m].fn(dst, src, rows, vecs, scr);
-                if (!check(dst, rows, vecs)) {
+                if (methods[m].checked && !check(dst, rows, vecs)) {
                     printf("FAIL %s %u x %u vecs: wrong output\n", methods[m].name, rows, vecs);
                     fails++;
                     continue;
@@ -296,12 +319,12 @@ int main(int argc, char ** argv) {
                 }
                 qsort(us, repeat, sizeof(us[0]), cmp_d);
                 const double med = us[repeat / 2];
-                printf("%-8s %6u %4u  %-9s %10.1f %10.1f %8.2f\n", shapes[s].name, rows, vecs, methods[m].name,
+                printf("%-8s %6u %4u  %-12s %10.1f %10.1f %8.2f\n", shapes[s].name, rows, vecs, methods[m].name,
                        us[0], med, med * 1e3 / ((double) rows * vecs));
                 if (csv) {
                     fprintf(csv, "%s,%u,%u,%s,%s,%s,%d,%ld,%d,%.2f,%.2f,%.3f,%s\n", shapes[s].name, rows, vecs,
                             methods[m].name, methods[m].interleaved ? "interleaved" : "per-vector",
-                            cached ? "cached" : "soc_accel", cpus, khz / 1000, repeat, us[0], med,
+                            cached ? "cached" : cacheable ? "soc_accel_cacheable" : "soc_accel", cpus, khz / 1000, repeat, us[0], med,
                             med * 1e3 / ((double) rows * vecs), label);
                 }
             }

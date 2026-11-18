@@ -199,7 +199,7 @@ and holds `rows` FP32 values in row order. Hardware writes whole 16-byte beats, 
 to `SOC_ACCEL_RESULT_BYTES(rows)` = `round_up(4*rows, 16)` bytes; bytes past `4*rows` are undefined. The whole
 result area is `vecs * SOC_ACCEL_RESULT_BYTES(rows)` bytes (`SOC_ACCEL_RESULTS_BYTES(rows, vecs)`).
 
-Every job has its own result area in the I/O buffer. Software copies result `res[v][r]` of a job that starts at
+Every job has its own result area in the result buffer. Software copies result `res[v][r]` of a job that starts at
 row `row0` to ggml's `dst` element `(row0 + r, v)` after the job. So the undefined tail bytes of one job never
 overlap another job's results or a row computed on the CPU, and `row0` can be any row.
 
@@ -232,7 +232,9 @@ Memory has no reset value. "Before start" means the field must be in DDR (sectio
 The driver (#64) allocates physically contiguous buffers from CMA for the open `/dev/soc_accel`: up to 128
 buffers per open, each up to 256 MB, each with its physical address and an `mmap` offset. They are coherent
 DMA buffers (`dma_alloc_attrs` with `DMA_ATTR_NO_KERNEL_MAPPING`: the same memory as `dma_alloc_coherent`, with
-no kernel mapping), so the CPU maps them uncached and no cache maintenance is needed (section 6.3). They are
+no kernel mapping), so the CPU maps them uncached and no cache maintenance is needed (section 6.3), unless one is
+allocated with `SOC_ACCEL_ALLOC_CACHEABLE` (#77): then it is mapped write-back cacheable and software keeps it
+coherent (section 6.3). The HAL does this for the result buffer only. They are
 freed when the device is closed, except while the IP is still busy: then the driver keeps them until it is idle
 (#68, section 7).
 
@@ -240,14 +242,20 @@ One buffer is rarely enough for all the weights: after hours of uptime the CMA r
 cannot be moved, and 700 MB in one piece failed on our board while 929 MB was free [M: #64, 2026-11-14, largest
 clean stretch 391 MB]. So:
 
-- **Weight buffers.** At load, software asks for buffers (for example 128 MB, halving on failure) and places
-  the repacked matrices in them back to back, each 16-byte aligned. A matrix that does not fit in the space left
+- **Weight buffers.** Before the first graph runs, software asks for buffers and places the repacked
+  matrices in them back to back, largest matrix first, each 16-byte aligned. As built (#80): 128 MB
+  buffers, or 256 MB when a matrix is larger than 128 MB, halving on failure down to 4 MB, within the
+  driver's 128 buffers per open; `SOC_ACCEL_ARENA_MB` caps the total for partial-offload tests. A matrix
+  that cannot be placed stays on the CPU. A host write to a packed tensor (`set_tensor`, `memset_tensor`,
+  `cpy_tensor`, buffer clear or free) invalidates the arena, and the next graph repacks it. A matrix that does not fit in the space left
   is split by whole rows: the rows that fit go here, the rest start the next buffer. Each run of rows inside one
   buffer is a **piece**. Hardware never sees buffer boundaries: one job never spans two buffers.
-- **The I/O buffer.** One more buffer, `SOC_ACCEL_IO_BYTES` = 2 MB, holds the activation records and the
-  result area of the current job: `vecs * RB + vecs * SOC_ACCEL_RESULT_BYTES(rows)` bytes
-  (`soc_accel_io_bytes()`).
-- **Job size rule.** Every job satisfies `soc_accel_job_fits(rows, cols, vecs)`: it fits the I/O buffer, and
+- **The I/O and result buffers.** Two more buffers. The I/O buffer, non-cacheable, holds the activation
+  records of the current job (`vecs * RB` bytes), so it is `SOC_ACCEL_ACT_BYTES` (8 records of the widest
+  `cols`, about 43 KB). The result buffer, cacheable (#77), holds its result area
+  (`vecs * SOC_ACCEL_RESULT_BYTES(rows)` bytes), so it is `SOC_ACCEL_IO_BYTES` = 2 MB. The job size rule
+  bounds activations plus results, `soc_accel_io_bytes()`, by `SOC_ACCEL_IO_BYTES`, so each fits its buffer.
+- **Job size rule.** Every job satisfies `soc_accel_job_fits(rows, cols, vecs)`: its activations and results fit the I/O and result buffers, and
   its timeout (section 6.2) is at most `SOC_ACCEL_STARTUP_WAIT_NS`, so a job a killed process left running
   always ends within the start-up wait (6.1 step 4). For a piece that does not fit with `vecs =
   min(ne11, max_vecs)`, the HAL lowers `vecs` first, then splits the piece by rows into **row splits** of
@@ -332,31 +340,35 @@ Software only sends jobs that meet these limits. Hardware checks them anyway (se
 ### 6.1 Start-up
 
 1. Open `/dev/soc_accel` (`O_RDWR`). Missing (no module, no overlay) -> CPU only.
-2. Take an exclusive, non-blocking `flock` on that file descriptor. If another process holds it,
-   run on the CPU only.
+2. The driver allows one open file at a time (#64): a second process's `open` fails, and that process
+   runs on the CPU only. No `flock` is needed.
 3. `mmap` the register window through the driver (#64). Failure -> CPU only.
 4. Wait up to `SOC_ACCEL_STARTUP_WAIT_NS` (2 s) for `ap_idle`. A process killed mid-job can leave a job
    running; the job size rule (section 4.2) keeps every job's timeout at or below 2 s. Still busy -> CPU only.
 5. Write `GIE = 0`, `IER = 0`, `FLAGS = 0`, `VECS = 1`.
 6. **Probe job:** `ROWS = 0`, `COLS = 32`, then start and wait as in 6.2. Hardware does no memory
-   access and returns `SOC_ACCEL_OK`. Check `HW_VERSION >> 16 == 1` and read `HW_CAPS`: `max_blocks`
-   must cover the model's largest `cols` and `max_vecs` must be at least 1. Any mismatch -> CPU only.
-   Log `HW_CAPS.nacc_log2`; validate mode and the board tests require it to equal `SOC_ACCEL_NACC`
-   (section 8).
-7. Allocate the weight buffers and the I/O buffer, and copy and repack the weights (section 4.2).
+   access and returns `SOC_ACCEL_OK`. Check `HW_VERSION == SOC_ACCEL_VERSION` and read `HW_CAPS`:
+   `nacc_log2` must equal `SOC_ACCEL_NACC_LOG2` (the summation order of section 8 depends on it),
+   `max_blocks` must be at least `SOC_ACCEL_MAX_BLOCKS`, and `max_vecs` at least 1. Any mismatch -> CPU
+   only, with the reason logged once. Jobs use `min(max_vecs, SOC_ACCEL_MAX_VECS)` vectors at most.
+7. Allocate the weight buffers, the I/O buffer and the result buffer, and copy and repack the weights
+   (section 4.2).
 
 ### 6.2 One job
 
 ```
 1. copy and repack the job's vecs activation columns from wdata into the I/O buffer
-2. dsb st                      (the writes reach DDR before the start)
+2. dsb sy                      (the activation writes reach DDR before the start)
 3. write ROWS, COLS, VECS, W_ADDR, ACT_ADDR, RES_ADDR, FLAGS   (and CT_ADDR, CT_LEN with XLATE)
 4. write AP_CTRL = AP_START
 5. poll AP_CTRL until (v & (AP_START | AP_IDLE)) == AP_IDLE, or timeout
 6. rc = AP_RETURN
 7. dsb sy                      (no result read passes the idle read)
-8. copy the results into dst
+8. DC CIVAC over the result area, then dsb sy                         (section 6.3)
+9. copy the results into dst
 ```
+
+With a non-cacheable result area (#19's HAL, before #77), steps 2 and 8 are just `dsb sy`.
 
 Timeout: `10 ms + 10 ns x weight span bytes + 2 ns x rows x cols x vecs` (`soc_accel_timeout_ns`). It
 assumes at least 100 MB/s and 0.5 GMAC/s, far below the expected rates (v1 does one block per two cycles,
@@ -366,11 +378,31 @@ gets about 1.75 s; model M's with one vector (60 MiB, 59 M MACs) about 0.75 s; a
 
 ### 6.3 Cache coherence
 
-`S_AXI_HP0_FPD` is not cache coherent.
+The HP ports the IP uses (`S_AXI_HP0_FPD`, `S_AXI_HP1_FPD` for v2) are not cache coherent.
 
-- **Device buffers (section 4.2) need no cache maintenance.** The CPU maps them uncached, so its writes go to
-  DDR and its reads come from DDR. Only the barriers in 6.2 are needed. The one-time weight copy into uncached
-  memory is slower than a cached copy; #64 measures it against the 300 s start limit.
+- **Weight buffers and the I/O buffer (section 4.2) need no cache maintenance.** The CPU maps them
+  uncached, so its writes go to DDR. Only the barriers in 6.2 are needed. The CPU only writes them, and
+  uncached writes are write-combined, so caching them would gain nothing. The one-time weight copy into
+  uncached memory is slower than a cached copy; #64 measures it against the 300 s start limit.
+- **The result buffer is cacheable (#77).** One A53 reads uncached memory at about 58 MB/s: each load is a full
+  DDR round trip. Reading model M's decode output that way took 4.22 ms, against 16.53 ms of GEMV, and its
+  7-vector prefill results took 31.5 ms, more than the GEMV [M: #75 step 3, `soc/model/rescopy.csv`]. So the
+  HAL puts results in their own buffer, mapped write-back cacheable (`SOC_ACCEL_ALLOC_CACHEABLE`), and keeps
+  it coherent by address, line by line, with `soc_accel_civac()` (`soc_accel_regs.h`):
+  - **After the job and its `DSB` (6.2 step 7), `DC CIVAC` over the result area, then `DSB SY`** (6.2 step
+    8). The CPU holds clean copies of result lines from the previous job's copy, and may fetch more
+    speculatively while the job runs, before the IP has written them. Invalidating drops them, so the copy
+    reads the IP's results from DDR.
+  - **Before `AP_START`, nothing, as long as the CPU never writes the result buffer.** Reads leave only clean
+    lines, and `dma_alloc_attrs` cleaned the buffer when it was allocated, so no dirty line can be evicted
+    over the IP's results. Software that does write there (`accel_test` writes guard bytes) must also run
+    `DC CIVAC` over the result area, then `DSB SY`, before `AP_START`.
+
+  Linux lets user space run `DC CIVAC` (`SCTLR_EL1.UCI` is set), so there is no system call per job. It
+  traps it only on A53 r0p0 to r0p2 (erratum workaround `ARM64_WORKAROUND_CLEAN_CACHE`). The Ultra96's A53s
+  are r0p4 (`/proc/cpuinfo` on the team board). The line size comes from `CTR_EL0.DminLine` (64 bytes).
+  A missed or misplaced maintenance step returns stale results with no error. `accel_test --cached` runs
+  the same protocol over #18's full case list and catches it.
 - **Huge pages (fallback, section 4.4) are cached.** After writing data the hardware reads (arena at load,
   chunk table, activations before each job): `DC CVAC` over the range, then `DSB SY`. Before and after each
   job, over the result area: `DC CIVAC`, then `DSB SY`. The first removes dirty lines that could later
@@ -381,8 +413,19 @@ Using `S_AXI_HPC0_FPD` (coherent) instead is possible but needs PS and kernel se
 
 ### 6.4 HAL integration requirements (#19)
 
-When #19 replaces #13's Lab 3 stand-in backend with the register backend, it also brings the HAL hook and
-job builder onto this interface. These are requirements of that change, not optional cleanup:
+#19's HAL (#80, merged 2026-11-17) replaced #13's Lab 3 stand-in backend with the register backend and brought
+the hook and job builder onto this interface. Status of each requirement, as built:
+
+- **1, the hook:** done. It runs after the `wdata` barrier and uses ggml's Q8_0 activations. Weights must have
+  `ne02 = ne03 = 1`; activation planes (`ne12`, `ne13`) are walked one at a time.
+- **2, the `src0->extra` guard:** **not implemented.** Today it relies on the dispatch order: on the A53, Q8_0
+  is not repacked (repacking needs `dotprod` or `i8mm`), so no packed tensor reaches the hook.
+- **3, limits from the header and `HW_CAPS`:** done. Every job satisfies `soc_accel_job_fits`.
+- **4, golden numerics:** the model backend runs `soc_gemv_row_hw()`. **Validate mode compares with ggml's CPU
+  result within section 8's bound, not bit for bit with the golden model**, so a numerics mismatch inside that
+  bound would pass. Bit-exactness against the golden model is checked by #18's board test and the host tests.
+
+The original requirements:
 
 1. Move the hook from the top of `ggml_compute_forward_mul_mat` to the point in section 3.3, after the
    barrier that follows ggml's `wdata` fill. Use ggml's Q8_0 activation there; do not quantise `src1` again
@@ -427,11 +470,12 @@ What software does (strict mode is `SOC_ACCEL_STRICT=1`, for tests):
 | Event | Normal | Strict |
 | --- | --- | --- |
 | IP missing at start (6.1 fails) | Log once, CPU only for the whole run | Abort |
+| Weight not in the arena (partial offload, a matrix that did not fit, a non-finite weight scale) or a non-finite activation scale | Not a fault: compute this op on the CPU, count it as `fallback not_packed`, keep the accelerator enabled (#80) | Same: strict mode aborts only on faults |
 | Return code 1 to 6 | A HAL bug. Log the job and code, compute this op on the CPU, disable the accelerator | Abort |
-| Timeout | Log, compute this op on the CPU, disable the accelerator for the rest of the process. Do not write any register again: there is no software reset in v1, and a late `ap_start` would queue a job. Do not reuse the I/O buffer, since the job may still write to it | Abort |
+| Timeout | Log, compute this op on the CPU, disable the accelerator for the rest of the process. Do not write any register again: there is no software reset in v1, and a late `ap_start` would queue a job. Do not reuse the I/O or result buffer, since the job may still read or write them | Abort |
 | Validate mode, a row out of tolerance (section 8) | Log row and error, count it, use the CPU result | Abort |
-| `SIGINT` / `SIGTERM` / normal exit, no timeout earlier | Wait up to the job timeout for idle, then close the device, which frees the buffers | Same |
-| Exit after a timeout | The late job may still write into the buffers. Wait up to `SOC_ACCEL_STARTUP_WAIT_NS` (2 s) for `ap_idle`, then close the device either way. If it is still busy, log that the bitstream needs reloading. A timeout is the case where the IP may never go idle (hardware cannot see bus errors, and v1 has no reset), so an unbounded wait would hang shutdown until the harness kills the server. Waiting longer protects nothing: the driver's release keeps the buffers while `AP_CTRL` shows busy, as in the `SIGKILL` row | Same |
+| `SIGINT` / `SIGTERM` / normal exit, no timeout earlier | Close the device, which frees the buffers. No job can be running: every job is polled to completion before the HAL returns (#80) | Same |
+| Exit after a timeout | The late job may still write into the buffers. As built (#80), the HAL closes the device without waiting; the timeout was already logged. The driver's release keeps busy buffers until the IP is idle, so nothing is freed under the job. A timeout is the case where the IP may never go idle (hardware cannot see bus errors, and v1 has no reset), so an unbounded wait would hang shutdown until the harness kills the server. Waiting longer protects nothing: the driver's release keeps the buffers while `AP_CTRL` shows busy, as in the `SIGKILL` row | Same |
 | Killed with `SIGKILL` mid-job | The kernel closes the device anyway, so the HAL cannot protect the buffers. The job ends within its run time: at 1.6 GB/s, about 40 ms for model M's output matrix and 90 ms for the baseline's [E]. The driver's release reads `AP_CTRL` and keeps the buffers allocated, not returned to CMA, while the IP is busy (#68, if the process mapped the registers). That covers every exit path above too. The next process waits for idle (6.1 step 4) | Same |
 
 Only reloading the bitstream resets the IP. The robustness tests in #35 exercise each row of this table.
@@ -572,7 +616,7 @@ The record format and the register offsets are the same in v1 and v2.
 | Function signature, register offsets | implements; checks generated `xsoc_gemv_hw.h` against the header | maps the register window | uses header | - |
 | Record layout | reads | - | writes (repack) | reads |
 | `VECS`, activation and result layout | implements | - | writes, copies results to `dst` | implements (one vector at a time) |
-| Device buffers | reads by physical address | allocates, keeps while the IP is busy | places weights, I/O buffer | - |
+| Device buffers | reads by physical address | allocates, keeps while the IP is busy | places weights, I/O and result buffers | - |
 | Numerics | implements; reports K in `HW_CAPS` | - | validate mode | implements, bit exact with HLS |
 | Return codes | produces | - | handles (section 7) | - |
 | Chunk table | v2 only | - | fallback only | - |

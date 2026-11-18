@@ -3,7 +3,7 @@
 #   sudo ./rescopy_board.sh [rescopy options]
 # Needs, in this directory: rescopy (make ARM=1), soc_accel.ko and soc_accel.dtbo (#64), board_mode.sh (#2).
 # Loads no bitstream: rescopy never maps the register window. Steps: MRD mode, insmod, overlay,
-# rescopy on driver buffers, rescopy --cached for comparison, then remove the module and overlay and
+# rescopy on driver buffers, non-cacheable then cacheable (--civac, #77), rescopy --cached for comparison, then remove the module and overlay and
 # return to full mode, whatever happened. Refuses to start while soc_accel is loaded or a llama or
 # qemu process runs. Writes rescopy_board-<time>.log and appends to rescopy.csv here.
 set -u
@@ -40,7 +40,9 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -c /dev/soc_accel ] && break; sleep 0.2; don
 [ -c /dev/soc_accel ] || { echo "FAIL: no /dev/soc_accel"; exit 1; }
 echo; echo "== rescopy, source: soc_accel buffer (as the HAL reads results)"
 ./rescopy --csv rescopy.csv --label "mrd soc_accel" "$@"; rc1=$?
+echo; echo "== rescopy --civac, source: cacheable soc_accel buffer with DC CIVAC (#77)"
+./rescopy --civac --csv rescopy.csv --label "mrd soc_accel cacheable" "$@"; rc3=$?
 echo; echo "== rescopy --cached, for comparison"
 ./rescopy --cached --csv rescopy.csv --label "mrd cached" "$@"; rc2=$?
-echo "rescopy exit $rc1 / $rc2"
-[ $rc1 -eq 0 ] && [ $rc2 -eq 0 ]
+echo "rescopy exit $rc1 / $rc3 / $rc2"
+[ $rc1 -eq 0 ] && [ $rc2 -eq 0 ] && [ $rc3 -eq 0 ]
