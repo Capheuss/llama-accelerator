@@ -14,7 +14,7 @@ file (FINAL_PROJECT_CONTEXT.md). The CPU-only sweeps of other models and quantiz
 | --- | --- | --- | --- | --- | --- |
 | 0, CPU-only (#5) | 2026-11-12 | `334bc973f` | CPU only (`hls_macc.bit` tutorial design loaded) | Qwen2.5-0.5B-Instruct Q8_0 | Timed out at the 1-hour limit after 22 of 50 items; no score published |
 | 1, G1 (#21, #28) | 2026-11-17 | `5fedcf69` | GEMV v1 at 150 MHz on HP0 (`llama_accel.bit` `461de0fd…`), #19's HAL, `soc_accel.ko` `98017577…` | Qwen2.5-0.5B-Instruct Q8_0 | **52.4, 2.71 tok/s**, all 50 items in 13.1 min ([`results/group-2/5fedcf6998a7.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/5fedcf6998a7.json)) |
-| 2 (#85, #90) | 2026-11-17 | `fb7ded0c` | Same as iteration 1 (v1, #19's HAL) | LFM2.5-350M Q8_0 (URL in `submission.json` was `/resolve/main/`; the file is the one pinned below) | **51.1, 4.59 tok/s**, all 50 items in 7.6 min, server ready in 34.7 s ([`results/group-2/fb7ded0c1335.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/fb7ded0c1335.json)) |
+| 2 (#85, #90) | 2026-11-17 | `fb7ded0c` | Same as iteration 1 (v1, #19's HAL) | LFM2.5-350M Q8_0 (#85 linked `/resolve/main/`; #88 pinned it to `657e078c` before the release) | **51.1, 4.59 tok/s**, all 50 items in 7.6 min, server ready in 34.7 s ([`results/group-2/fb7ded0c1335.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/fb7ded0c1335.json)) |
 
 Iteration 2 changes only the model, so its difference from iteration 1 is the model's alone: 1.69x the speed (4.59 against 2.71 tok/s) for 1.3 points of score (51.1 against 52.4) [M]. v2 (#78) and the
 cacheable read-back (#77) follow in a later iteration on a fixed model.
