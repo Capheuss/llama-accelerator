@@ -15,10 +15,11 @@ file (FINAL_PROJECT_CONTEXT.md). The CPU-only sweeps of other models and quantiz
 | 0, CPU-only (#5) | 2026-11-12 | `334bc973f` | CPU only (`hls_macc.bit` tutorial design loaded) | Qwen2.5-0.5B-Instruct Q8_0 | Timed out at the 1-hour limit after 22 of 50 items; no score published |
 | 1, G1 (#21, #28) | 2026-11-17 | `5fedcf69` | GEMV v1 at 150 MHz on HP0 (`llama_accel.bit` `461de0fd…`), #19's HAL, `soc_accel.ko` `98017577…` | Qwen2.5-0.5B-Instruct Q8_0 | **52.4, 2.71 tok/s**, all 50 items in 13.1 min ([`results/group-2/5fedcf6998a7.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/5fedcf6998a7.json)) |
 | 2 (#85, #90) | 2026-11-17 | `fb7ded0c` | Same as iteration 1 (v1, #19's HAL) | LFM2.5-350M Q8_0 (#85 linked `/resolve/main/`; #88 pinned it to `657e078c` before the release) | **51.1, 4.59 tok/s**, all 50 items in 7.6 min, server ready in 34.7 s ([`results/group-2/fb7ded0c1335.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/fb7ded0c1335.json)) |
-| Candidate (#94, not yet graded) | | | `submission.json`: v1 bitstream (`llama_accel.bit`), #93's HAL and `soc_accel.ko` `483609d2…`, #94's poll fix. Board runs used **v2** (`llama_accel_v2.bit` `4c44d31e…`) | tiny-lm-8M Q8_0 (ours) | Board, MRD, v2, #94: **26.2, 41.25 tok/s** decode, 204.7 prefill, all 50 items in 83 s, server ready in 1.7 s, 0 timeouts [M]. LRC CPU, same harness: 25.1 [M]. Only about 6 points above the MRD's 20 on 50 items |
+| 3 (#94, #96; to be graded) | | | **v2** at 250 MHz on HP1 (`llama_accel_v2.bit` `4c44d31e…`, #96), #77's cacheable result read-back (#93's HAL, `soc_accel.ko` `483609d2…`), #94's poll fix | tiny-lm-8M Q8_0 (ours) | Board, MRD, v2, #94: **26.2, 41.25 tok/s** decode, 204.7 prefill, all 50 items in 83 s, server ready in 1.7 s, 0 timeouts [M]. Board, MRD, #96's exact files built from `0e2cbacc2`, twice: **26.2, 41.1 tok/s** decode, 204.6 prefill, 80 s, 0 errors or timeouts [M]. LRC CPU, same harness: 25.1 [M]. Only about 6 points above the MRD's 20 on 50 items |
 
-Iteration 2 changes only the model, so its difference from iteration 1 is the model's alone: 1.69x the speed (4.59 against 2.71 tok/s) for 1.3 points of score (51.1 against 52.4) [M]. v2 (#78) and the
-cacheable read-back (#77) follow in a later iteration on a fixed model.
+Iteration 2 changes only the model, so its difference from iteration 1 is the model's alone: 1.69x the speed (4.59 against 2.71 tok/s) for 1.3 points of score (51.1 against 52.4) [M]. Iteration 3 changes the hardware
+(v2), the result read-back (#77) and the model (tiny-lm-8M) together, so its result can't be split between them; the
+board runs above are the per-change reference.
 
 ## Model files
 
