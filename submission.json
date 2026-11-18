@@ -7,8 +7,8 @@
     "hwh_sha256": "fdcd9b27b17560fad0a157adc65d46e60a11b64a5d9184aaba037ab2ee88163b"
   },
   "model": {
-    "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/1a3c8a8615b2a7e0f8ae1deecf61ca33464b137a/tiny-lm-8M-Q8_0.gguf",
-    "sha256": "d2227b07595c0129be6066c0f6c6b552357d5c2a80c308ee8d2eb4af4a4b8733"
+    "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/39e865036e9c46f4fd427db69d32d87e21e321e8/tiny-lm-8M-ft-Q8_0.gguf",
+    "sha256": "ac0e48a60ae9bf4a8a9f27333d140a37612411be5e0293b334e175353c38c470"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",
