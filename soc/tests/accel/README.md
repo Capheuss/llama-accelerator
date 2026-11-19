@@ -8,15 +8,17 @@ compared bit for bit with the core's reference ([soc/golden/](../../golden/)), c
 | `--core` | Core | Weights x activations | Reference |
 | --- | --- | --- | --- |
 | `v2` (default) | v1 and v2 | Q8_0 x Q8_0 | `soc_gemv_hw_job()`, their FP32 summation order (INTERFACE.md section 8) |
-| `q8` | v3 Q8 design with its own quantizer (#81) | Q8_0 x Q8_0 | `soc_gemv_exact_job_act()`: exact, rounded once |
-| `q8a16` | v3 Q8 design without a quantizer | Q8_0 x A16 | exact |
-| `q4` | v3 Q4 design | Q4_0 x A16 | exact |
+| `A16Q8` | v3 Q8 design with A16 activations (#81; `soc/hls/gemv_v3/A16Q8/`, not built yet) | Q8_0 x A16 | `soc_gemv_exact_job_act()`: exact, rounded once |
+| `A16Q4` | v3 Q4 design (`soc/hls/gemv_v3/A16Q4/`) | Q4_0 x A16 | exact |
+
+The A8Q8 design (the Q8 design's fallback if A16Q8's multipliers don't fit) gets a core here once its
+A8 golden model exists.
 
 An exact core must give the correctly rounded exact dot product whatever its accumulator structure, so
-the exact mode needs no knowledge of how the core sums. Until #81 defines the v3 interface the v3 cores
-are assumed to keep v2's registers and job checks, with spans from their own record sizes, and the
-probe checks only `AP_RETURN` for them (their `HW_VERSION` and `HW_CAPS` are not defined yet; it
-counts as a skip).
+the exact mode needs no knowledge of how the core sums. The v3 identity, records and job rules are
+`soc/golden/soc_accel_v3.h`'s, provisional until #81 writes INTERFACE.md: v2's register map and check
+order, the design's own record sizes, `HW_VERSION` 2.0 and the design code in `HW_CAPS` bits 7:5. The
+probe checks them field by field, so a run against another design's bitstream stops there.
 
 | File | Contents |
 | --- | --- |
@@ -41,6 +43,12 @@ counts as a skip).
   of 4), 32 and 5,120 columns, int8 -128.
 - **Edge cases** (Lab 2): extreme and subnormal scale pairs against extreme values, alone and as the
   vectors of one job; every FP16 subnormal as a weight scale.
+- **Out-of-domain inputs** (exact cores): an Inf and a NaN weight scale (only those rows NaN), and an A16
+  exponent of 9, of -33 and the conversion's NaN marker `0x7f` (every row NaN); the core must write the
+  quiet NaN `0x7fc00000` exactly where the golden model does.
+- **Limits:** each core's own (v2: 5,120 columns, 2^24 - 1 rows, 8 vectors; v3: 768, 4,096, 1). Shapes
+  outside a v3 core's limits are not run; vector files with more vectors than the core takes run one
+  vector per job against their own stored results; v3 cores must refuse what v2 takes.
 - **Shapes, v3 models:** accel-lm-5M's (and tiny-lm-8M's) matrices, with q/k/v (864 x 288) and
   gate/up (1,536 x 288) stacked as #81's engine runs them.
 - **Vector files** (`--vectors DIR`): real-model rows from `soc/golden/dump_vectors.py` and #104's
@@ -63,15 +71,18 @@ On LRC, against the kernel in C simulation (about 20 s):
 
 ```sh
 make -C soc/tests/accel check VECTORS=/misc/scratch/$USER/soc-vectors
-make -C soc/tests/accel check CORE=q4 VECTORS=<A16 vectors>/accel-lm-5M-QAT-Q4_0/hellaswag/dec0  # golden model as the device
-make -C soc/tests/accel check CORE=q4 GEMV=<v3 Q4 kernel dir>                                      # once the kernel exists
+make -C soc/tests/accel check CORE=A16Q4 GEMV=$PWD/soc/hls/gemv_v3/A16Q4 \
+     VECTORS=$PWD/soc/golden/vectors-a16/accel-lm-5M-QAT-Q4_0/hellaswag/dec0      # the A16Q4 kernel in C simulation
+make -C soc/tests/accel check CORE=A16Q8 VECTORS=...                           # no kernel yet: golden model as the device
 ```
 
 Exact mode, host [M, 2026-11-18, `logs/accel-exact-mode-*.log`, `logs/accel-a16-vectors-*.log`]:
-`--core v2` on the v2 kernel passes as before (197 jobs). On the golden-model backend `q8` passes with
-#104's Q8_0 decode vectors (196 jobs, the stored exact results equal to the recomputed ones), and
-`q8a16` and `q4` pass every one of the 12 A16 vector directories (193 jobs each, 264 files in all).
-`--core q8` on the v2 kernel fails 161 of 196 jobs: v2 is not exact, and the mode tells them apart.
+`--core v2` on the v2 kernel passes as before (197 jobs). On the golden-model backend `A16Q8` and
+`A16Q4` pass every one of the 12 A16 vector directories (264 files in all; each file's stored exact
+results equal the recomputed ones). An exact core checked against the v2 kernel failed 161 of 196 jobs:
+v2 is not exact, and the mode tells them apart. [M, 2026-11-18, `logs/accel-A16Q4-kernel-*.log`]: the
+A16Q4 kernel in C simulation passes with the decode and prompt vectors (194 jobs each, the probe
+included); each A16 core against the other design's device fails at the probe.
 
 On the board (announce first: it loads a bitstream and a module). Build the binary on LRC, then copy
 into one directory on the board: `accel_test`, `accel_board_test.sh`, the design's `.bit` and `.hwh`,

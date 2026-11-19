@@ -1,7 +1,7 @@
 /* Host stand-in for a core that has no kernel yet (#81): the exact golden model as the device, over an
  * emulated DDR and register file, so accel_test's exact mode is checked end to end on LRC. Built for one
  * core (ACCEL_MODEL_CORE, a name from accel_core.h); it runs that core's job checks, writes only the
- * result arrays, and reports HW_VERSION and HW_CAPS as 0 (v3's identity is not defined yet). */
+ * result arrays, and reports the design's HW_VERSION and HW_CAPS (soc_accel_v3.h). */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <string.h>
@@ -59,8 +59,8 @@ static void run_job(void) {
     const uint32_t res = regs[SOC_ACCEL_RES_ADDR / 4], flags = regs[SOC_ACCEL_FLAGS / 4];
     const uint32_t vecs = regs[SOC_ACCEL_VECS / 4];
     const uint32_t ret  = core_check(core, rows, cols, vecs, w, act, res, flags);
-    regs[SOC_ACCEL_HW_VERSION / 4] = 0;
-    regs[SOC_ACCEL_HW_CAPS / 4]    = 0;
+    regs[SOC_ACCEL_HW_VERSION / 4] = core_version(core);
+    regs[SOC_ACCEL_HW_CAPS / 4]    = core_caps(core);
     regs[SOC_ACCEL_AP_RETURN / 4]  = ret;
     if (ret != SOC_ACCEL_OK || rows == 0) {
         return;

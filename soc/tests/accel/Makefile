@@ -2,7 +2,7 @@
 #   make check [VECTORS=<dir>] [GEMV=<kernel dir>]   host: accel_test against the HLS kernel in C simulation
 #                                (accel_dev_stub.cpp); GEMV defaults to soc/hls/gemv (v1). Each kernel
 #                                builds in its own bin/host/<kernel dir name>/
-#   make check CORE=<core> [GEMV=...]   accel_test --core <core> (accel_core.h: v2, q8, q8a16, q4). For a
+#   make check CORE=<core> [GEMV=...]   accel_test --core <core> (accel_core.h: v2, A16Q8, A16Q4). For a
 #                                v3 core GEMV defaults to model: the golden model as the device
 #                                (accel_dev_model.c), in bin/host/model-<core>/, until its kernel exists
 #   make ARM=1                    board binary bin/arm/accel_test (driver backend, accel_dev_board.c); one
@@ -73,8 +73,8 @@ $(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o $(B
 check: $(BIN)/accel_test
 	$(BIN)/accel_test --core $(CORE) --quick $(if $(VECTORS),--vectors $(VECTORS))
 else
-$(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(GEMV)/soc_gemv.h | $(BIN)
-	$(CXX) $(CXXFLAGS) -ffp-contract=off -I$(ACCEL_DIR) -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
+$(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(ACCEL_DIR)/accel_core.h $(GEMV)/soc_gemv.h | $(BIN)
+	$(CXX) $(CXXFLAGS) -ffp-contract=off -I$(ACCEL_DIR) -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -DACCEL_STUB_CORE='"$(CORE)"' -c $< -o $@
 
 $(BIN)/soc_gemv.o: $(GEMV)/soc_gemv.cpp $(GEMV)/soc_gemv.h | $(BIN)
 	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@

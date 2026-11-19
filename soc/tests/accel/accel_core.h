@@ -1,7 +1,7 @@
-/* The cores accel_test can check (#81): formats, reference, and the record sizes behind the job rules.
- * v2 reduces to soc_accel_regs.h's helpers (Q8_0 records on both sides). The v3 cores keep v2's
- * register map and job checks until #81 defines their interface in INTERFACE.md; only the records,
- * and so the spans, differ. */
+/* The cores accel_test can check (#81): formats, reference, identity, and the record sizes behind the
+ * job rules. v2 is soc_accel_regs.h's interface (Q8_0 records on both sides); the v3 designs are
+ * soc/golden/soc_accel_v3.h's (provisional until #81 writes INTERFACE.md), named as their directories
+ * in soc/hls/gemv_v3/ and their bitstreams llama_accel_v3_<name>. */
 #ifndef ACCEL_CORE_H
 #define ACCEL_CORE_H
 
@@ -9,20 +9,20 @@
 #include <string.h>
 
 #include "gemv_exact.h"
+#include "soc_accel_v3.h"
 
 typedef struct {
     const char * name;
-    uint32_t     wfmt;  /* SOC_FMT_* */
-    uint32_t     act;   /* SOC_ACT_* */
-    int          exact; /* reference: soc_gemv_exact_job_act, else soc_gemv_hw_job */
+    uint32_t     design; /* SOC_V3_DESIGN_*, 0 for v2 */
+    uint32_t     wfmt;   /* SOC_FMT_* */
+    uint32_t     act;    /* SOC_ACT_* */
     const char * what;
 } accel_core;
 
 static const accel_core ACCEL_CORES[] = {
-    { "v2", SOC_FMT_Q8_0, SOC_ACT_Q8_0, 0, "v1/v2: Q8_0 x Q8_0, FP32 hardware order" },
-    { "q8", SOC_FMT_Q8_0, SOC_ACT_Q8_0, 1, "v3 Q8 design with its own quantizer: Q8_0 x Q8_0, exact" },
-    { "q8a16", SOC_FMT_Q8_0, SOC_ACT_A16, 1, "v3 Q8 design without a quantizer: Q8_0 x A16, exact" },
-    { "q4", SOC_FMT_Q4_0, SOC_ACT_A16, 1, "v3 Q4 design: Q4_0 x A16, exact" },
+    { "v2", 0, SOC_FMT_Q8_0, SOC_ACT_Q8_0, "v1/v2: Q8_0 x Q8_0, FP32 hardware order" },
+    { "A16Q8", SOC_V3_DESIGN_A16Q8, SOC_FMT_Q8_0, SOC_ACT_A16, "v3 Q8 design with A16 activations: Q8_0 x A16, exact" },
+    { "A16Q4", SOC_V3_DESIGN_A16Q4, SOC_FMT_Q4_0, SOC_ACT_A16, "v3 Q4 design: Q4_0 x A16, exact" },
 };
 
 static inline const accel_core * accel_core_find(const char * name) {
@@ -34,29 +34,55 @@ static inline const accel_core * accel_core_find(const char * name) {
     return NULL;
 }
 
+/* Exact cores are the v3 designs; their reference is soc_gemv_exact_job_act, v2's soc_gemv_hw_job. */
+static inline int core_exact(const accel_core * c) {
+    return c->design != 0;
+}
+
+static inline uint32_t core_version(const accel_core * c) {
+    return c->design ? SOC_V3_VERSION : SOC_ACCEL_VERSION;
+}
+
+static inline uint32_t core_caps(const accel_core * c) {
+    return c->design ? SOC_V3_MAKE_CAPS(c->design, SOC_V3_MAX_VECS, SOC_V3_MAX_BLOCKS)
+                     : SOC_ACCEL_MAKE_CAPS(0, SOC_ACCEL_NACC_LOG2, SOC_ACCEL_MAX_VECS, SOC_ACCEL_MAX_BLOCKS);
+}
+
+/* Limits: v2's general ones, or v3's purpose-built ones (soc_accel_v3.h). */
+static inline uint32_t core_max_cols(const accel_core * c) {
+    return c->design ? SOC_V3_MAX_COLS : SOC_ACCEL_MAX_COLS;
+}
+
+static inline uint32_t core_max_rows(const accel_core * c) {
+    return c->design ? SOC_V3_MAX_ROWS : SOC_ACCEL_MAX_ROWS;
+}
+
+static inline uint32_t core_max_vecs(const accel_core * c) {
+    return c->design ? SOC_V3_MAX_VECS : SOC_ACCEL_MAX_VECS;
+}
+
 static inline uint64_t core_span(const accel_core * c, uint32_t rows, uint32_t cols) {
-    return (uint64_t) rows * soc_weight_record_bytes(c->wfmt, cols);
+    return c->design ? soc_v3_span_bytes(c->design, rows, cols) : soc_accel_span_bytes(rows, cols);
 }
 
 static inline uint64_t core_act_bytes(const accel_core * c, uint32_t cols, uint32_t vecs) {
-    return (uint64_t) vecs * soc_act_record_bytes(c->act, cols);
+    return c->design ? soc_v3_act_bytes(c->design, cols, vecs) : (uint64_t) vecs * SOC_ACCEL_RECORD_BYTES(cols);
 }
 
-/* soc_accel_timeout_ns with this core's weight span. */
 static inline uint64_t core_timeout_ns(const accel_core * c, uint32_t rows, uint32_t cols, uint32_t vecs) {
-    return 10000000ull + 10ull * core_span(c, rows, cols) + 2ull * rows * cols * vecs;
+    return c->design ? soc_v3_timeout_ns(c->design, rows, cols, vecs) : soc_accel_timeout_ns(rows, cols, vecs);
 }
 
-/* soc_accel_job_fits with this core's records. */
 static inline int core_job_fits(const accel_core * c, uint32_t rows, uint32_t cols, uint32_t vecs) {
-    return core_act_bytes(c, cols, vecs) + SOC_ACCEL_RESULTS_BYTES(rows, vecs) <= SOC_ACCEL_IO_BYTES &&
-           core_timeout_ns(c, rows, cols, vecs) <= SOC_ACCEL_STARTUP_WAIT_NS;
+    return c->design ? soc_v3_job_fits(c->design, rows, cols, vecs) : soc_accel_job_fits(rows, cols, vecs);
 }
 
-/* The job checks of INTERFACE.md section 7, order 1, 2, 3, 6, 4, 5, with this core's spans (as
- * soc/hls/gemv_v2/soc_gemv.h's soc_gemv_check for v2). */
+/* INTERFACE.md section 7's checks with the core's spans (v2: as soc/hls/gemv_v2/soc_gemv.h). */
 static inline uint32_t core_check(const accel_core * c, uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w,
                                   uint32_t act, uint32_t res, uint32_t flags) {
+    if (c->design) {
+        return soc_v3_check(c->design, rows, cols, vecs, w, act, res, flags);
+    }
     if (flags != 0) {
         return SOC_ACCEL_ERR_FLAGS;
     }
@@ -72,9 +98,7 @@ static inline uint32_t core_check(const accel_core * c, uint32_t rows, uint32_t 
     if ((w | act | res) % SOC_ACCEL_ALIGN != 0) {
         return SOC_ACCEL_ERR_ALIGN;
     }
-    if (rows != 0 && ((uint64_t) w + core_span(c, rows, cols) > SOC_ACCEL_DDR_TOP ||
-                      (uint64_t) act + core_act_bytes(c, cols, vecs) > SOC_ACCEL_DDR_TOP ||
-                      (uint64_t) res + SOC_ACCEL_RESULTS_BYTES(rows, vecs) > SOC_ACCEL_DDR_TOP)) {
+    if (rows != 0 && !soc_accel_job_in_range(rows, cols, vecs, w, act, res)) {
         return SOC_ACCEL_ERR_RANGE;
     }
     return SOC_ACCEL_OK;
