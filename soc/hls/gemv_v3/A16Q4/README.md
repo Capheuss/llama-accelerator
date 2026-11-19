@@ -74,6 +74,13 @@ SOC_NAME=llama_accel_v3_A16Q4 SOC_BUILD=$S/build-gemv_v3_A16Q4 SOC_OVERLAY=soc/o
 
 ## Results (2026-11-18 and 19)
 
+### With the whole-model engine (the committed bitstream), 2026-11-19
+
+From `eaae16620` (clean tree): co-simulation passed all 5 standalone sets; 250 MHz, WNS +0.210 ns, WHS
++0.016 ns; 24,338 LUTs, 104 DSPs, 61 BRAM tiles; `HW_CAPS 0x00180122` (ENGINE). On the board [M, MRD
+mode]: the standalone job 1,089 jobs bit exact at the same rates; the token job on 234 tokens bit exact
+(`../engine/README.md`). Logs: `logs/board-A16Q4-engine/`.
+
 ### Shared GEMV datapath (the engine's GEMVs and the standalone job on one `run_rows`), 2026-11-19
 
 From `42bbef1f2` (clean tree, a worktree), before the token job was wired in: co-simulation passed all 5
