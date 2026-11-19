@@ -65,3 +65,10 @@ a commit (`/resolve/<commit>/`, not `/resolve/main/`) so a re-upload cannot chan
 straight on HP1. `submission.json` does not point at them; the graded run uses v1 until v2 ships with
 the cacheable result read-back (#77). They are named apart from v1 so the two never collide.
 Rebuild with the command in `soc/hls/gemv_v2/README.md`.
+
+`llama_accel_v3_A16Q4.bit`, `.hwh` and `.build.txt` are v3's A16Q4 design (#81, `soc/hls/gemv_v3/A16Q4/`):
+Q4_0 x A16 GEMV, exact fixed point, purpose-built for accel-lm-5M and tiny-lm-8M (768 columns, 4,096 rows,
+one vector), 250 MHz with its master straight on HP1. Built from `683dfebad` (clean tree), WNS +0.324 ns.
+It passed `soc/tests/accel` on the board in MRD mode (`accel_test --core A16Q4`, 1,089 jobs bit exact,
+2026-11-19). `submission.json` does not point at it: there is no v3 HAL yet (#31). Rebuild with the
+command in `soc/hls/gemv_v3/A16Q4/README.md`.

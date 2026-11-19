@@ -76,7 +76,17 @@ SOC_NAME=llama_accel_v3_A16Q4 SOC_BUILD=$S/build-gemv_v3_A16Q4 SOC_OVERLAY=soc/o
 
 ### Purpose-built build (one vector, 768 columns), 2026-11-19
 
-All on LRC so far [M]:
+**On the board** [M, 2026-11-19, MRD mode (CPU 0 only, 300 MHz), PL clock 249.998 MHz]: the committed
+`soc/overlay/llama_accel_v3_A16Q4.bit` (sha256 `3a4f8aad…`, from `683dfebad`, clean tree; WNS +0.324 ns,
+WHS +0.012 ns; 11,236 LUTs, 32 DSPs, 9.5 BRAM tiles in the full design) through
+`soc/tests/accel/accel_board_test.sh`, `accel_test --core A16Q4 --repeat 3 --cached --vectors`: **1,089
+jobs, 0 failed, 0 skipped**. Probe `HW_VERSION 0x00020000`, `HW_CAPS 0x00180120` (A16Q4, 1 vector, 24
+blocks); the Inf/NaN weight-scale and bad-exponent cases give `0x7fc00000` where the golden model does;
+the 132 Q4_0 x A16 files as 510 single-vector jobs; v3 refuses what v2 takes; 500 back-to-back jobs.
+Logs: `logs/board-A16Q4-pb/`. Rates are the 8-vector build's: q/k/v/o 15.3 us (3.31 GB/s), down 35.7 us
+(3.49 GB/s), output 198.1 us (3.64 GB/s), 4,096 x 768 471.6 us (3.75 GB/s).
+
+On LRC [M]:
 - **C simulation** (`logs/hls-A16Q4-csim-*.log`): 581 jobs bit exact, every prompt-phase vector file run one
   vector per job; the 164-job rounding sweep and the debug set.
 - **`accel_test`** against the kernel in C simulation (`logs/accel-nan-cases-*.log`): with the prompt
