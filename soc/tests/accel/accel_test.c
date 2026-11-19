@@ -1,15 +1,15 @@
 /* Standalone accelerator test against the golden model (#18). No llama.cpp: hardware and interface
  * faults show up here apart from HAL faults.
  *
- *   accel_test [--core v2|q8|q8a16|q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]
+ *   accel_test [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]
  *
  * Runs jobs through the device layer (accel_dev.h: the board through /dev/soc_accel, or a host stub)
  * and compares every result bit for bit with the core's reference (accel_core.h). --core v2 (default):
  * Q8_0 x Q8_0 against soc_gemv_hw_job() (soc/golden), which INTERFACE.md section 8 makes the reference
- * for v1/v2's summation order. The v3 cores (#81) are exact: q8 (Q8_0 x Q8_0), q8a16 (Q8_0 x A16) and
- * q4 (Q4_0 x A16) against soc_gemv_exact_job_act(), the correctly rounded exact dot product, whatever the
- * core's accumulator structure. Cases:
- *   - probe job: HW_VERSION and every HW_CAPS field
+ * for v1/v2's summation order. The v3 designs (#81, soc/golden/soc_accel_v3.h) are exact: A16Q8 (Q8_0 x
+ * A16) and A16Q4 (Q4_0 x A16) against soc_gemv_exact_job_act(), the correctly rounded exact dot product,
+ * whatever the core's accumulator structure. Cases:
+ *   - probe job: HW_VERSION and every HW_CAPS field (v3: version 2.0 and the design code)
  *   - every matrix shape of the baseline (Qwen2.5-0.5B), model M (MNN-Pocket-0.3B) and TinyStories,
  *     at full row count (--quick scales vocabulary-sized ones down), with 1 and with the most vectors
  *     the job size rule (soc_accel_job_fits) allows; model M's also at every count in between (run last)
@@ -209,9 +209,9 @@ static int64_t start_and_wait(uint32_t rows, uint32_t cols, uint32_t vecs, uint3
     accel_wr(SOC_ACCEL_VECS, vecs);
     accel_mb();
     /* Jobs the IP refuses still get a timeout: they end in a few cycles. */
-    const uint32_t tv      = vecs >= 1 && vecs <= SOC_ACCEL_MAX_VECS ? vecs : 1;
-    const uint32_t tr      = rows <= SOC_ACCEL_MAX_ROWS ? rows : 0;
-    const uint32_t tc      = cols <= SOC_ACCEL_MAX_COLS ? cols : 0;
+    const uint32_t tv      = vecs >= 1 && vecs <= core_max_vecs(g_core) ? vecs : 1;
+    const uint32_t tr      = rows <= core_max_rows(g_core) ? rows : 0;
+    const uint32_t tc      = cols <= core_max_cols(g_core) ? cols : 0;
     const double   timeout = core_timeout_ns(g_core, tr, tc, tv) / 1e3;
     const double   t0      = now_us();
     accel_wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
@@ -273,7 +273,7 @@ static void run_job(const char * what, const job_t * j) {
         exit(2);
     }
     memset(want, 0, rbytes);
-    if (g_core->exact) {
+    if (core_exact(g_core)) {
         soc_gemv_exact_job_act(g_core->wfmt, g_core->act, j->rows, j->cols, j->vecs, j->w, j->a, want);
     } else {
         soc_gemv_hw_job(j->rows, j->cols, j->vecs, j->w, j->a, want);
@@ -359,7 +359,7 @@ static void run_random(const char * what, uint32_t rows, uint32_t cols, uint32_t
 
 /* The most vectors a job of this shape may carry (the HAL's size rule). */
 static uint32_t max_fitting_vecs(uint32_t rows, uint32_t cols) {
-    uint32_t v = SOC_ACCEL_MAX_VECS;
+    uint32_t v = core_max_vecs(g_core);
     while (v > 1 && !core_job_fits(g_core, rows, cols, v)) {
         v--;
     }
@@ -403,7 +403,10 @@ static void shapes(void) {
     };
     for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); i++) {
         const uint32_t rows = g_quick && s[i].rows > 4096 ? 4096 : s[i].rows;
-        char           name[64];
+        if (rows > core_max_rows(g_core) || s[i].cols > core_max_cols(g_core)) {
+            continue; /* another model's shape, outside a purpose-built v3 core's limits */
+        }
+        char name[64];
         snprintf(name, sizeof(name), "%s%s", s[i].name, rows != s[i].rows ? " (scaled)" : "");
         run_random(name, rows, s[i].cols, 1, -127, 127);
         const uint32_t v = max_fitting_vecs(rows, s[i].cols);
@@ -411,14 +414,19 @@ static void shapes(void) {
             run_random(name, rows, s[i].cols, v, -127, 127);
         }
     }
-    for (uint32_t v = 1; v <= SOC_ACCEL_MAX_VECS; v++) {
-        run_random("rows % 4 != 0", 37, 896, v, -128, 127);
+    const uint32_t mc = core_max_cols(g_core), wide = mc < 896 ? 288 : 896;
+    char           name[64];
+    for (uint32_t v = 1; v <= core_max_vecs(g_core); v++) {
+        run_random("rows % 4 != 0", 37, wide, v, -128, 127);
     }
     run_random("32 columns", 5, 32, 1, -128, 127);
-    run_random("5,120 columns", 3, 5120, 1, -128, 127);
-    run_random("5,120 columns", 2, 5120, SOC_ACCEL_MAX_VECS, -128, 127);
-    run_random("int8 -128", 300, 896, 1, -128, 127);
-    run_random("one row", 1, 896, 1, -128, 127);
+    snprintf(name, sizeof(name), "%u columns (the most)", mc);
+    run_random(name, 3, mc, 1, -128, 127);
+    run_random(name, 2, mc, core_max_vecs(g_core), -128, 127);
+    snprintf(name, sizeof(name), "%u rows (v3: the most)", core_max_rows(g_core) < 4096 ? core_max_rows(g_core) : 4096u);
+    run_random(name, core_max_rows(g_core) < 4096 ? core_max_rows(g_core) : 4096u, mc < 768 ? mc : 768, 1, -128, 127);
+    run_random("int8 -128", 300, wide, 1, -128, 127);
+    run_random("one row", 1, wide, 1, -128, 127);
 }
 
 /* Lab 2 edge cases: row i has weight scale scales[i], block b the value pair vals[b], so every row
@@ -470,8 +478,9 @@ static void edge_cases(void) {
         run_job("edge: scale pairs x extreme values", &j);
         job_free(&j);
     }
-    for (uint32_t i = 0; i < n_act; i += SOC_ACCEL_MAX_VECS) {
-        edge_job(&j, i, n_act - i < SOC_ACCEL_MAX_VECS ? n_act - i : SOC_ACCEL_MAX_VECS);
+    const uint32_t mv = core_max_vecs(g_core);
+    for (uint32_t i = 0; mv > 1 && i < n_act; i += mv) {
+        edge_job(&j, i, n_act - i < mv ? n_act - i : mv);
         run_job("edge: scale pairs, multi-vector", &j);
         job_free(&j);
     }
@@ -490,6 +499,25 @@ static void edge_cases(void) {
     }
     run_job("edge: every FP16 subnormal", &j);
     job_free(&j);
+    if (!core_exact(g_core)) {
+        return;
+    }
+    /* Exact cores: out-of-domain inputs give the quiet NaN 0x7fc00000 exactly where the golden model does.
+     * An Inf scale in row 2 and a NaN scale in row 3 make only those rows NaN; an A16 exponent out of
+     * range (or soc_a16_from_f32's 0x7f NaN marker) makes every row NaN. */
+    for (int k = 0; k < 4; k++) {
+        random_job(&j, 6, 288, 1, -127, 127);
+        if (k == 0) {
+            put_scale(j.w + 2 * wrec(288), 7, 0x7c00);
+            put_scale(j.w + 3 * wrec(288), 0, 0xfe00);
+        } else {
+            j.a[4] = (uint8_t) (int8_t) (k == 1 ? SOC_A16_EXP_MAX + 1 : k == 2 ? SOC_A16_EXP_MIN - 1 : SOC_A16_EXP_NAN);
+        }
+        static const char * const names[] = { "edge: Inf and NaN weight scales", "edge: activation exponent 9",
+                                              "edge: activation exponent -33", "edge: activation NaN marker" };
+        run_job(names[k], &j);
+        job_free(&j);
+    }
 }
 
 /* An error job must return its code and write nothing to either buffer; the next good job must pass. */
@@ -513,7 +541,8 @@ static void run_error(const char * what, uint32_t want, uint32_t rows, uint32_t 
     job_t j = { rows, cols, vecs, NULL, NULL, NULL };
     report(ret == (int64_t) want && clean, what, &j, us, detail);
     if (want != SOC_ACCEL_OK) {
-        run_random("  next job after the error", 9, 896, 2, -128, 127);
+        run_random("  next job after the error", 9, core_max_cols(g_core) < 896 ? 288 : 896,
+                   core_max_vecs(g_core) < 2 ? core_max_vecs(g_core) : 2, -128, 127);
     }
 }
 
@@ -524,19 +553,24 @@ static void errors(void) {
     run_error("error: cols 0", SOC_ACCEL_ERR_COLS, 4, 0, 1, W, A, R, 0);
     run_error("error: cols 48", SOC_ACCEL_ERR_COLS, 4, 48, 1, W, A, R, 0);
     run_error("error: cols 5,152", SOC_ACCEL_ERR_COLS, 4, 5152, 1, W, A, R, 0);
-    run_error("error: rows 2^24", SOC_ACCEL_ERR_ROWS, SOC_ACCEL_MAX_ROWS + 1, 64, 1, W, A, R, 0);
+    run_error("error: rows max + 1", SOC_ACCEL_ERR_ROWS, core_max_rows(g_core) + 1, 64, 1, W, A, R, 0);
     run_error("error: vecs 0", SOC_ACCEL_ERR_VECS, 4, 64, 0, W, A, R, 0);
-    run_error("error: vecs max + 1", SOC_ACCEL_ERR_VECS, 4, 64, SOC_ACCEL_MAX_VECS + 1, W, A, R, 0);
+    run_error("error: vecs max + 1", SOC_ACCEL_ERR_VECS, 4, 64, core_max_vecs(g_core) + 1, W, A, R, 0);
+    if (core_exact(g_core)) { /* v3's purpose-built limits: what v2 takes, v3 refuses */
+        run_error("error: cols max + 32 (v3)", SOC_ACCEL_ERR_COLS, 4, core_max_cols(g_core) + 32, 1, W, A, R, 0);
+        run_error("error: rows v2 takes (v3)", SOC_ACCEL_ERR_ROWS, SOC_ACCEL_MAX_ROWS, 64, 1, W, A, R, 0);
+        run_error("error: vecs v2 takes (v3)", SOC_ACCEL_ERR_VECS, 4, 64, SOC_ACCEL_MAX_VECS, W, A, R, 0);
+    }
     run_error("error: W_ADDR + 8", SOC_ACCEL_ERR_ALIGN, 4, 64, 1, W + 8, A, R, 0);
     run_error("error: ACT_ADDR + 4", SOC_ACCEL_ERR_ALIGN, 4, 64, 1, W, A + 4, R, 0);
     run_error("error: RES_ADDR + 1", SOC_ACCEL_ERR_ALIGN, 4, 64, 1, W, A, R + 1, 0);
     run_error("error: results past DDR top", SOC_ACCEL_ERR_RANGE, 5, 64, 1, W, A, TOP - 16, 0);
     run_error("error: weights past DDR top", SOC_ACCEL_ERR_RANGE, 2, 64, 1, TOP - 80, A, R, 0);
-    run_error("error: activations past DDR top", SOC_ACCEL_ERR_RANGE, 4, 64, 2, W, TOP - 80, R, 0);
+    run_error("error: activations past DDR top", SOC_ACCEL_ERR_RANGE, 4, 64, core_max_vecs(g_core) < 2 ? 1 : 2, W, TOP - 80, R, 0);
     /* Order 1, 2, 3, 6, 4, 5 (INTERFACE.md section 7): each pair breaks two checks. */
     run_error("order: FLAGS before COLS", SOC_ACCEL_ERR_FLAGS, 4, 48, 1, W, A, R, 1);
-    run_error("order: COLS before ROWS", SOC_ACCEL_ERR_COLS, SOC_ACCEL_MAX_ROWS + 1, 48, 1, W, A, R, 0);
-    run_error("order: ROWS before VECS", SOC_ACCEL_ERR_ROWS, SOC_ACCEL_MAX_ROWS + 1, 64, 0, W, A, R, 0);
+    run_error("order: COLS before ROWS", SOC_ACCEL_ERR_COLS, core_max_rows(g_core) + 1, 48, 1, W, A, R, 0);
+    run_error("order: ROWS before VECS", SOC_ACCEL_ERR_ROWS, core_max_rows(g_core) + 1, 64, 0, W, A, R, 0);
     run_error("order: VECS before ALIGN", SOC_ACCEL_ERR_VECS, 4, 64, 0, W + 8, A, R, 0);
     run_error("order: ALIGN before RANGE", SOC_ACCEL_ERR_ALIGN, 5, 64, 1, W, A, TOP - 8, 0);
     run_error("probe: no range or vecs check", SOC_ACCEL_OK, 0, 0, 0, TOP - 16, TOP - 16, TOP - 16, 0);
@@ -546,7 +580,8 @@ static void back_to_back(int n) {
     double t0 = now_us();
     int    f0 = g_fail;
     for (int i = 0; i < n; i++) {
-        const uint32_t cols = 32 * (1 + rnd() % 32), rows = 1 + rnd() % 512, vecs = 1 + rnd() % SOC_ACCEL_MAX_VECS;
+        const uint32_t cols = 32 * (1 + rnd() % (core_max_cols(g_core) < 1024 ? core_max_cols(g_core) / 32 : 32));
+        const uint32_t rows = 1 + rnd() % 512, vecs = 1 + rnd() % core_max_vecs(g_core);
         run_random("back-to-back", rows, cols, vecs, -128, 127);
     }
     printf("back-to-back: %d jobs in %.1f ms, %d failed\n", n, (now_us() - t0) / 1e3, g_fail - f0);
@@ -586,7 +621,7 @@ static int load_vectors(job_t * j, const char * path, uint32_t * fmt_out, uint32
     job_alloc(j, rows, cols, vecs);
     const size_t n  = (size_t) rows * vecs;
     int          ok = fread(j->w, wrec(cols), rows, f) == rows && fread(j->a, arec(cols), vecs, f) == vecs;
-    if (ok && v2 && g_core->exact) {
+    if (ok && v2 && core_exact(g_core)) {
         j->stored = malloc(n * sizeof(float));
         ok        = j->stored && fread(j->stored, sizeof(float), n, f) == n;
     }
@@ -634,6 +669,27 @@ static void vector_files(const char * dir) {
         } else if (!loaded) {
             printf("FAIL cannot read %s\n", path);
             g_fail++;
+        } else if (j.rows > core_max_rows(g_core) || j.cols > core_max_cols(g_core)) {
+            g_skip++;
+            printf("skip %-38s (%u x %u: outside core %s's limits)\n", names[i], j.rows, j.cols, g_core->name);
+            job_free(&j);
+        } else if (j.vecs > core_max_vecs(g_core)) {
+            /* one job per vector, each against its own stored results: the core takes fewer vectors */
+            for (uint32_t v = 0; v < j.vecs; v++) {
+                job_t one;
+                job_alloc(&one, j.rows, j.cols, 1);
+                memcpy(one.w, j.w, (size_t) j.rows * wrec(j.cols));
+                memcpy(one.a, j.a + (size_t) v * arec(j.cols), arec(j.cols));
+                if (j.stored) {
+                    one.stored = malloc((size_t) j.rows * sizeof(float));
+                    memcpy(one.stored, j.stored + (size_t) v * j.rows, (size_t) j.rows * sizeof(float));
+                }
+                char what[300];
+                snprintf(what, sizeof(what), "%s v%u", names[i], v);
+                run_job(what, &one);
+                job_free(&one);
+            }
+            job_free(&j);
         } else {
             run_job(names[i], &j);
             job_free(&j);
@@ -656,24 +712,18 @@ static void probe(void) {
            "max_blocks %u), %.1f us\n",
            ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, SOC_ACCEL_CAP_NACC_LOG2(caps), SOC_ACCEL_CAP_MAX_VECS(caps),
            SOC_ACCEL_CAP_MAX_BLOCKS(caps), us);
-    /* Field by field against the header, so this test cannot pass by matching itself. */
-    const int ok = ret == SOC_ACCEL_OK && ver == SOC_ACCEL_VERSION && !(caps & SOC_ACCEL_CAP_XLATE) &&
-                   SOC_ACCEL_CAP_NACC_LOG2(caps) == SOC_ACCEL_NACC_LOG2 &&
-                   SOC_ACCEL_CAP_MAX_VECS(caps) == SOC_ACCEL_MAX_VECS &&
-                   SOC_ACCEL_CAP_MAX_BLOCKS(caps) == SOC_ACCEL_MAX_BLOCKS && (caps & 0xE0u) == 0;
+    /* Field by field against the headers, so this test cannot pass by matching itself. v3: no NACC
+     * (exact), the design code in bits 7:5 (soc_accel_v3.h); v1/v2: NACC, bits 7:5 zero. */
+    const int common = ret == SOC_ACCEL_OK && ver == core_version(g_core) && !(caps & SOC_ACCEL_CAP_XLATE) &&
+                       SOC_ACCEL_CAP_MAX_VECS(caps) == core_max_vecs(g_core) &&
+                       SOC_ACCEL_CAP_MAX_BLOCKS(caps) == core_max_cols(g_core) / SOC_ACCEL_BLOCK;
+    const int ok = common && (core_exact(g_core) ? SOC_ACCEL_CAP_NACC_LOG2(caps) == 0 &&
+                                                       SOC_V3_CAP_DESIGN(caps) == g_core->design
+                                                 : SOC_ACCEL_CAP_NACC_LOG2(caps) == SOC_ACCEL_NACC_LOG2 &&
+                                                       (caps & 0xE0u) == 0);
     job_t j = { 0, 0, 0, NULL, NULL, NULL };
-    if (g_core->exact) { /* v3's HW_VERSION and HW_CAPS are #81's to define (INTERFACE.md) */
-        g_skip++;
-        printf("skip %-38s (core %s: no identity defined yet; only AP_RETURN checked)\n", "probe: HW_VERSION, HW_CAPS",
-               g_core->name);
-        if (ret != SOC_ACCEL_OK) {
-            report(0, "probe: AP_RETURN", &j, us, "not OK");
-            printf("%d jobs, %d failed\nRESULT: FAIL (probe)\n", g_jobs, g_fail);
-            exit(1);
-        }
-        return;
-    }
-    report(ok, "probe: HW_VERSION, HW_CAPS", &j, us, ok ? "" : "does not match soc_accel_regs.h");
+    report(ok, "probe: HW_VERSION, HW_CAPS", &j, us,
+           ok ? "" : core_exact(g_core) ? "not this v3 design (soc_accel_v3.h)" : "does not match soc_accel_regs.h");
     if (!ok) {
         printf("%d jobs, %d failed\nRESULT: FAIL (wrong IP or bitstream; not running jobs)\n", g_jobs, g_fail);
         exit(1);
@@ -687,7 +737,7 @@ int main(int argc, char ** argv) {
         if (!strcmp(argv[i], "--core") && i + 1 < argc) {
             g_core = accel_core_find(argv[++i]);
             if (!g_core) {
-                fprintf(stderr, "unknown core %s (v2, q8, q8a16, q4)\n", argv[i]);
+                fprintf(stderr, "unknown core %s (v2, A16Q8, A16Q4)\n", argv[i]);
                 return 2;
             }
         } else if (!strcmp(argv[i], "--quick")) {
@@ -702,14 +752,14 @@ int main(int argc, char ** argv) {
         } else if (!strcmp(argv[i], "--cached")) {
             g_cached = 1;
         } else {
-            fprintf(stderr, "usage: %s [--core v2|q8|q8a16|q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n",
+            fprintf(stderr, "usage: %s [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n",
                     argv[0]);
             return 2;
         }
     }
     printf("accel_test: core %s (%s)\n", g_core->name, g_core->what);
-    printf("accel_test: %s, SOC_ACCEL_NACC %u, SOC_ACCEL_MAX_COLS %u, SOC_ACCEL_MAX_VECS %u, repeat %d%s%s\n",
-           accel_dev_name(), SOC_ACCEL_NACC, SOC_ACCEL_MAX_COLS, SOC_ACCEL_MAX_VECS, g_repeat, g_quick ? ", quick" : "",
+    printf("accel_test: %s, limits: %u columns, %u rows, %u vectors; repeat %d%s%s\n", accel_dev_name(),
+           core_max_cols(g_core), core_max_rows(g_core), core_max_vecs(g_core), g_repeat, g_quick ? ", quick" : "",
            g_cached ? ", cacheable result buffer" : "");
     char err[256];
     if (accel_dev_open(err, sizeof(err)) != 0) {

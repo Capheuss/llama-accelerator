@@ -15,6 +15,7 @@ review. The register header `soc_accel_regs.h` (#9) lives here too and must matc
 | `test_gemv_exact.c`, `check_exact.py`, `test_lab2_fixed.cpp` | Its test (float orders and ggml within tolerance, edge cases, job vs rows), the arbitrary-precision check of every case (Python fractions), and the bit-for-bit comparison with Lab 2 part 5's `quants_hls_fixed` in HLS C simulation |
 | `capture_vectors.cpp`, `make_prompts.py`, `make_manifest.py` | #104's vectors and whole-model reference tensors from real llama.cpp runs; `vectors-manifest.json` lists them |
 | `make_a16_vectors.c` | **#81:** A16-activation copies of #104's vectors, activations from its F32 reference tensors |
+| `soc_accel_v3.h` | **#81:** v3 identity (`HW_VERSION` 2.0, design code in `HW_CAPS`), each design's records, job checks and size rule; provisional until #81 writes INTERFACE.md |
 
 ## v3: exact fixed-point golden model (#104)
 
@@ -78,7 +79,7 @@ A copy of each of #104's 264 matrix files with the same weights and A16 activati
 `kqv_out`, gate/up `ffn_norm`, down `ffn_swiglu`, output `result_norm`). Each file's tokens are the ones
 its own Q8_0 activations dequantize to within half a step, which checks the mapping. The CPU reference
 stored in these files is the row in double precision (no ggml kernel computes A16). They are what the
-`q8a16` and `q4` cores are tested on (`accel_test --core q4 --vectors <dir>`), and the HAL's tests can
+`A16Q8` and `A16Q4` cores are tested on (`accel_test --core A16Q4 --vectors <dir>`), and the HAL's tests can
 use them the same way.
 
 They live in `soc/golden/vectors-a16/<model>/<prompt>/{pp,dec0}/`, the same tree as #104's, and are not
@@ -113,7 +114,7 @@ one greedy decode step, and writes:
 - **`<model>/<prompt>/{pp,dec0}/<weight>.bin`:** one SOCGEMV2 file per matrix and phase: the whole matrix, the real
   activations (prompt processing: the first 8 tokens, one job; decode: 1 vector), the exact golden results, and ggml's
   CPU `vec_dot` on the same records. Every matrix of one token, both models: `accel_test --core <core> --vectors <dir>`
-  reads the files whose formats are the core's (Q8_0 x Q8_0 for `v2` and `q8`; the A16 cores use the A16 copies).
+  reads the files whose formats are the core's (Q8_0 x Q8_0 for `v2`; the A16 cores use the A16 copies).
 - **`<model>/<prompt>/{pp,dec0}/ref/<tensor>.f32`:** ggml's F32 whole-model reference tensors per layer (`attn_norm`;
   `Qcur`, `Kcur`: `#1` projection, `#2` per head, `#3` after RoPE; `Vcur`, `Vcur#2`; `kq_soft_max`, `kqv`, `kqv_out`,
   `attn_out`, `ffn_inp`, `ffn_norm`, `ffn_gate`, `ffn_up`, `ffn_swiglu`; `ffn_out` the down projection and `ffn_out#2`

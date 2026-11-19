@@ -1,6 +1,8 @@
 // Host stub of accel_test (#18): the HLS kernel (soc/hls/gemv/soc_gemv.cpp) in C simulation, over an
 // emulated DDR and register file, so the test itself can be checked on LRC before it runs on the board.
-// Starting a job runs it to completion at once; AP_CTRL then reads idle and done.
+// Starting a job runs it to completion at once; AP_CTRL then reads idle and done. Built for one core
+// (ACCEL_STUB_CORE, a name from accel_core.h, default v2), whose records size the spans copied in and out.
+#include "accel_core.h"
 #include "accel_dev.h"
 
 #include <stdio.h>
@@ -19,8 +21,16 @@ static const size_t   STUB_BYTES = (size_t) 1 << 30;
 static uint8_t * ddr;
 static size_t    ddr_used;
 static uint32_t  regs[SOC_ACCEL_MAP_SIZE / 4];
+#ifndef ACCEL_STUB_CORE
+#    define ACCEL_STUB_CORE "v2"
+#endif
+static const accel_core * core = accel_core_find(ACCEL_STUB_CORE);
 
 int accel_dev_open(char * err, size_t errlen) {
+    if (!core) {
+        snprintf(err, errlen, "stub built for an unknown core %s", ACCEL_STUB_CORE);
+        return -1;
+    }
     void * m = mmap(NULL, STUB_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (m == MAP_FAILED) {
         snprintf(err, errlen, "cannot reserve the emulated DDR");
@@ -88,9 +98,9 @@ static void run_job(void) {
         // One beat array for the whole emulated DDR, kept across jobs. Per job only its three spans are
         // copied in byte for byte (little-endian, like the AXI bus); the result arrays with the 64 bytes
         // after them, and the activations, are copied back, so a write outside the results shows up.
-        const uint64_t act_end = (uint64_t) act + (uint64_t) vecs * SOC_ACCEL_RECORD_BYTES(cols);
+        const uint64_t act_end = (uint64_t) act + core_act_bytes(core, cols, vecs);
         const uint64_t res_end = (uint64_t) res + SOC_ACCEL_RESULTS_BYTES(rows, vecs);
-        const uint64_t w_end   = (uint64_t) w + soc_accel_span_bytes(rows, cols);
+        const uint64_t w_end   = (uint64_t) w + core_span(core, rows, cols);
         const uint64_t top     = STUB_BASE + ddr_used;
         if (w < STUB_BASE || act < STUB_BASE || res < STUB_BASE || w_end > top || act_end > top || res_end + 64 > top) {
             fprintf(stderr, "stub: job touches memory outside the allocated buffers\n");
@@ -138,5 +148,5 @@ void accel_mb(void) {
 }
 
 const char * accel_dev_name(void) {
-    return "host stub (HLS kernel, C simulation)";
+    return "host stub (HLS kernel of core " ACCEL_STUB_CORE ", C simulation)";
 }
