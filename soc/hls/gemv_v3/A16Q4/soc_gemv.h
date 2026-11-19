@@ -32,13 +32,10 @@ uint32_t soc_gemv(soc_beat_t * mem,
 /* Results collected on chip before one burst (as v2): 64 beats, 256 rows. */
 #define SOC_GEMV_CR_BEATS 64
 
-#define SOC_GEMV_CAPS SOC_V3_MAKE_CAPS(SOC_GEMV_DESIGN, SOC_V3_MAX_VECS, SOC_V3_MAX_BLOCKS)
+/* With the whole-model engine (the token job, INTERFACE.md 11.5): HW_CAPS bit 1. */
+#define SOC_GEMV_CAPS (SOC_V3_MAKE_CAPS(SOC_GEMV_DESIGN, SOC_V3_MAX_VECS, SOC_V3_MAX_BLOCKS) | SOC_V3_CAP_ENGINE)
 
-/* Engine hooks (soc/hls/gemv_v3/engine/): load the engine's A16 vector, run one GEMV with X32 results
- * into out[] or (to_ddr) to DDR at res_addr. Same datapath as the standalone job. */
-void a16q4_set_act(uint32_t cols, const ap_int<8> exps[SOC_V3_MAX_BLOCKS], const ap_int<16> vals[SOC_V3_MAX_COLS]);
-void a16q4_gemv(soc_beat_t * mem, uint32_t w_addr, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
-                ap_uint<32> out[SOC_V3_MAX_COLS]);
+/* The engine's hooks are soc/hls/gemv_v3/engine/engine_core.h, implemented in soc_gemv.cpp. */
 
 /* Job checks for this design, shared by the kernel, the testbench and soc/tests/accel's stub. */
 static inline uint32_t soc_gemv_check(uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w_addr,

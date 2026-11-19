@@ -22,6 +22,7 @@
 #include "engine.h"
 #include "gemv_exact.h"
 #include "gemv_q8_0.h"
+#include "engine_core.h"
 #include "soc_gemv.h"
 
 static const uint32_t ACT_ADDR  = 0x100;
@@ -193,7 +194,7 @@ static void report(const char * what, uint32_t rows, uint32_t cols, uint32_t vec
 /* Field by field, so a wrong SOC_GEMV_CAPS cannot pass by matching itself. */
 static void check_regs(uint32_t ver, uint32_t caps, int * ok) {
     if (ver != SOC_V3_VERSION || caps != SOC_GEMV_CAPS || (caps & SOC_ACCEL_CAP_XLATE) != 0 ||
-        SOC_ACCEL_CAP_NACC_LOG2(caps) != 0 || SOC_V3_CAP_DESIGN(caps) != SOC_V3_DESIGN_A16Q4 ||
+        !(caps & SOC_V3_CAP_ENGINE) || ((caps >> 2) & 7u) != 0 || SOC_V3_CAP_DESIGN(caps) != SOC_V3_DESIGN_A16Q4 ||
         SOC_ACCEL_CAP_MAX_VECS(caps) != SOC_V3_MAX_VECS || SOC_ACCEL_CAP_MAX_BLOCKS(caps) != SOC_V3_MAX_BLOCKS) {
         *ok = 0;
     }
@@ -282,7 +283,9 @@ static void run_error(const char * what, uint32_t want, uint32_t rows, uint32_t 
     const std::vector<soc_beat_t> before = mem;
     uint32_t                      ver = 0, caps = 0;
     const uint32_t rc = soc_gemv(mem.data(), rows, cols, w_addr, act_addr, res_addr, 0, 0, flags, vecs, &ver, &caps);
-    int ok = rc == want && soc_gemv_check(rows, cols, vecs, w_addr, act_addr, res_addr, flags) == want;
+    const uint32_t chk = (flags & SOC_V3_FLAG_TOKEN) ? soc_v3_check_token(rows, cols, vecs, w_addr, act_addr, res_addr, flags)
+                                                    : soc_gemv_check(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
+    int ok = rc == want && chk == want;
     check_regs(ver, caps, &ok);
     ok = ok && mem == before;
     char detail[80];
@@ -298,7 +301,7 @@ static void errors(void) {
     run_error("probe, vecs not checked", SOC_ACCEL_OK, 0, 32, 0, 0, 0, 0, 0);
     run_error("flags: XLATE", SOC_ACCEL_ERR_FLAGS, 4, 64, 1, W, A, R, SOC_ACCEL_FLAG_XLATE);
     run_error("flags: reserved bit", SOC_ACCEL_ERR_FLAGS, 4, 64, 1, W, A, R, 1u << 31);
-    run_error("flags before cols", SOC_ACCEL_ERR_FLAGS, 4, 33, 1, W, A, R, 2);
+    run_error("flags before cols", SOC_ACCEL_ERR_FLAGS, 4, 33, 1, W, A, R, 4); /* bit 1 is the token job */
     run_error("cols 0", SOC_ACCEL_ERR_COLS, 4, 0, 1, W, A, R, 0);
     run_error("cols not a multiple of 32", SOC_ACCEL_ERR_COLS, 4, 48, 1, W, A, R, 0);
     run_error("cols above max (768)", SOC_ACCEL_ERR_COLS, 4, SOC_V3_MAX_COLS + 32, 1, W, A, R, 0);
@@ -327,6 +330,19 @@ static void errors(void) {
                         soc_gemv_check(4, 64, V, W, A, DDR_TOP - V * 16 + 16, 0) == SOC_ACCEL_ERR_RANGE;
     report("check: Q4_0/A16 spans at DDR top", 4, 64, V, edge_ok, "");
     run_error("probe has no range", SOC_ACCEL_OK, 0, 64, 1, RANGE_TOP, RANGE_TOP, RANGE_TOP, 0);
+    /* The token job's register checks (INTERFACE.md 11.9): ROWS token, COLS position, W image, ACT KV,
+     * RES logits; all before any memory access. Its header checks need a model image: tb_engine. */
+    const uint32_t TK = SOC_V3_FLAG_TOKEN;
+    run_error("token: another flag with it", SOC_ACCEL_ERR_FLAGS, 1, 0, 1, W, A, R, TK | 1u);
+    run_error("token: position 512", SOC_ACCEL_ERR_COLS, 1, SOC_V3_CTX, 1, W, A, R, TK);
+    run_error("token: position before token", SOC_ACCEL_ERR_COLS, SOC_V3_VOCAB, SOC_V3_CTX, 1, W, A, R, TK);
+    run_error("token: token 4096", SOC_ACCEL_ERR_ROWS, SOC_V3_VOCAB, 0, 1, W, A, R, TK);
+    run_error("token: vecs 2", SOC_ACCEL_ERR_VECS, 1, 0, 2, W, A, R, TK);
+    run_error("token: vecs 0", SOC_ACCEL_ERR_VECS, 1, 0, 0, W, A, R, TK);
+    run_error("token: model image unaligned", SOC_ACCEL_ERR_ALIGN, 1, 0, 1, W + 8, A, R, TK);
+    run_error("token: logits unaligned", SOC_ACCEL_ERR_ALIGN, 1, 0, 1, W, A, R + 4, TK);
+    run_error("token: KV cache past DDR top", SOC_ACCEL_ERR_RANGE, 1, 0, 1, W, DDR_TOP - 0x1000, R, TK);
+    run_error("token: logits past DDR top", SOC_ACCEL_ERR_RANGE, 1, 0, 1, W, A, DDR_TOP - 0x100, TK);
 }
 
 static void edge_cases(void) {
@@ -498,8 +514,8 @@ static void engine_hooks(void) {
             std::vector<soc_beat_t> mem(beats > SOC_GEMV_COSIM_BEATS ? beats : SOC_GEMV_COSIM_BEATS);
             put_bytes(mem, w_addr, j.w.data(), j.w.size());
             static ap_uint<32> out[SOC_V3_MAX_COLS];
-            a16q4_set_act(cols, ex, va);
-            a16q4_gemv(mem.data(), w_addr, rows, cols, to_ddr, res_addr, out);
+            core_set_act(cols, ex, va);
+            core_gemv(mem.data(), w_addr, rows, cols, to_ddr, res_addr, out);
             uint32_t bad = 0;
             for (uint32_t r = 0; r < rows; r++) {
                 int           nan;

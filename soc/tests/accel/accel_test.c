@@ -708,10 +708,17 @@ static void probe(void) {
     int64_t ret = start_and_wait(0, 0, 0, 0, 0, 0, 0, &us);
     finish_or_die(ret);
     const uint32_t ver = accel_rd(SOC_ACCEL_HW_VERSION), caps = accel_rd(SOC_ACCEL_HW_CAPS);
-    printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, nacc 2^%u, max_vecs %u, "
-           "max_blocks %u), %.1f us\n",
-           ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, SOC_ACCEL_CAP_NACC_LOG2(caps), SOC_ACCEL_CAP_MAX_VECS(caps),
-           SOC_ACCEL_CAP_MAX_BLOCKS(caps), us);
+    if (core_exact(g_core)) { /* v3: bit 1 is ENGINE, bits 7:5 the design (INTERFACE.md 11.1) */
+        printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, engine %u, design %u, max_vecs %u, "
+               "max_blocks %u), %.1f us\n",
+               ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, (caps & SOC_V3_CAP_ENGINE) ? 1u : 0u, SOC_V3_CAP_DESIGN(caps),
+               SOC_ACCEL_CAP_MAX_VECS(caps), SOC_ACCEL_CAP_MAX_BLOCKS(caps), us);
+    } else {
+        printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, nacc 2^%u, max_vecs %u, "
+               "max_blocks %u), %.1f us\n",
+               ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, SOC_ACCEL_CAP_NACC_LOG2(caps), SOC_ACCEL_CAP_MAX_VECS(caps),
+               SOC_ACCEL_CAP_MAX_BLOCKS(caps), us);
+    }
     /* Field by field against the headers, so this test cannot pass by matching itself. v3: no NACC
      * (exact), the design code in bits 7:5 (soc_accel_v3.h); v1/v2: NACC, bits 7:5 zero. */
     const int common = ret == SOC_ACCEL_OK && ver == core_version(g_core) && !(caps & SOC_ACCEL_CAP_XLATE) &&

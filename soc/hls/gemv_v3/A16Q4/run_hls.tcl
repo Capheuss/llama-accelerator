@@ -35,13 +35,12 @@ set flow     [env_or HLS_EXPORT_FLOW ""]
 
 set src    [file dirname [file normalize [info script]]]
 set golden [file normalize [file join $src ../../../golden]]
+set engine [file normalize [file join $src ../engine]]
 file mkdir $out
 cd $out
 
 open_project -reset soc_gemv
 set_top soc_gemv
-add_files [file join $src soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
-add_files -tb [file join $src tb_soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
 # The golden model is built with gcc and linked in (its __int128 and fmaf are not for the HLS clang).
 set golden_objs {}
 foreach g {gemv_q8_0 gemv_exact engine} {
@@ -50,6 +49,13 @@ foreach g {gemv_q8_0 gemv_exact engine} {
     lappend golden_objs $o
 }
 set golden_obj [join $golden_objs " "]
+# The engine's ROM tables, from the golden model (engine/gen_tables.c), into the project directory.
+exec gcc -std=c11 -O2 -ffp-contract=off -I$golden [file join $engine gen_tables.c] {*}$golden_objs -lm -o [file join $out gen_tables]
+exec [file join $out gen_tables] [file join $out engine_tables.h]
+set inc "-ffp-contract=off -I$src -I$engine -I$out -I$golden"
+add_files [file join $src soc_gemv.cpp] -cflags $inc
+add_files [file join $engine engine.cpp] -cflags $inc
+add_files -tb [file join $src tb_soc_gemv.cpp] -cflags $inc
 open_solution -reset solution1 -flow_target vivado
 set_part $part
 create_clock -period $clock_ns -name default
