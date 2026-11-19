@@ -151,11 +151,14 @@ int main(int argc, char ** argv) {
         memset(many_activations[v].qs, v + 2, sizeof(many_activations[v].qs));
     }
     calls = 0;
+    timing = true;
     assert(soc_accel_dev_batch(weights, 34, 3, 32, many_activations, 34, many_outputs, 3 * sizeof(float), 9) == 0);
+    timing = false;
     assert(rd(SOC_ACCEL_VECS) == 1);
     for (int v = 0; v < 9; v++) {
         for (int r = 0; r < 3; r++) { assert(many_outputs[v * 3 + r] == 32 * (r + 1) * (v + 2)); }
     }
+    assert(t_ticks[T_TOTAL] > 0 && t_ticks[T_POLL] > 0 && t_ticks[T_TOTAL] >= t_ticks[T_POLL]);
     for (unsigned i = FIRST_WEIGHT; i < n_buffers; i++) { buffers[i].used = buffers[i].size; }
     soc_q8_0_block bad_scale = weights[0];
     bad_scale.d = 0x7c00;
