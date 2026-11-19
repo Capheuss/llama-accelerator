@@ -432,9 +432,13 @@ SET_ACT:
 }
 
 void core_gemv(soc_beat_t * mem, uint32_t w_addr, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
-               ap_uint<32> out[SOC_V3_MAX_COLS]) {
+               ap_uint<32> out[SOC_V3_MAX_COLS], bool x32) {
     run_rows(mem, rows, cols / SOC_ACCEL_BLOCK, 1, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES,
-             SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES, act_v, act_e, true, !to_ddr, out);
+             SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES, act_v, act_e, x32, !to_ddr, out);
+}
+
+void core_load_act(soc_beat_t * mem, uint32_t act_addr, uint32_t cols) {
+    load_activation(mem, act_addr / BEAT_BYTES, 1, SOC_A16_EXP_BYTES(cols) / BEAT_BYTES, 2u * cols / BEAT_BYTES, act_v, act_e);
 }
 
 /* One Q4_0 record of 288 columns (2 scale beats, 9 value beats) to X32: element j = (nibble - 8) x m x
@@ -445,14 +449,13 @@ void core_embed(soc_beat_t * mem, uint32_t row_addr, ap_int<32> x[SOC_V3_DIM]) {
     for (uint32_t i = 0; i < sbeats; i++) {
         sc[i] = mem[base + i];
     }
-EMBED:
+EMBED: /* once per token, off the critical path: one element per cycle, 288 cycles (about 1.2 us) */
     for (uint32_t b = 0; b < SOC_V3_DIM / SOC_ACCEL_BLOCK; b++) {
-#pragma HLS PIPELINE II = 1
         const soc_beat_t  vb = mem[base + sbeats + b];
         const ap_uint<16> h  = sc[b / SCALES_PER_BEAT](16 * (b % SCALES_PER_BEAT) + 15, 16 * (b % SCALES_PER_BEAT));
         const wscale_t    ws = decode_scale(h);
         for (int j = 0; j < 32; j++) {
-#pragma HLS UNROLL
+#pragma HLS PIPELINE II = 1
             const ap_uint<4> nib = j < 16 ? vb(8 * j + 3, 8 * j) : vb(8 * (j - 16) + 7, 8 * (j - 16) + 4);
             const ap_int<5>  q   = ap_int<5>(nib) - 8;
             ap_int<17>       v   = q * ap_int<12>(ws.m); /* |v| <= 8 x 2047 */
@@ -491,13 +494,10 @@ uint32_t soc_gemv(soc_beat_t * mem,
     *hw_version = SOC_V3_VERSION;
     *hw_caps    = SOC_GEMV_CAPS;
 
-    if (flags & SOC_V3_FLAG_TOKEN) { /* the token job: ROWS token, COLS position, W image, ACT KV, RES logits */
-        const uint32_t terr = soc_v3_check_token(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
-        return terr != SOC_ACCEL_OK ? terr : soc_engine_token(mem, rows, cols, w_addr, act_addr, res_addr);
-    }
-
-    const uint32_t err = soc_gemv_check(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
-    if (err != SOC_ACCEL_OK || rows == 0) {
+    const bool     token = (flags & SOC_V3_FLAG_TOKEN) != 0; /* ROWS token, COLS position, W image, ACT KV, RES logits */
+    const uint32_t err   = token ? soc_v3_check_token(rows, cols, vecs, w_addr, act_addr, res_addr, flags)
+                                 : soc_gemv_check(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
+    if (err != SOC_ACCEL_OK || (!token && rows == 0)) {
         return err;
     }
 
@@ -506,11 +506,5 @@ uint32_t soc_gemv(soc_beat_t * mem,
 #pragma HLS ARRAY_PARTITION variable = act_e dim = 1 complete
 #pragma HLS ARRAY_PARTITION variable = act_e dim = 2 cyclic factor = 16
 
-    const uint32_t nb     = cols / SOC_ACCEL_BLOCK;
-    const uint32_t sbeats = SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES;
-    const uint32_t ebeats = SOC_A16_EXP_BYTES(cols) / BEAT_BYTES;
-    load_activation(mem, act_addr / BEAT_BYTES, vecs, ebeats, 2u * cols / BEAT_BYTES, act_v, act_e);
-    static ap_uint<32> unused[SOC_V3_MAX_COLS];
-    run_rows(mem, rows, nb, vecs, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES, sbeats, act_v, act_e, false, false, unused);
-    return SOC_ACCEL_OK;
+    return soc_engine_job(mem, token, rows, cols, w_addr, act_addr, res_addr);
 }

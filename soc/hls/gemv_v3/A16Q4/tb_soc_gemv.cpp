@@ -515,7 +515,7 @@ static void engine_hooks(void) {
             put_bytes(mem, w_addr, j.w.data(), j.w.size());
             static ap_uint<32> out[SOC_V3_MAX_COLS];
             core_set_act(cols, ex, va);
-            core_gemv(mem.data(), w_addr, rows, cols, to_ddr, res_addr, out);
+            core_gemv(mem.data(), w_addr, rows, cols, to_ddr, res_addr, out, true);
             uint32_t bad = 0;
             for (uint32_t r = 0; r < rows; r++) {
                 int           nan;

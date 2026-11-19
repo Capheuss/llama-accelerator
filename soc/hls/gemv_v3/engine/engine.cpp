@@ -146,15 +146,18 @@ NORM_Y:
     a16_from<92>(DIM, y, -(X_FRAC + 24 + 21), exps, vals);
 }
 
-/* ---- RoPE (soc_eng_rope) ---- */
-static void rope(x32_t x[DIM], uint32_t pos) {
+/* ---- RoPE (soc_eng_rope), q and k in one call: one instance, one copy of the table ---- */
+static void rope2(x32_t q[DIM], x32_t k[DIM], uint32_t pos) {
 ROPE:
     for (uint32_t h = 0; h < HEADS; h++) {
         for (uint32_t i = 0; i < PAIRS; i++) {
             const ap_int<64> c = ENG_ROPE[(pos * PAIRS + i) * 2], s = ENG_ROPE[(pos * PAIRS + i) * 2 + 1];
-            const ap_int<64> a = x[HEAD * h + 2 * i], b = x[HEAD * h + 2 * i + 1];
-            x[HEAD * h + 2 * i]     = sat32<64>(rsh_even<64>(a * c - b * s, 16));
-            x[HEAD * h + 2 * i + 1] = sat32<64>(rsh_even<64>(a * s + b * c, 16));
+            for (int v = 0; v < 2; v++) {
+                x32_t *          x = v ? k : q;
+                const ap_int<64> a = x[HEAD * h + 2 * i], b = x[HEAD * h + 2 * i + 1];
+                x[HEAD * h + 2 * i]     = sat32<64>(rsh_even<64>(a * c - b * s, 16));
+                x[HEAD * h + 2 * i + 1] = sat32<64>(rsh_even<64>(a * s + b * c, 16));
+            }
         }
     }
 }
@@ -274,9 +277,11 @@ static ap_uint<25> sigmoid(x32_t g) {
     }
     const ap_int<40> i = x >> fb;
     if (i >= SIG_N) {
-        return ENG_SIG[SIG_N];
+        return ENG_SIG_LAST;
     }
-    const ap_int<40> f = x & ((1 << fb) - 1), lo = ENG_SIG[(uint32_t) i], hi = ENG_SIG[(uint32_t) i + 1];
+    /* the table holds entries 0 .. SIG_N - 1 (a power of two deep); entry SIG_N is ENG_SIG_LAST */
+    const ap_int<40> f = x & ((1 << fb) - 1), lo = ENG_SIG[(uint32_t) i];
+    const ap_int<40> hi = i + 1 == SIG_N ? ap_int<40>(ENG_SIG_LAST) : ap_int<40>(ENG_SIG[(uint32_t) i + 1]);
     return ap_uint<25>(lo + rsh_even<64>(ap_int<64>(hi - lo) * f, fb));
 }
 
@@ -338,10 +343,16 @@ static uint32_t read_header(const soc_beat_t * mem, uint32_t image, header_t & h
     return ok ? SOC_ACCEL_OK : SOC_ACCEL_ERR_MODEL;
 }
 
-/* ---- the token job (soc_eng_forward) ---- */
-uint32_t soc_engine_token(soc_beat_t * mem, uint32_t token, uint32_t pos, uint32_t image_addr, uint32_t kv_addr,
-                          uint32_t logits_addr) {
-    header_t h;
+/* ---- every job: the standalone GEMV job, or the token job (soc_eng_forward) ---- */
+uint32_t soc_engine_job(soc_beat_t * mem, bool token_job, uint32_t rows, uint32_t cols, uint32_t w, uint32_t act, uint32_t res) {
+    static ap_uint<32> t32[SOC_V3_MAX_COLS];
+    if (!token_job) { /* the standalone job: FP32 results to DDR, on the same core_gemv instance */
+        core_load_act(mem, act, cols);
+        core_gemv(mem, w, rows, cols, true, res, t32, false);
+        return SOC_ACCEL_OK;
+    }
+    const uint32_t token = rows, pos = cols, image_addr = w, kv_addr = act, logits_addr = res;
+    header_t       h;
     if (read_header(mem, image_addr, h) != SOC_ACCEL_OK) {
         return SOC_ACCEL_ERR_MODEL;
     }
@@ -353,8 +364,8 @@ uint32_t soc_engine_token(soc_beat_t * mem, uint32_t token, uint32_t pos, uint32
     }
     const uint32_t     r288 = core_record_bytes(DIM);
     static x32_t       x[DIM], q[DIM], k[DIM], vv[DIM], o[DIM];
-    static ap_uint<32> g[FFN], u[FFN], t32[SOC_V3_MAX_COLS];
-    static ap_uint<24> w[DIM];
+    static ap_uint<32> g[FFN], u[FFN];
+    static ap_uint<24> nw[DIM];
     static ap_int<8>   exps[SOC_V3_MAX_BLOCKS];
     static ap_int<16>  vals[SOC_V3_MAX_COLS];
     core_embed(mem, image_addr + h.embd + token * r288, x);
@@ -362,23 +373,22 @@ LAYERS:
     for (uint32_t l = 0; l < h.layers; l++) {
         const uint32_t * L     = h.layer[l];
         const uint32_t   kbase = (uint32_t) SOC_V3_KV_K((uint64_t) kv_addr, l, 0), vbase = (uint32_t) SOC_V3_KV_V((uint64_t) kv_addr, l, 0);
-        load_norm(mem, image_addr + L[SOC_V3_ATTN_NORM], w);
-        rmsnorm(x, w, h.eps, exps, vals);
+        load_norm(mem, image_addr + L[SOC_V3_ATTN_NORM], nw);
+        rmsnorm(x, nw, h.eps, exps, vals);
         core_set_act(DIM, exps, vals);
-        core_gemv(mem, image_addr + L[SOC_V3_WQ], DIM, DIM, false, 0, t32);
+        core_gemv(mem, image_addr + L[SOC_V3_WQ], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
             q[i] = x32_t(t32[i]);
         }
-        core_gemv(mem, image_addr + L[SOC_V3_WK], DIM, DIM, false, 0, t32);
+        core_gemv(mem, image_addr + L[SOC_V3_WK], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
             k[i] = x32_t(t32[i]);
         }
-        core_gemv(mem, image_addr + L[SOC_V3_WV], DIM, DIM, false, 0, t32);
+        core_gemv(mem, image_addr + L[SOC_V3_WV], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
             vv[i] = x32_t(t32[i]);
         }
-        rope(q, pos);
-        rope(k, pos);
+        rope2(q, k, pos);
         x32_a16(DIM, k, exps, vals);
         write_record(mem, kbase + pos * KVB, exps, vals);
         x32_a16(DIM, vv, exps, vals);
@@ -386,25 +396,25 @@ LAYERS:
         attention(mem, kbase, vbase, pos + 1, q, o);
         x32_a16(DIM, o, exps, vals); /* the o projection's input */
         core_set_act(DIM, exps, vals);
-        core_gemv(mem, image_addr + L[SOC_V3_WO], DIM, DIM, false, 0, t32);
+        core_gemv(mem, image_addr + L[SOC_V3_WO], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
             x[i] = sat32<34>(ap_int<34>(x[i]) + ap_int<34>(x32_t(t32[i])));
         }
-        load_norm(mem, image_addr + L[SOC_V3_FFN_NORM], w);
-        rmsnorm(x, w, h.eps, exps, vals);
+        load_norm(mem, image_addr + L[SOC_V3_FFN_NORM], nw);
+        rmsnorm(x, nw, h.eps, exps, vals);
         core_set_act(DIM, exps, vals);
-        core_gemv(mem, image_addr + L[SOC_V3_WGATE], FFN, DIM, false, 0, g);
-        core_gemv(mem, image_addr + L[SOC_V3_WUP], FFN, DIM, false, 0, u);
+        core_gemv(mem, image_addr + L[SOC_V3_WGATE], FFN, DIM, false, 0, g, true);
+        core_gemv(mem, image_addr + L[SOC_V3_WUP], FFN, DIM, false, 0, u, true);
         swiglu(g, u, exps, vals);
         core_set_act(FFN, exps, vals);
-        core_gemv(mem, image_addr + L[SOC_V3_WDOWN], DIM, FFN, false, 0, t32);
+        core_gemv(mem, image_addr + L[SOC_V3_WDOWN], DIM, FFN, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
             x[i] = sat32<34>(ap_int<34>(x[i]) + ap_int<34>(x32_t(t32[i])));
         }
     }
-    load_norm(mem, image_addr + h.out_norm, w);
-    rmsnorm(x, w, h.eps, exps, vals);
+    load_norm(mem, image_addr + h.out_norm, nw);
+    rmsnorm(x, nw, h.eps, exps, vals);
     core_set_act(DIM, exps, vals);
-    core_gemv(mem, image_addr + h.wout, h.vocab, DIM, true, logits_addr, t32);
+    core_gemv(mem, image_addr + h.wout, h.vocab, DIM, true, logits_addr, t32, true);
     return SOC_ACCEL_OK;
 }

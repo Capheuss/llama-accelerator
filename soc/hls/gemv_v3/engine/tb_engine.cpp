@@ -1,5 +1,5 @@
 /* Testbench of the HLS engine (#81 Part B) with a design's core (A16Q4 by default): real prompt tokens
- * through soc_engine_token and through the golden soc_eng_forward, from the same model image, and
+ * through soc_engine_job (the token job) and through the golden soc_eng_forward, from the same model image, and
  * every token's logits and K and V records must be bit exact. Then the header checks.
  *
  *   tb_engine MODEL.gguf RUN_DIR [N]
@@ -96,7 +96,7 @@ int main(int argc, char ** argv) {
     }
     for (uint32_t pos = 0; pos < N; pos++) {
         int32_t        want[SOC_V3_VOCAB];
-        const uint32_t rc = soc_engine_token(mem.data(), tok[pos], pos, IMG, KV, LOG);
+        const uint32_t rc = soc_engine_job(mem.data(), true, tok[pos], pos, IMG, KV, LOG);
         soc_eng_forward(&MI, &T, &kvg, tok[pos], pos, want, NULL);
         uint32_t bad = 0, kvbad = 0, first = 0;
         for (uint32_t i = 0; i < SOC_V3_VOCAB; i++) {
@@ -134,7 +134,7 @@ int main(int argc, char ** argv) {
         const uint8_t v[4] = { (uint8_t) b.val, (uint8_t) (b.val >> 8), (uint8_t) (b.val >> 16), (uint8_t) (b.val >> 24) };
         put(mem, IMG + b.off, v, 4);
         const uint8_t before = get(mem, LOG);
-        const uint32_t rc    = soc_engine_token(mem.data(), tok[0], 0, IMG, KV, LOG);
+        const uint32_t rc    = soc_engine_job(mem.data(), true, tok[0], 0, IMG, KV, LOG);
         put(mem, IMG + b.off, saved, 4);
         char what[96];
         snprintf(what, sizeof(what), "header check: %s gives ERR_MODEL (rc %u)", b.what, rc);
