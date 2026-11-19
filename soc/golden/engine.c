@@ -144,11 +144,12 @@ void soc_eng_rope_table(int32_t table[SOC_ENG_CTX][SOC_ENG_PAIRS][2]) {
     }
 }
 
-void soc_eng_rope(int32_t table[SOC_ENG_CTX][SOC_ENG_PAIRS][2], uint32_t pos, int32_t * x) {
+void soc_eng_rope(const int32_t * table, uint32_t pos, int32_t * x) {
     for (uint32_t h = 0; h < SOC_ENG_HEADS; h++) {
         for (uint32_t i = 0; i < SOC_ENG_PAIRS; i++) {
             int32_t *     q = x + SOC_ENG_HEAD * h + 2 * i;
-            const int64_t c = table[pos][i][0], s = table[pos][i][1], a = q[0], b = q[1];
+            const int32_t * cs = table + ((size_t) pos * SOC_ENG_PAIRS + i) * 2;
+            const int64_t   c = cs[0], s = cs[1], a = q[0], b = q[1];
             q[0] = soc_eng_sat32(soc_eng_rshift_even((soc_eng_i128) (a * c - b * s), SOC_ENG_ROPE_FRAC));
             q[1] = soc_eng_sat32(soc_eng_rshift_even((soc_eng_i128) (a * s + b * c), SOC_ENG_ROPE_FRAC));
         }
@@ -266,4 +267,84 @@ void soc_eng_swiglu_a16(uint32_t n, const int32_t * gate, const int32_t * up, co
         y[i]              = (soc_eng_i128) gate[i] * sg * up[i]; /* < 2^31 2^24 2^31 = 2^86 */
     }
     soc_a16_from_exact(n, y, -(2 * SOC_ENG_X32_FRAC + SOC_ENG_SIG_FRAC), record);
+}
+
+/* ---- the whole model ---- */
+
+void soc_eng_tables_init(soc_eng_tables * t) {
+    soc_eng_rope_table(t->rope);
+    soc_eng_exp2_table(t->exp2);
+    soc_eng_sigmoid_table(t->sig);
+}
+
+static int32_t q_value(uint32_t fmt, uint32_t cols, const uint8_t * rec, uint32_t j) {
+    const uint32_t sb = SOC_ACCEL_SCALE_BYTES(cols);
+    if (fmt == SOC_FMT_Q8_0) {
+        return (int8_t) rec[sb + j];
+    }
+    const uint8_t byte = rec[sb + 16 * (j / 32) + (j % 32) % 16];
+    return ((j % 32) < 16 ? (byte & 0x0f) : (byte >> 4)) - 8;
+}
+
+void soc_eng_embed(uint32_t fmt, const uint8_t * row_record, int32_t * x) {
+    for (uint32_t j = 0; j < SOC_ENG_DIM; j++) {
+        const uint32_t b = j / SOC_ACCEL_BLOCK;
+        const uint16_t h = (uint16_t) (row_record[2 * b] | (row_record[2 * b + 1] << 8));
+        const uint32_t ex = (h >> 10) & 0x1f, man = h & 0x3ff;
+        const int64_t  m  = ex ? (int64_t) (man | 0x400) : (int64_t) man; /* value m x 2^(e - 24) */
+        const int      e  = ex ? (int) ex - 1 : 0;
+        const int64_t  v  = (h & 0x8000 ? -m : m) * q_value(fmt, SOC_ENG_DIM, row_record, j);
+        x[j]             = soc_eng_sat32(soc_eng_rshift_even((soc_eng_i128) v << e, 24 - SOC_ENG_X32_FRAC));
+    }
+}
+
+/* rows GEMV results as X32: the core's exact sum, rounded once (an out-of-domain row gives 0). */
+static void gemv_x32(uint32_t fmt, uint32_t rows, uint32_t cols, const uint8_t * w, const uint8_t * a, int32_t * out) {
+    const size_t wb = soc_weight_record_bytes(fmt, cols);
+    for (uint32_t r = 0; r < rows; r++) {
+        int                nan;
+        const soc_eng_i128 s = soc_gemv_row_sum_a16(fmt, cols, w + r * wb, a, &nan);
+        out[r]               = nan ? 0 : soc_eng_x32_from_sum(s);
+    }
+}
+
+static void add_x32(int32_t * x, const int32_t * d) {
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        x[i] = soc_eng_sat32((soc_eng_i128) x[i] + d[i]);
+    }
+}
+
+void soc_eng_forward(const soc_eng_model * m, const soc_eng_tables * t, soc_eng_kv * kv, uint32_t token, uint32_t pos,
+                     int32_t * logits, int32_t * trace) {
+    const size_t erb = soc_weight_record_bytes(m->fmt, SOC_ENG_DIM);
+    int32_t      x[SOC_ENG_DIM], q[SOC_ENG_DIM], k[SOC_ENG_DIM], v[SOC_ENG_DIM], o[SOC_ENG_DIM], d[SOC_ENG_DIM];
+    int32_t      g[SOC_ENG_FFN], u[SOC_ENG_FFN];
+    uint8_t      a[SOC_A16_RECORD_BYTES(SOC_ENG_FFN)];
+    soc_eng_embed(m->fmt, m->embd + (size_t) token * erb, x);
+    for (uint32_t l = 0; l < m->layers; l++) {
+        const soc_eng_layer * L = &m->layer[l];
+        soc_eng_rmsnorm_a16(SOC_ENG_DIM, x, L->attn_norm, a);
+        gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_DIM, L->wq, a, q);
+        gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_DIM, L->wk, a, k);
+        gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_DIM, L->wv, a, v);
+        soc_eng_rope(&t->rope[0][0][0], pos, q);
+        soc_eng_rope(&t->rope[0][0][0], pos, k);
+        soc_eng_kv_record(k, kv->k[l] + (size_t) pos * SOC_ENG_KV_BYTES);
+        soc_eng_kv_record(v, kv->v[l] + (size_t) pos * SOC_ENG_KV_BYTES);
+        soc_eng_attention(t->exp2, q, kv->k[l], kv->v[l], pos + 1, o, NULL, NULL);
+        soc_eng_kv_record(o, a); /* the o projection's input: A16 of the X32 attention output */
+        gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_DIM, L->wo, a, d);
+        add_x32(x, d);
+        soc_eng_rmsnorm_a16(SOC_ENG_DIM, x, L->ffn_norm, a);
+        gemv_x32(m->fmt, SOC_ENG_FFN, SOC_ENG_DIM, L->wgate, a, g);
+        gemv_x32(m->fmt, SOC_ENG_FFN, SOC_ENG_DIM, L->wup, a, u);
+        soc_eng_swiglu_a16(SOC_ENG_FFN, g, u, t->sig, a);
+        gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_FFN, L->wdown, a, d);
+        add_x32(x, d);
+        if (trace) {
+            memcpy(trace + (size_t) l * SOC_ENG_DIM, x, sizeof(x));
+        }
+    }
+    soc_eng_rmsnorm_a16(SOC_ENG_DIM, x, m->out_norm, a);
+    gemv_x32(m->fmt, SOC_ENG_VOCAB, SOC_ENG_DIM, m->wout, a, logits);
 }
