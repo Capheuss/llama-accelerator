@@ -74,6 +74,15 @@ SOC_NAME=llama_accel_v3_A16Q4 SOC_BUILD=$S/build-gemv_v3_A16Q4 SOC_OVERLAY=soc/o
 
 ## Results (2026-11-18 and 19)
 
+### Shared GEMV datapath (the engine's GEMVs and the standalone job on one `run_rows`), 2026-11-19
+
+From `42bbef1f2` (clean tree, a worktree), before the token job was wired in: co-simulation passed all 5
+sets; 250 MHz, WNS +0.098 ns, WHS +0.011 ns; 11,218 LUTs, 32 DSPs, 9.5 BRAM tiles; bit sha256
+`4f760164…` (scratch build, not committed). **On the board** [M, MRD mode, PL clock 249.998 MHz]:
+1,089 jobs, 0 failed, the same rates as the build below (q/k/v/o 15.3 us, output 198.1 us, 4,096 x 768
+3.75 GB/s): sharing the datapath changed nothing for the standalone job. Logs: `logs/board-A16Q4-shared/`.
+The margin is thinner than the build below (+0.324 ns), from the X32 and on-chip sink paths.
+
 ### Purpose-built build (one vector, 768 columns), 2026-11-19
 
 **On the board** [M, 2026-11-19, MRD mode (CPU 0 only, 300 MHz), PL clock 249.998 MHz]: the committed
