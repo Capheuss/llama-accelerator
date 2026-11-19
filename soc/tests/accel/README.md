@@ -65,6 +65,17 @@ finished, is printed with the weight read rate; the IP has no cycle counter. `--
 N times and keeps the fastest. A job past its timeout (`soc_accel_timeout_ns`) stops the run, since
 the IP is then still busy.
 
+## The token job (`--engine`)
+
+`accel_test --core A16Q4 --engine MODEL.gguf RUN_DIR [--tokens N]` tests the whole-model engine (INTERFACE.md
+11.5) instead of the GEMV job. It builds the model image from the GGUF as the HAL does
+(`soc/golden/model_gguf.h`, `soc_eng_build_image`), puts it, the KV cache and the logits in three device
+buffers, runs the prompt's tokens (from `RUN_DIR/run.txt`, one of #104's runs) as token jobs through the
+registers, and compares every token's 4,096 logits and every K and V record with `soc_eng_forward` from the
+same image, bit for bit. Each token is timed from `AP_START` to finished: on the board, the engine's real
+time per token and decode rate. The host stub runs it against the HLS engine in C simulation [M, 5
+tokens bit exact].
+
 ## Running
 
 On LRC, against the kernel in C simulation (about 20 s):
