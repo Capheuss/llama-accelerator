@@ -5,7 +5,9 @@ Interface between the GEMV accelerator (HLS, issue #12), the driver (`soc_accel.
 [`soc/golden/soc_accel_regs.h`](../golden/soc_accel_regs.h) holds every offset and constant named here; if the
 two disagree, fix both in one reviewed PR.
 
-Interface version: **1.0** (draft until the first merge; changes before then do not bump it).
+Interface version: **1.0** for v1 and v2 (sections 1 to 10). **v3 is interface version 2.0, section 11**
+(#81): its own records, identity and limits for the standalone GEMV job, and the whole-model engine's
+token job, on the same register map.
 Architecture: [PLAN.md section 5](../../project-documents/PLAN.md#5-hwsw-partitioning-and-accelerator-architecture).
 
 Words used below:
@@ -620,3 +622,161 @@ The record format and the register offsets are the same in v1 and v2.
 | Numerics | implements; reports K in `HW_CAPS` | - | validate mode | implements, bit exact with HLS |
 | Return codes | produces | - | handles (section 7) | - |
 | Chunk table | v2 only | - | fallback only | - |
+
+## 11. v3 (interface 2.0, #81)
+
+v3 is a separate core per design, each its own bitstream (`soc/hls/gemv_v3/<design>/`,
+`llama_accel_v3_<design>.*`), purpose-built for accel-lm-5M and tiny-lm-8M. Constants are in
+[`soc/golden/soc_accel_v3.h`](../golden/soc_accel_v3.h); numerics in
+[`soc/golden/gemv_exact.h`](../golden/gemv_exact.h) (GEMV) and [`engine.h`](../golden/engine.h) (the engine), which
+the hardware matches bit for bit. Sections 1 to 10 hold for v3 except where this section says otherwise.
+
+### 11.1 Designs and identity
+
+| Design | Code | Weights x activations | Directory |
+| --- | ---: | --- | --- |
+| A16Q4 | 1 | Q4_0 x A16 | `soc/hls/gemv_v3/A16Q4/` |
+| A16Q8 | 2 | Q8_0 x A16 | `soc/hls/gemv_v3/A16Q8/` (if its multipliers fit) |
+| A8Q8 | 3 | Q8_0 x A8 | `soc/hls/gemv_v3/A8Q8/` (otherwise; A8 is still to define) |
+
+The probe job (section 6.1) is unchanged. `HW_VERSION` is `0x00020000` (2.0). `HW_CAPS`: bit 0 XLATE (0),
+**bit 1 ENGINE** (the token job, 11.5; v1/v2 hold log2(NACC) in bits 4:1, v3 has no accumulator count),
+bits 4:2 zero, bits 7:5 the design code, bits 15:8 max_vecs (1), bits 31:16 max_blocks (24). Software
+accepts only the design it was built for; a v3 HAL treats v1/v2 bitstreams and the other design as
+absent, and the v2 HAL treats every v3 bitstream as absent (its version check fails).
+
+### 11.2 Limits (purpose-built, decided 2026-11-19)
+
+| | v1/v2 | v3 | Why |
+| --- | --- | --- | --- |
+| `COLS` | 5,120 | **768** | the widest matrix is ffn_down, 288 x 768 |
+| `ROWS` | 2^24 - 1 | **4,096** | the output matrix |
+| `VECS` | `max_vecs` (8) | **1** | `benchmark.py` grades decode tok/s with one request at a time [M, run96] |
+| Layers, context, vocabulary (engine) | - | up to 6, 512, up to 4,096 | the two models |
+
+A job outside them returns the codes of section 7; software keeps such matrices on the CPU. A model
+outside the engine's shape (width 288, FFN 768, 6 heads of 48, context 512, RoPE base 10,000, Llama with
+RMSNorm, SwiGLU, no biases, every matrix one format) means rebuilding the cores; #26 lists which model
+changes are free.
+
+### 11.3 Records
+
+- **Q4_0 weights:** `[nb FP16 scales, zero pad to 16 B][cols/2 bytes]`, each block's 16 bytes in ggml's
+  nibble order (byte `j`: element `j` in the low nibble, `j + 16` in the high one, value nibble - 8).
+  `SOC_Q4_0_RECORD_BYTES(cols)`. Q8_0 weights keep section 3.1's record.
+- **A16 activations** (`SOC_A16_RECORD_BYTES(cols)`, 592 bytes at 288 columns): `[nb int8 exponents, zero pad
+  to 16 B][cols int16 values]`, element `j` of block `b` = `v_j x 2^e_b`, `e_b` in -32 .. 8. An exponent outside
+  that range, or a non-finite weight scale, makes that row's result the quiet NaN `0x7fc00000`. Software
+  converts F32 with `soc_a16_from_f32` (smallest exponent per block, round to nearest even, saturate at
+  exponent 8, NaN or Inf blocks marked `0x7f`).
+
+### 11.4 The standalone GEMV job (`FLAGS = 0`)
+
+Sections 1 to 7 with v3's records and limits: weight span `rows x soc_weight_record_bytes(fmt, cols)`,
+activation `SOC_A16_RECORD_BYTES(cols)`, results FP32 as in 3.4, `soc_v3_check` for the checks and
+`soc_v3_job_fits` for the size rule. Each result is the exact dot product rounded once to FP32, round to
+nearest even (`soc_gemv_row_exact_a16`): bit exact, independent of summation order, and the same on every
+v3 core of a design. Used for tests (`soc/tests/accel`, `--core A16Q4`), for bring-up, and as the fallback if
+only part of the model is in the PL.
+
+### 11.5 The token job (`FLAGS = SOC_V3_FLAG_TOKEN`, cores with `HW_CAPS.ENGINE`)
+
+One job runs one token at one position through the whole model (`soc_eng_forward`): the embedding
+lookup, every layer, the final norm and the output projection. It reads the model image and positions 0
+.. pos - 1 of the KV cache, writes position pos of every layer's K and V, and writes the logits. Same
+registers as the GEMV job, other meanings:
+
+| Register | Token job |
+| --- | --- |
+| `ROWS` | the token ID |
+| `COLS` | the position, 0 .. 511 |
+| `VECS` | 1 |
+| `W_ADDR` | the model image (11.6) |
+| `ACT_ADDR` | the KV cache (11.7) |
+| `RES_ADDR` | the logits (11.8) |
+| `CT_ADDR`, `CT_LEN` | unused, 0 |
+
+A core without the engine returns `SOC_ACCEL_ERR_FLAGS`. Prompts run one job per token, in order (11.10).
+
+### 11.6 The model image
+
+The HAL builds it once per model at load, in one device buffer, and does not change it while jobs run.
+The engine reads only it and the KV cache. At its base, `soc_v3_model_header` (512 bytes):
+
+| Field | Value |
+| --- | --- |
+| `magic` | `"SOCMODL1"` |
+| `version` | 1 |
+| `design`, `fmt` | the design code (11.1) and the weights' `SOC_FMT_*`; must be the core's |
+| `layers` | 1 .. 6 |
+| `dim`, `ffn`, `heads`, `head`, `ctx` | 288, 768, 6, 48, 512: must equal the core's |
+| `vocab` | 1 .. 4,096: the rows of `embd` and `wout` |
+| `eps_u38` | the RMSNorm epsilon in units of 2^-38, rounded (2,748,779 for 1e-5) |
+| `image_bytes` | the whole image, header included |
+| `embd`, `out_norm`, `wout` | offsets from the base: the embedding (`vocab` weight records of `dim` columns), the output norm weights, the output matrix (`vocab` records) |
+| `layer[l][k]` | per layer, offsets of: `attn_norm`, `ffn_norm` (norm weights), `wq`, `wk`, `wv`, `wo` (`dim` records of `dim`), `wgate`, `wup` (`ffn` records of `dim`), `wdown` (`dim` records of `ffn`); unused layers 0 |
+| `reserved` | 0 |
+
+Every offset is 16-byte aligned and every block lies inside `image_bytes`. Weight records are the design's
+(11.3), rows in ggml order; norm weights are `dim` uint32, 24 bits used, value `w x 2^-21`
+(`soc_eng_nw_from_f32`). An image for tiny-lm-8M Q8_0 is about 9.6 MB, for accel-lm-5M QAT Q4_0 about
+2.6 MB [E].
+
+### 11.7 The KV cache
+
+One device buffer of `SOC_V3_KV_BYTES` (3,637,248 bytes: 6 layers whatever the model), written only by the
+engine. Layer `l`: 512 K records, then 512 V records, each an A16 record of 288 values (592 bytes):
+`SOC_V3_KV_K(kv, l, pos)`, `SOC_V3_KV_V(kv, l, pos)`. K is stored after RoPE. A job at position `p` writes
+position `p` and reads 0 .. p; positions above `p` are never read, so rewinding (a new prompt, or llama.cpp
+dropping cached tokens) needs no clearing. **Software keeps the cache in step with llama.cpp's sequence**:
+the positions the engine holds must be the tokens llama.cpp believes are cached, including when
+llama-server reuses a prompt prefix (`cache_prompt`), so a job after a reused prefix starts at the first new
+position. The HAL never reads or writes it.
+
+### 11.8 Logits
+
+`vocab` int32 values at `RES_ADDR`, entry `i` at `RES_ADDR + 4i` for token ID `i`: **X32**, little-endian two's
+complement, **logit = `v x 2^-19`** (the output projection's exact sum rounded once, to nearest even). Range
+-4,096 to 4,096 - 2^-19, resolution 2^-19 (about 1.9e-6); `INT32_MIN` and `INT32_MAX` mean saturated, which
+the models never reach (their logits stay within about +-34 [M, #104's reference tensors]). The rest of the
+16 KB area is not written. The buffer may be cacheable (#77): DC CIVAC over it after the job, as for
+results (6.3).
+
+llama.cpp takes **F32** logits (`llama_get_logits`, `float *`), so the HAL converts every entry with
+`soc_v3_logit_to_f32` (`soc_accel_v3.h`):
+
+```c
+float logit = (float) ((double) v * (1.0 / 524288.0));   /* 524288 = 2^19 */
+```
+
+`v x 2^-19` is exact in double, so the only rounding is the one to float. Do not write
+`(float) v * 0x1p-19f`: converting `v` to float already rounds once |v| > 2^24 (|logit| > 32), so large logits
+would round twice. Examples: `v = 524288` is 1.0; `v = -1310720` is -2.5; `v = 17825793` is 34.0000019, which
+becomes 34.0 in F32.
+
+### 11.9 Checks and errors
+
+Before any memory access, in v2's order (1, 2, 3, 6, 4, 5): `FLAGS` other than the token bit (1); `COLS`
+(the position) above 511 (2); `ROWS` (the token) above 4,095 (3); `VECS` other than 1 (6); any of the three
+addresses not 16-byte aligned (4); the header, the KV cache or the logits past `SOC_ACCEL_DDR_TOP` (5)
+(`soc_v3_check_token`). Then the engine reads the header: **any field not as in 11.6, or an offset or block
+outside the image, returns `SOC_ACCEL_ERR_MODEL` (7)**; the image past `SOC_ACCEL_DDR_TOP` returns 5; a token at
+or above the header's `vocab` returns 3. Every failure writes nothing. Software's timeout is
+`soc_v3_token_timeout_ns`. Everything else in section 7 holds; codes 1 to 7 are HAL bugs.
+
+### 11.10 Software protocol
+
+1. Start-up: section 6.1, then require the design's `HW_VERSION` / `HW_CAPS` and the ENGINE bit.
+2. Load: build the model image (11.6) and allocate the KV cache (11.7) and the logits area, all through
+   the driver's device buffers (4.2).
+3. Per token, in sequence order: write the six registers, `AP_START`, poll as in 6.2, read `AP_RETURN`,
+   invalidate and read the logits, convert to F32 for llama.cpp.
+4. Keep the KV positions in step with llama.cpp's (11.7).
+
+### 11.11 Numerics
+
+The token job is `soc_eng_forward` bit for bit: every format and rounding is in `engine.h` and
+`soc/hls/gemv_v3/engine/README.md` (X32 residuals, A16 into every GEMV, exact GEMV sums rounded once,
+exact RMSNorm, the RoPE, exp2 and sigmoid tables, which the engine holds in ROM, generated by
+`soc_eng_tables_init`). Validate mode compares the logits with the CPU's within tolerance: the engine is
+about 170 times closer to the exact model than ggml's CPU path [M, `make -C soc/golden check-engine`].

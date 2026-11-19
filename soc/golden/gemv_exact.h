@@ -35,7 +35,7 @@ typedef struct {
     uint8_t  qs[SOC_ACCEL_BLOCK / 2];
 } soc_q4_0_block;
 
-/* Q4_0 weight record, PROVISIONAL until #81 fixes it in INTERFACE.md: like the Q8_0 record (3.1), the
+/* Q4_0 weight record (INTERFACE.md 11.3): like the Q8_0 record (3.1), the
  * nb FP16 scales first, zero-padded to a multiple of 16 bytes, then each block's 16 bytes in ggml's
  * nibble order. Changing it means changing these three items and regenerating the vectors. */
 #define SOC_Q4_0_VALUE_BYTES(cols)  ((cols) / 2u)
@@ -43,7 +43,7 @@ typedef struct {
 void soc_q4_0_pack_row(uint32_t cols, const soc_q4_0_block * blocks, uint8_t * record);
 void soc_q4_0_unpack_row(uint32_t cols, const uint8_t * record, soc_q4_0_block * blocks);
 
-/* A16 activation record, PROVISIONAL until #81 fixes it in INTERFACE.md: the activation path without a
+/* A16 activation record (INTERFACE.md 11.3): the activation path without a
  * quantizer (the Q4 design, and the Q8 design if it skips one). Per 32-element block b one int8 exponent
  * e_b, the nb exponents zero-padded to a multiple of 16 bytes, then cols int16 values, little-endian.
  * Element j of block b is v_j x 2^e_b. e_b must be in SOC_A16_EXP_MIN .. SOC_A16_EXP_MAX; any other

@@ -1,6 +1,6 @@
 /* The cores accel_test can check (#81): formats, reference, identity, and the record sizes behind the
  * job rules. v2 is soc_accel_regs.h's interface (Q8_0 records on both sides); the v3 designs are
- * soc/golden/soc_accel_v3.h's (provisional until #81 writes INTERFACE.md), named as their directories
+ * INTERFACE.md section 11's (constants in soc/golden/soc_accel_v3.h), named as their directories
  * in soc/hls/gemv_v3/ and their bitstreams llama_accel_v3_<name>. */
 #ifndef ACCEL_CORE_H
 #define ACCEL_CORE_H
