@@ -167,3 +167,30 @@ position per layer.
 **Out-of-context place and route at 250 MHz** (engine and A16Q4 core) [M]: 23,389 LUTs (33.1%), 22,924
 registers, 104 DSPs (28.9%), 61 BRAM tiles (28.2%); WNS +0.174 ns, WHS +0.030 ns. One GEMV datapath
 (`run_rows`) for the standalone job and every engine GEMV, one RoPE ROM.
+
+### After pipelining (`f8491a311`)
+
+Attention reads each K and V record as one burst and runs its scores and weighted sum at one beat per
+cycle (`a3b12d251`, `434d8a8bd`; the weighted sum's 80-bit accumulator closes 250 MHz, `0d6ca7cd6`), and
+every element loop (A16 conversions, RMSNorm, SwiGLU, RoPE, the copies and residual adds) runs at one
+element per cycle.
+
+**Co-simulation** [M, `logs/engine-cosim-pipe-20261119-151351.log`]: nine tokens (positions 0 to 8) bit
+exact through the RTL; a token is **194,526 cycles + 240 cycles x position, 778 us at 250 MHz** and not
+data dependent. The GEMVs' weight stream is about 157,000 beats (0.63 ms at one beat per cycle).
+
+**On the board** [M, 2026-11-19, MRD mode, `soc/overlay/llama_accel_v3_A16Q4.bit` from `f8491a311`,
+`logs/board-A16Q4-pipe/`]: 234 tokens of #104's three prompts bit exact in every logit and K and V
+record; 1,089 standalone GEMV jobs bit exact. Measured with `--repeat-token 3` (each token's job run
+again back to back) or `--settle-us 20000`, every token on ARC-Easy's first 40 positions takes
+
+> **852 us + about 1.0 us x position** (851.3 to 897.4 us; mean 872.7 us, 1,146 tokens/s)
+
+The 74 us over co-simulation is DDR latency co-simulation does not model. At position 479 that is about
+1.33 ms. A plain run without either option reads 1.36 to 2.2 ms for most tokens: the time is wall clock
+from `AP_START` to finished on the one CPU MRD leaves online, and the previous token's output (through
+`tee` and `ssh`) runs on it while `accel_test` polls. The HAL (#31) should not do I/O or yield while a
+token job runs.
+
+**Place and route in the design at 250 MHz** [M, `logs/llama_accel_v3_A16Q4_utilization.rpt`]: 35,765 LUTs
+(50.7%), 27,801 registers, 129 DSPs (35.8%), 52.5 BRAM tiles (24.3%); WNS +0.003 ns, WHS +0.010 ns.
