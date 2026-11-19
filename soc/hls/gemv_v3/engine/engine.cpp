@@ -171,33 +171,44 @@ static void x32_a16(uint32_t n, const x32_t * x, ap_int<8> exps[SOC_V3_MAX_BLOCK
     a16_from<33>(n, v, -X_FRAC, exps, vals);
 }
 
+/* A KV record is 37 beats: the exponent beat, then 36 beats of 8 values. Both loops are pipelined at one
+ * beat per cycle over consecutive addresses, so each record is one AXI burst (not 37 single reads). */
+#define REC_BEATS (1u + DIM / 8)
+
 static void write_record(soc_beat_t * mem, uint32_t addr, const ap_int<8> exps[SOC_V3_MAX_BLOCKS],
                          const ap_int<16> vals[SOC_V3_MAX_COLS]) {
-    soc_beat_t e = 0;
-    for (int b = 0; b < (int) (DIM / 32); b++) {
-        e(8 * b + 7, 8 * b) = ap_uint<8>(exps[b]);
-    }
-    mem[addr / BEAT] = e;
+    const uint32_t base = addr / BEAT;
 WRITE_REC:
-    for (uint32_t q = 0; q < DIM / 8; q++) {
-        soc_beat_t beat;
-        for (int k = 0; k < 8; k++) {
-            beat(16 * k + 15, 16 * k) = ap_uint<16>(vals[8 * q + k]);
+    for (uint32_t q = 0; q < REC_BEATS; q++) {
+#pragma HLS PIPELINE II = 1
+        soc_beat_t beat = 0;
+        if (q == 0) {
+            for (int b = 0; b < (int) (DIM / 32); b++) {
+                beat(8 * b + 7, 8 * b) = ap_uint<8>(exps[b]);
+            }
+        } else {
+            for (int k = 0; k < 8; k++) {
+                beat(16 * k + 15, 16 * k) = ap_uint<16>(vals[8 * (q - 1) + k]);
+            }
         }
-        mem[addr / BEAT + 1 + q] = beat;
+        mem[base + q] = beat;
     }
 }
 
 static void read_record(const soc_beat_t * mem, uint32_t addr, ap_int<8> exps[DIM / 32], ap_int<16> vals[DIM]) {
-    const soc_beat_t e = mem[addr / BEAT];
-    for (int b = 0; b < (int) (DIM / 32); b++) {
-        exps[b] = e(8 * b + 7, 8 * b);
-    }
+    const uint32_t base = addr / BEAT;
 READ_REC:
-    for (uint32_t q = 0; q < DIM / 8; q++) {
-        const soc_beat_t beat = mem[addr / BEAT + 1 + q];
-        for (int k = 0; k < 8; k++) {
-            vals[8 * q + k] = beat(16 * k + 15, 16 * k);
+    for (uint32_t q = 0; q < REC_BEATS; q++) {
+#pragma HLS PIPELINE II = 1
+        const soc_beat_t beat = mem[base + q];
+        if (q == 0) {
+            for (int b = 0; b < (int) (DIM / 32); b++) {
+                exps[b] = beat(8 * b + 7, 8 * b);
+            }
+        } else {
+            for (int k = 0; k < 8; k++) {
+                vals[8 * (q - 1) + k] = beat(16 * k + 15, 16 * k);
+            }
         }
     }
 }
@@ -206,6 +217,8 @@ READ_REC:
 static void attention(const soc_beat_t * mem, uint32_t kbase, uint32_t vbase, uint32_t n, const x32_t q[DIM], x32_t out[DIM]) {
     ap_int<8>  qe[SOC_V3_MAX_BLOCKS], ke[DIM / 32];
     ap_int<16> qv[SOC_V3_MAX_COLS], kv[DIM];
+#pragma HLS ARRAY_PARTITION variable = ke complete
+#pragma HLS ARRAY_PARTITION variable = kv cyclic factor = 8
     x32_a16(DIM, q, qe, qv);
     static x32_t       sc[HEADS][CTX];
     static ap_uint<25> pr[HEADS][CTX];
@@ -368,6 +381,8 @@ uint32_t soc_engine_job(soc_beat_t * mem, bool token_job, uint32_t rows, uint32_
     static ap_uint<24> nw[DIM];
     static ap_int<8>   exps[SOC_V3_MAX_BLOCKS];
     static ap_int<16>  vals[SOC_V3_MAX_COLS];
+#pragma HLS ARRAY_PARTITION variable = exps complete
+#pragma HLS ARRAY_PARTITION variable = vals cyclic factor = 8
     core_embed(mem, image_addr + h.embd + token * r288, x);
 LAYERS:
     for (uint32_t l = 0; l < h.layers; l++) {
