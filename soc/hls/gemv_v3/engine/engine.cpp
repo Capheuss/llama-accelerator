@@ -280,8 +280,11 @@ SOFTMAX:
         R[h] = quo;
     }
     /* Weighted sum: per beat 8 of the 288 accumulators, p_t v_i shifted by the block's exponent + 32; an
-     * accumulator is touched once per record, every 37 beats, so there is no dependence between beats. */
-    ap_int<100> acc[DIM];
+     * accumulator is touched once per record, every 37 beats, so there is no dependence between beats.
+     * 80 bits, not the golden model's 128: values from X32 (|x| < 2^12) have block exponents <= -2, so
+     * |p_t v_i 2^sh| <= p_t 2^45 and |acc| <= S 2^45 <= 2^78 (S <= 512 x 2^24). Narrower than 100 bits so the
+     * add into the LUTRAM accumulator closes 250 MHz. */
+    ap_int<80> acc[DIM];
 #pragma HLS ARRAY_PARTITION variable = acc cyclic factor = 8
 #pragma HLS DEPENDENCE variable = acc type = inter false
     for (uint32_t i = 0; i < DIM; i++) {
@@ -300,9 +303,9 @@ WEIGHTED:
         } else {
             const uint32_t    i0 = 8 * (qb - 1), h = i0 / HEAD, b = i0 / 32;
             const ap_uint<25> p  = pr[h][t];
-            const int         sh = int(ke[b]) + 32; /* 0 .. 29 for values from X32 */
+            const int         sh = int(ke[b]) + 32; /* 0 .. 30 for values from X32 */
             for (int k = 0; k < 8; k++) {
-                acc[i0 + k] += ap_int<100>(ap_int<44>(p) * ap_int<44>(ap_int<16>(beat(16 * k + 15, 16 * k)))) << sh;
+                acc[i0 + k] += ap_int<80>(ap_int<44>(p) * ap_int<44>(ap_int<16>(beat(16 * k + 15, 16 * k)))) << sh;
             }
         }
         if (qb + 1 == REC_BEATS) {
