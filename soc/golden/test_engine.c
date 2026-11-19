@@ -4,8 +4,12 @@
  *
  *   test_engine GOLDEN_DIR MODEL_DIR
  *     GOLDEN_DIR  #104's download: <model>/<prompt>/{pp,dec0}/ref/<tensor>.f32, shapes.txt, ../run.txt
- *     MODEL_DIR   the GGUF files (<model>.gguf): the F32 norm weights
+ *     MODEL_DIR   the GGUF files (<model>.gguf): the norm weights and, for the full pass, every matrix
  *
+ * Last, the full forward pass: each prompt's tokens, then the generated one, through soc_eng_forward with
+ * its own GEMVs and KV cache; per-layer residuals and logits against a double-precision forward pass of the
+ * same weights, with ggml's (the reference tensors) against the same; the top token must be the one the
+ * model generated.
  * Errors are relative RMS (|ours - ref| / |ref| over the tensor) and the largest error per element in
  * units of the reference block's maximum. Next to each: the same measures for ggml's own Q8_0
  * quantization of the reference (what the CPU path's activations lose), as a yardstick. */
@@ -17,6 +21,7 @@
 #include <string.h>
 
 #include "engine.h"
+#include "gemv_q8_0.h"
 
 static long g_checks, g_fail;
 
@@ -144,6 +149,120 @@ static const float * find(const f32_tensor * t, int n, const char * name) {
     return NULL;
 }
 
+/* ---- GGUF: every tensor, raw ---- */
+typedef struct {
+    char      name[96];
+    uint32_t  type;
+    uint64_t  ne[4];
+    uint8_t * data;
+} gguf_tensor;
+
+static uint64_t tensor_bytes(const gguf_tensor * t) {
+    const uint64_t n = t->ne[0] * t->ne[1] * t->ne[2] * t->ne[3];
+    return t->type == 0 ? 4 * n : t->type == SOC_FMT_Q4_0 ? n / 32 * 18 : t->type == SOC_FMT_Q8_0 ? n / 32 * 34 : 0;
+}
+
+static int gguf_all(const char * path, gguf_tensor * out, int max) {
+    FILE *   f = fopen(path, "rb");
+    char     magic[4];
+    uint32_t ver, align = 32;
+    uint64_t nt, nkv;
+    if (!f || !rd(f, magic, 4) || memcmp(magic, "GGUF", 4) || !rd(f, &ver, 4) || !rd(f, &nt, 8) || !rd(f, &nkv, 8) ||
+        nt > (uint64_t) max) {
+        if (f) {
+            fclose(f);
+        }
+        return -1;
+    }
+    for (uint64_t i = 0; i < nkv; i++) {
+        uint64_t kl;
+        char     key[256] = { 0 };
+        uint32_t t;
+        if (!rd(f, &kl, 8) || kl >= sizeof(key) || !rd(f, key, kl) || !rd(f, &t, 4)) {
+            fclose(f);
+            return -1;
+        }
+        if (!strcmp(key, "general.alignment") && t == 4) {
+            rd(f, &align, 4);
+        } else if (!skip_value(f, t)) {
+            fclose(f);
+            return -1;
+        }
+    }
+    uint64_t * offs = xmalloc(sizeof(uint64_t) * nt);
+    for (uint64_t i = 0; i < nt; i++) {
+        uint64_t nl;
+        uint32_t nd;
+        memset(&out[i], 0, sizeof(out[i]));
+        out[i].ne[0] = out[i].ne[1] = out[i].ne[2] = out[i].ne[3] = 1;
+        if (!rd(f, &nl, 8) || nl >= sizeof(out[i].name) || !rd(f, out[i].name, nl) || !rd(f, &nd, 4) || nd > 4) {
+            fclose(f);
+            free(offs);
+            return -1;
+        }
+        for (uint32_t d = 0; d < nd; d++) {
+            rd(f, &out[i].ne[d], 8);
+        }
+        rd(f, &out[i].type, 4);
+        rd(f, &offs[i], 8);
+    }
+    const long base = (ftell(f) + (long) align - 1) / (long) align * (long) align;
+    for (uint64_t i = 0; i < nt; i++) {
+        const uint64_t nb = tensor_bytes(&out[i]);
+        out[i].data       = xmalloc(nb);
+        if (!nb || fseek(f, base + (long) offs[i], SEEK_SET) || !rd(f, out[i].data, nb)) {
+            fclose(f);
+            free(offs);
+            return -1;
+        }
+    }
+    free(offs);
+    fclose(f);
+    return (int) nt;
+}
+
+static const gguf_tensor * tensor(const gguf_tensor * t, int n, const char * name) {
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(t[i].name, name)) {
+            return &t[i];
+        }
+    }
+    return NULL;
+}
+
+/* A ggml matrix (ne0 = cols, ne1 = rows) as weight records of its own format. */
+static uint8_t * pack_matrix(const gguf_tensor * t) {
+    const uint32_t cols = (uint32_t) t->ne[0], rows = (uint32_t) t->ne[1], nb = cols / 32;
+    const size_t   wb   = soc_weight_record_bytes(t->type, cols);
+    uint8_t *      rec  = xmalloc(wb * rows);
+    for (uint32_t r = 0; r < rows; r++) {
+        if (t->type == SOC_FMT_Q4_0) {
+            soc_q4_0_pack_row(cols, (const soc_q4_0_block *) (const void *) (t->data + (size_t) r * nb * 18), rec + r * wb);
+        } else {
+            soc_gemv_pack_row(cols, (const soc_q8_0_block *) (const void *) (t->data + (size_t) r * nb * 34), rec + r * wb);
+        }
+    }
+    return rec;
+}
+
+/* A matrix as doubles, rows x cols, dequantized exactly. */
+static double * dequant_matrix(const gguf_tensor * t) {
+    const uint32_t cols = (uint32_t) t->ne[0], rows = (uint32_t) t->ne[1], nb = cols / 32;
+    double *       w    = xmalloc(sizeof(double) * rows * cols);
+    for (uint32_t r = 0; r < rows; r++) {
+        for (uint32_t b = 0; b < nb; b++) {
+            const uint8_t * blk = t->data + ((size_t) r * nb + b) * (t->type == SOC_FMT_Q4_0 ? 18 : 34);
+            const double    d   = soc_fp16_to_fp32((uint16_t) (blk[0] | (blk[1] << 8)));
+            for (uint32_t j = 0; j < 32; j++) {
+                const int q = t->type == SOC_FMT_Q4_0 ? (j < 16 ? (blk[2 + j] & 0x0f) : (blk[2 + j - 16] >> 4)) - 8
+                                                      : (int8_t) blk[2 + j];
+                w[(size_t) r * cols + 32 * b + j] = q * d;
+            }
+        }
+    }
+    return w;
+}
+
 /* ---- reference tensors ---- */
 static float * load_ref(const char * dir, const char * name, long * count) {
     char path[8192];
@@ -195,6 +314,17 @@ static void err_add(err_t * e, const float * ref, const double * ours, uint32_t 
         r[i] = ref[i];
     }
     err_add_d(e, r, ours, n, 32);
+}
+
+/* Ours and ggml's, both against double precision. Full pass: ours must be closer to exact than ggml (the
+ * CPU path), within tol relative RMS. */
+static void err_pair_report_tol(const char * what, const err_t * ours, const err_t * ggml, double tol) {
+    const double ro = sqrt(ours->se / ours->sr), rg = sqrt(ggml->se / ggml->sr);
+    char         line[256];
+    snprintf(line, sizeof(line), "%-34s %8ld values: ours rel RMS %.2e worst %.2e | ggml rel RMS %.2e worst %.2e", what,
+             ours->n, ro, ours->worst, rg, ggml->worst);
+    printf("%s\n", line);
+    check(ours->n > 0 && ro <= tol && ro <= rg, line);
 }
 
 /* Attention errors: ours and ggml's, both against double precision from the same F32 inputs. */
@@ -320,7 +450,7 @@ static void stage_rope(err_t * e, int32_t table[SOC_ENG_CTX][SOC_ENG_PAIRS][2], 
             for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
                 q[i] = soc_eng_x32_from_f32(x[t * SOC_ENG_DIM + i]);
             }
-            soc_eng_rope(table, pos0 + (uint32_t) t, q);
+            soc_eng_rope(&table[0][0][0], pos0 + (uint32_t) t, q);
             for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
                 qo[i] = soc_eng_x32_to_double(q[i]);
             }
@@ -481,6 +611,275 @@ static void stage_swiglu(err_t * lu, const uint32_t * sig_table, const char * di
     free(G), free(U), free(W);
 }
 
+/* ---- the double-precision forward pass (the exact reference for the full pass) ---- */
+typedef struct {
+    uint32_t layers;
+    double * wq[SOC_ENG_MAX_LAYERS], *wk[SOC_ENG_MAX_LAYERS], *wv[SOC_ENG_MAX_LAYERS], *wo[SOC_ENG_MAX_LAYERS];
+    double * wg[SOC_ENG_MAX_LAYERS], *wu[SOC_ENG_MAX_LAYERS], *wd[SOC_ENG_MAX_LAYERS];
+    double   an[SOC_ENG_MAX_LAYERS][SOC_ENG_DIM], fn[SOC_ENG_MAX_LAYERS][SOC_ENG_DIM], on[SOC_ENG_DIM];
+    double * embd, *wout;
+    double * K[SOC_ENG_MAX_LAYERS], *V[SOC_ENG_MAX_LAYERS]; /* SOC_ENG_CTX x SOC_ENG_DIM */
+} dmodel;
+
+static void dmatvec(const double * w, uint32_t rows, uint32_t cols, const double * x, double * y) {
+    for (uint32_t r = 0; r < rows; r++) {
+        double s = 0;
+        for (uint32_t c = 0; c < cols; c++) {
+            s += w[(size_t) r * cols + c] * x[c];
+        }
+        y[r] = s;
+    }
+}
+
+static void dnorm(const double * x, const double * w, double * y) {
+    double ss = 0;
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        ss += x[i] * x[i];
+    }
+    const double r = 1.0 / sqrt(ss / SOC_ENG_DIM + (double) 9.999999747378752e-06f);
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        y[i] = x[i] * r * w[i];
+    }
+}
+
+static void drope(double * x, uint32_t pos) {
+    for (uint32_t h = 0; h < SOC_ENG_HEADS; h++) {
+        for (uint32_t i = 0; i < SOC_ENG_PAIRS; i++) {
+            const double th = pos * pow(SOC_ENG_ROPE_BASE, -2.0 * i / SOC_ENG_HEAD), c = cos(th), s = sin(th);
+            double *     q  = x + SOC_ENG_HEAD * h + 2 * i;
+            const double a = q[0], b = q[1];
+            q[0] = a * c - b * s;
+            q[1] = a * s + b * c;
+        }
+    }
+}
+
+static void dforward(dmodel * m, uint32_t token, uint32_t pos, double * logits, double * trace) {
+    double x[SOC_ENG_DIM], a[SOC_ENG_DIM], q[SOC_ENG_DIM], o[SOC_ENG_DIM], d[SOC_ENG_DIM], g[SOC_ENG_FFN], u[SOC_ENG_FFN];
+    memcpy(x, m->embd + (size_t) token * SOC_ENG_DIM, sizeof(x));
+    for (uint32_t l = 0; l < m->layers; l++) {
+        double * K = m->K[l] + (size_t) pos * SOC_ENG_DIM, *V = m->V[l] + (size_t) pos * SOC_ENG_DIM;
+        dnorm(x, m->an[l], a);
+        dmatvec(m->wq[l], SOC_ENG_DIM, SOC_ENG_DIM, a, q);
+        dmatvec(m->wk[l], SOC_ENG_DIM, SOC_ENG_DIM, a, K);
+        dmatvec(m->wv[l], SOC_ENG_DIM, SOC_ENG_DIM, a, V);
+        drope(q, pos);
+        drope(K, pos);
+        for (uint32_t h = 0; h < SOC_ENG_HEADS; h++) {
+            double sc[SOC_ENG_CTX], mx = -1e300, sum = 0;
+            for (uint32_t t = 0; t <= pos; t++) {
+                double dot = 0;
+                for (uint32_t e = 0; e < SOC_ENG_HEAD; e++) {
+                    dot += q[SOC_ENG_HEAD * h + e] * m->K[l][(size_t) t * SOC_ENG_DIM + SOC_ENG_HEAD * h + e];
+                }
+                sc[t] = dot / sqrt((double) SOC_ENG_HEAD);
+                mx    = fmax(mx, sc[t]);
+            }
+            for (uint32_t t = 0; t <= pos; t++) {
+                sc[t] = exp(sc[t] - mx);
+                sum += sc[t];
+            }
+            for (uint32_t e = 0; e < SOC_ENG_HEAD; e++) {
+                double acc = 0;
+                for (uint32_t t = 0; t <= pos; t++) {
+                    acc += sc[t] * m->V[l][(size_t) t * SOC_ENG_DIM + SOC_ENG_HEAD * h + e];
+                }
+                o[SOC_ENG_HEAD * h + e] = acc / sum;
+            }
+        }
+        dmatvec(m->wo[l], SOC_ENG_DIM, SOC_ENG_DIM, o, d);
+        for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+            x[i] += d[i];
+        }
+        dnorm(x, m->fn[l], a);
+        dmatvec(m->wg[l], SOC_ENG_FFN, SOC_ENG_DIM, a, g);
+        dmatvec(m->wu[l], SOC_ENG_FFN, SOC_ENG_DIM, a, u);
+        for (uint32_t i = 0; i < SOC_ENG_FFN; i++) {
+            g[i] = g[i] / (1.0 + exp(-g[i])) * u[i];
+        }
+        dmatvec(m->wd[l], SOC_ENG_DIM, SOC_ENG_FFN, g, d);
+        for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+            x[i] += d[i];
+        }
+        memcpy(trace + (size_t) l * SOC_ENG_DIM, x, sizeof(x));
+    }
+    dnorm(x, m->on, a);
+    dmatvec(m->wout, SOC_ENG_VOCAB, SOC_ENG_DIM, a, logits);
+}
+
+static uint32_t argmax_d(const double * v, uint32_t n) {
+    uint32_t b = 0;
+    for (uint32_t i = 1; i < n; i++) {
+        b = v[i] > v[b] ? i : b;
+    }
+    return b;
+}
+
+static uint32_t run_tokens(const char * run_dir, uint32_t * tok, uint32_t max, uint32_t * generated) {
+    char path[8192];
+    snprintf(path, sizeof(path), "%s/run.txt", run_dir);
+    FILE *   f = fopen(path, "r");
+    char *   line = NULL;
+    size_t   cap  = 0;
+    uint32_t n    = 0;
+    *generated    = UINT32_MAX;
+    while (f && getline(&line, &cap, f) > 0) {
+        if (!strncmp(line, "tokens ", 7)) {
+            char * p = line + 7, *e;
+            for (unsigned long v; n < max && (v = strtoul(p, &e, 10), e != p); p = e) {
+                tok[n++] = (uint32_t) v;
+            }
+        }
+        sscanf(line, "generated %u", generated);
+    }
+    free(line);
+    if (f) {
+        fclose(f);
+    }
+    return n;
+}
+
+/* Full pass of one model on every prompt. */
+static void full_pass(const char * golden, const char * model_dir, const char * model) {
+    char path[4096];
+    snprintf(path, sizeof(path), "%s/%s.gguf", model_dir, model);
+    static gguf_tensor ts[64];
+    const int          nt = gguf_all(path, ts, 64);
+    if (nt <= 0) {
+        printf("FAIL cannot read %s\n", path);
+        g_fail++;
+        return;
+    }
+    static soc_eng_model M;
+    static dmodel        D;
+    static soc_eng_tables T;
+    soc_eng_tables_init(&T);
+    memset(&M, 0, sizeof(M));
+    memset(&D, 0, sizeof(D));
+    const gguf_tensor * embd = tensor(ts, nt, "token_embd.weight");
+    M.fmt                    = embd->type;
+    M.embd                   = pack_matrix(embd);
+    M.wout                   = pack_matrix(tensor(ts, nt, "output.weight"));
+    D.embd                   = dequant_matrix(embd);
+    D.wout                   = dequant_matrix(tensor(ts, nt, "output.weight"));
+    const float * on         = (const float *) (const void *) tensor(ts, nt, "output_norm.weight")->data;
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        M.out_norm[i] = soc_eng_nw_from_f32(on[i]);
+        D.on[i]       = on[i];
+    }
+    for (uint32_t l = 0; l < SOC_ENG_MAX_LAYERS; l++) {
+        char n[64];
+        snprintf(n, sizeof(n), "blk.%u.attn_q.weight", l);
+        if (!tensor(ts, nt, n)) {
+            break;
+        }
+        M.layers = D.layers = l + 1;
+        static const char * const mats[] = { "attn_q", "attn_k", "attn_v", "attn_output", "ffn_gate", "ffn_up", "ffn_down" };
+        const uint8_t **          mp[]   = { &M.layer[l].wq, &M.layer[l].wk, &M.layer[l].wv, &M.layer[l].wo,
+                                             &M.layer[l].wgate, &M.layer[l].wup, &M.layer[l].wdown };
+        double **                 dp[]   = { &D.wq[l], &D.wk[l], &D.wv[l], &D.wo[l], &D.wg[l], &D.wu[l], &D.wd[l] };
+        for (int k = 0; k < 7; k++) {
+            snprintf(n, sizeof(n), "blk.%u.%s.weight", l, mats[k]);
+            *mp[k] = pack_matrix(tensor(ts, nt, n));
+            *dp[k] = dequant_matrix(tensor(ts, nt, n));
+        }
+        snprintf(n, sizeof(n), "blk.%u.attn_norm.weight", l);
+        const float * an = (const float *) (const void *) tensor(ts, nt, n)->data;
+        snprintf(n, sizeof(n), "blk.%u.ffn_norm.weight", l);
+        const float * fn = (const float *) (const void *) tensor(ts, nt, n)->data;
+        for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+            M.layer[l].attn_norm[i] = soc_eng_nw_from_f32(an[i]);
+            M.layer[l].ffn_norm[i]  = soc_eng_nw_from_f32(fn[i]);
+            D.an[l][i]              = an[i];
+            D.fn[l][i]              = fn[i];
+        }
+    }
+    soc_eng_kv kv;
+    for (uint32_t l = 0; l < M.layers; l++) {
+        kv.k[l] = xmalloc((size_t) SOC_ENG_CTX * SOC_ENG_KV_BYTES);
+        kv.v[l] = xmalloc((size_t) SOC_ENG_CTX * SOC_ENG_KV_BYTES);
+        D.K[l]  = xmalloc(sizeof(double) * SOC_ENG_CTX * SOC_ENG_DIM);
+        D.V[l]  = xmalloc(sizeof(double) * SOC_ENG_CTX * SOC_ENG_DIM);
+    }
+    static const char * const prompts[] = { "hellaswag", "arc_easy", "ifeval" };
+    err_t lo = { 0 }, lg = { 0 }, xo = { 0 }, xg = { 0 };
+    for (int p = 0; p < 3; p++) {
+        char run[2048];
+        snprintf(run, sizeof(run), "%s/%s/%s", golden, model, prompts[p]);
+        uint32_t       tok[SOC_ENG_CTX], gen;
+        const uint32_t np = run_tokens(run, tok, SOC_ENG_CTX - 1, &gen);
+        tok[np]           = gen;
+        for (int ph = 0; ph < 2; ph++) {
+            char dir[3072];
+            snprintf(dir, sizeof(dir), "%s/%s", run, ph ? "dec0" : "pp");
+            long    nref[3] = { 0 }, nlog = 0;
+            float * lref[3];
+            for (int l = 0; l < 3; l++) {
+                char nm[32];
+                snprintf(nm, sizeof(nm), "l_out-%d", l);
+                lref[l] = load_ref(dir, nm, &nref[l]);
+            }
+            float * logit_ref = load_ref(dir, "result_output", &nlog);
+            const uint32_t first = ph ? np : 0, last = ph ? np : np - 1;
+            int32_t        logits[SOC_ENG_VOCAB], trace[SOC_ENG_MAX_LAYERS * SOC_ENG_DIM];
+            double         dl[SOC_ENG_VOCAB], dt[SOC_ENG_MAX_LAYERS * SOC_ENG_DIM];
+            for (uint32_t pos = first; pos <= last; pos++) {
+                soc_eng_forward(&M, &T, &kv, tok[pos], pos, logits, trace);
+                dforward(&D, tok[pos], pos, dl, dt);
+                /* residuals: the reference holds every token for layers 0 and 1 and only the last for layer 2 */
+                for (int l = 0; l < 3 && l < (int) M.layers; l++) {
+                    const long ntok = nref[l] / SOC_ENG_DIM, t = (long) (pos - first) - ((long) (last - first + 1) - ntok);
+                    if (!lref[l] || t < 0 || t >= ntok) {
+                        continue;
+                    }
+                    double ours[SOC_ENG_DIM], gg[SOC_ENG_DIM];
+                    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+                        ours[i] = soc_eng_x32_to_double(trace[l * SOC_ENG_DIM + i]);
+                        gg[i]   = lref[l][t * SOC_ENG_DIM + i];
+                    }
+                    err_add_d(&xo, dt + l * SOC_ENG_DIM, ours, SOC_ENG_DIM, 32);
+                    err_add_d(&xg, dt + l * SOC_ENG_DIM, gg, SOC_ENG_DIM, 32);
+                }
+            }
+            if (logit_ref && nlog == SOC_ENG_VOCAB) {
+                double ours[SOC_ENG_VOCAB], gg[SOC_ENG_VOCAB];
+                for (uint32_t i = 0; i < SOC_ENG_VOCAB; i++) {
+                    ours[i] = soc_eng_x32_to_double(logits[i]);
+                    gg[i]   = logit_ref[i];
+                }
+                err_add_d(&lo, dl, ours, SOC_ENG_VOCAB, 32);
+                err_add_d(&lg, dl, gg, SOC_ENG_VOCAB, 32);
+                const uint32_t ao = argmax_d(ours, SOC_ENG_VOCAB), ag = argmax_d(gg, SOC_ENG_VOCAB), ad = argmax_d(dl, SOC_ENG_VOCAB);
+                char           what[256];
+                snprintf(what, sizeof(what), "%s %s %s: top token ours %u, ggml %u, double %u%s", model, prompts[p],
+                         ph ? "decode" : "prompt", ao, ag, ad, ph ? "" : " (generated)");
+                printf("%s%s\n", what, ph ? "" : (ao == gen ? "" : " MISMATCH"));
+                /* the generated token after the prompt; after the decode step, the exact (double) answer */
+                check(ph ? ao == ad : ao == gen, what);
+            }
+            for (int l = 0; l < 3; l++) {
+                free(lref[l]);
+            }
+            free(logit_ref);
+        }
+    }
+    char what[128];
+    snprintf(what, sizeof(what), "%s full pass: residuals", model);
+    err_pair_report_tol(what, &xo, &xg, 1e-3);
+    snprintf(what, sizeof(what), "%s full pass: logits", model);
+    err_pair_report_tol(what, &lo, &lg, 1e-3);
+    for (uint32_t l = 0; l < M.layers; l++) {
+        free(kv.k[l]), free(kv.v[l]), free(D.K[l]), free(D.V[l]);
+        free((void *) M.layer[l].wq), free((void *) M.layer[l].wk), free((void *) M.layer[l].wv), free((void *) M.layer[l].wo);
+        free((void *) M.layer[l].wgate), free((void *) M.layer[l].wup), free((void *) M.layer[l].wdown);
+        free(D.wq[l]), free(D.wk[l]), free(D.wv[l]), free(D.wo[l]), free(D.wg[l]), free(D.wu[l]), free(D.wd[l]);
+    }
+    free((void *) M.embd), free((void *) M.wout), free(D.embd), free(D.wout);
+    for (int i = 0; i < nt; i++) {
+        free(ts[i].data);
+    }
+}
+
 int main(int argc, char ** argv) {
     if (argc != 3) {
         fprintf(stderr, "usage: %s GOLDEN_DIR MODEL_DIR\n", argv[0]);
@@ -575,6 +974,9 @@ int main(int argc, char ** argv) {
         for (int i = 0; i < nn; i++) {
             free(nw[i].data);
         }
+    }
+    for (int m = 0; m < 2; m++) {
+        full_pass(argv[1], argv[2], models[m]);
     }
     printf("%ld checks, %ld failed\nRESULT: %s\n", g_checks, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail != 0;

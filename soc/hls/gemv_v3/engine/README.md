@@ -52,7 +52,15 @@ to `output`. tiny-lm-8M has the same widths with 6 layers.
 | Sigmoid | 8,193 entries round(2^24 sigma(-16 + i 2^-8)), 24 bits, linear interpolation (one multiply, rounded once); 0 below -16, the last entry from 16 | 6 BRAM36; worst 2.3e-7 (bound 2.5e-7). Chosen over the exp2 table plus a division (worst 2.1e-5, and a divider per element) |
 | SwiGLU | g x sigma(g) x u exactly (units 2^-62), then A16, one rounding | the down projection's input |
 
-Still to decide, each with its stage test: the embedding lookup and the logits handed back to the HAL.
+| Embedding | the token's row of `token_embd`, read as a weight record of the model's format (one 176-byte Q4_0 or 320-byte Q8_0 row); element q x FP16 scale to X32, one rounding (exact unless the scale is below 2^-19) | the layer-0 input; replaces llama.cpp's CPU `get_rows` |
+| o projection input | the X32 attention output as A16 | |
+| Logits | the output projection's 4,096 results as X32 (+-4,096; observed 34); the HAL converts them for llama.cpp | |
+
+The golden model is complete: `soc_eng_forward` runs one token at one position through every layer
+(embedding, then per layer RMSNorm, q/k/v, RoPE, the KV cache write, attention, o, residual, RMSNorm,
+gate/up, SwiGLU, down, residual), then the final norm and the logits. The model is `soc_eng_model`
+(every matrix as weight records, norm weights in fixed point), the tables `soc_eng_tables`, the KV cache
+`soc_eng_kv` (per layer 512 records for K and for V).
 
 ## Results ([M], `make -C soc/golden check-engine`, 2026-11-19, `logs/golden-engine-*.log`)
 
@@ -88,5 +96,24 @@ step, as for RMSNorm). ggml computes this op in F32 (5e-8), but then quantizes i
 projection: 1.0e-2 rel RMS, the column to compare with. The sigmoid by exp2 table plus a division gave
 the same rel RMS but a worst of 9.0e-5, its own sigmoid error showing through.
 
-Broken golden models fail: RoPE on NEOX-style pairs (rel RMS 0.91), RMSNorm without its weights (1.77),
+**The full forward pass** ([M], both models): each prompt's real tokens (91, 63 and 46 of them), then the
+generated token, through `soc_eng_forward` with its own GEMVs and KV cache, against a double-precision
+forward pass of the same weights (the exact answer); ggml's reference tensors (the CPU path) against the
+same:
+
+| Full pass vs double | ours rel RMS / worst | ggml rel RMS / worst |
+| --- | ---: | ---: |
+| residual after every layer, Q8_0 model (138,240 values) | 8.1e-5 / 4.6e-4 | 1.2e-2 / 5.2e-2 |
+| logits, Q8_0 model (6 x 4,096) | 1.5e-4 / 3.5e-3 | 2.9e-2 / 2.5e-1 |
+| residual, QAT Q4_0 model | 7.4e-5 / 3.8e-4 | 1.1e-2 / 5.4e-2 |
+| logits, QAT Q4_0 model | 1.7e-4 / 9.8e-4 | 2.8e-2 / 9.8e-2 |
+
+The engine is about 170x closer to the exact model than llama.cpp's CPU path, which loses most of its
+accuracy in the Q8_0 activations. The top token agrees in all 12 cases (both models, 3 prompts, after
+the prompt and after the decode step) among ours, ggml's and the double pass, and after each prompt it is
+the token the model generated (355, 305, 1,231). The criterion: closer to exact than ggml, rel RMS below
+1e-3, and the generated token on top. `make -C soc/golden check-engine`: 39 checks in 8.7 s.
+
+Broken golden models fail: attention that leaves out the token's own position (full-pass logits 0.19),
+RoPE on NEOX-style pairs (rel RMS 0.91), RMSNorm without its weights (1.77),
 scores without 1/sqrt(48) (softmax 1.08), softmax with e^x read as 2^x (0.26), sigmoid of -g (SwiGLU 1.6).

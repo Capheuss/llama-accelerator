@@ -1,8 +1,8 @@
 /* Whole-model engine golden model (#81 Part B): accel-lm-5M / tiny-lm-8M in fixed point, bit-defined, so
  * the PL engine (soc/hls/gemv_v3/engine/) must match it bit for bit. Plain C, no ggml. Formats and the
- * reasoning for each are in soc/hls/gemv_v3/engine/README.md. Built step by step; this file holds the
- * stages done so far: the residual format X32, GEMV results into it, RMSNorm into A16, RoPE, the KV cache,
- * attention with its softmax, and SwiGLU. Still to come: the embedding lookup, the logits, the full pass. */
+ * reasoning for each are in soc/hls/gemv_v3/engine/README.md. This file holds the
+ * whole model: the residual format X32, GEMV results into it, RMSNorm into A16, RoPE, the KV cache,
+ * attention with its softmax, SwiGLU, the embedding lookup, the logits, and soc_eng_forward (one token). */
 #ifndef SOC_ENGINE_H
 #define SOC_ENGINE_H
 
@@ -64,7 +64,8 @@ void     soc_eng_rmsnorm_a16(uint32_t n, const int32_t * x, const uint32_t * w, 
 /* RoPE (llama "normal" mode: adjacent pairs) on one head-major vector of SOC_ENG_DIM X32 values, in
  * place, at position pos. The table is built once from double cos/sin of pos x 10000^(-2i/48). */
 void soc_eng_rope_table(int32_t table[SOC_ENG_CTX][SOC_ENG_PAIRS][2]);
-void soc_eng_rope(int32_t table[SOC_ENG_CTX][SOC_ENG_PAIRS][2], uint32_t pos, int32_t * x);
+/* table: the soc_eng_rope_table array, flat ([pos][pair][cos, sin]). */
+void soc_eng_rope(const int32_t * table, uint32_t pos, int32_t * x);
 
 /* ---- attention ---- */
 /* KV cache: one A16 record of SOC_ENG_DIM values per position, for K (after RoPE) and for V. */
@@ -99,6 +100,50 @@ void     soc_eng_sigmoid_table(uint32_t table[SOC_ENG_SIG_N + 1]);
 uint32_t soc_eng_sigmoid_lut(const uint32_t * sig_table, int32_t g);
 /* silu(gate) x up for n X32 pairs: g x sigma(g) x u exactly (units 2^-62), then A16, one rounding. */
 void soc_eng_swiglu_a16(uint32_t n, const int32_t * gate, const int32_t * up, const uint32_t * sig_table, uint8_t * record);
+
+/* ---- the whole model ---- */
+#define SOC_ENG_MAX_LAYERS 6u /* accel-lm-5M 3, tiny-lm-8M 6 */
+
+/* Weights as the engine reads them: every matrix as SOC_FMT_* weight records (soc_weight_record_bytes),
+ * rows in order; norm weights as SOC_ENG_NW_FRAC fixed point. token_embd uses the same records: a lookup
+ * reads one row. */
+typedef struct {
+    uint32_t        attn_norm[SOC_ENG_DIM], ffn_norm[SOC_ENG_DIM];
+    const uint8_t * wq, *wk, *wv, *wo; /* SOC_ENG_DIM x SOC_ENG_DIM */
+    const uint8_t * wgate, *wup;       /* SOC_ENG_FFN rows x SOC_ENG_DIM */
+    const uint8_t * wdown;             /* SOC_ENG_DIM rows x SOC_ENG_FFN */
+} soc_eng_layer;
+
+typedef struct {
+    uint32_t        fmt, layers;
+    soc_eng_layer   layer[SOC_ENG_MAX_LAYERS];
+    uint32_t        out_norm[SOC_ENG_DIM];
+    const uint8_t * embd; /* SOC_ENG_VOCAB rows x SOC_ENG_DIM */
+    const uint8_t * wout; /* SOC_ENG_VOCAB rows x SOC_ENG_DIM */
+} soc_eng_model;
+
+/* The tables the engine holds (built once). */
+typedef struct {
+    int32_t  rope[SOC_ENG_CTX][SOC_ENG_PAIRS][2];
+    uint32_t exp2[1u << SOC_ENG_EXP_BITS];
+    uint32_t sig[SOC_ENG_SIG_N + 1];
+} soc_eng_tables;
+void soc_eng_tables_init(soc_eng_tables * t);
+
+/* KV cache: per layer SOC_ENG_CTX records for K and for V (in DDR on the board). */
+typedef struct {
+    uint8_t * k[SOC_ENG_MAX_LAYERS];
+    uint8_t * v[SOC_ENG_MAX_LAYERS];
+} soc_eng_kv;
+
+/* Embedding: element j of a weight record row is q_j x scale (an integer times an FP16 scale), X32 by
+ * one rounding (exact unless the scale is below 2^-19). */
+void soc_eng_embed(uint32_t fmt, const uint8_t * row_record, int32_t * x);
+
+/* One token at position pos: writes K and V of every layer at pos, and the SOC_ENG_VOCAB logits as X32.
+ * trace (optional): the residual after each layer, layers x SOC_ENG_DIM. */
+void soc_eng_forward(const soc_eng_model * m, const soc_eng_tables * t, soc_eng_kv * kv, uint32_t token, uint32_t pos,
+                     int32_t * logits, int32_t * trace);
 
 #ifdef __cplusplus
 }
