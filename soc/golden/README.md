@@ -14,6 +14,7 @@ review. The register header `soc_accel_regs.h` (#9) lives here too and must matc
 | `gemv_exact.h/.c` | **v3 (#104):** exact fixed-point golden model, Q8_0 x Q8_0 and Q4_0 x Q8_0 (`soc_gemv_row_exact`, `soc_gemv_exact_job`), the provisional Q4_0 record, the SOCGEMV2 vector format |
 | `test_gemv_exact.c`, `check_exact.py`, `test_lab2_fixed.cpp` | Its test (float orders and ggml within tolerance, edge cases, job vs rows), the arbitrary-precision check of every case (Python fractions), and the bit-for-bit comparison with Lab 2 part 5's `quants_hls_fixed` in HLS C simulation |
 | `capture_vectors.cpp`, `make_prompts.py`, `make_manifest.py` | #104's vectors and whole-model reference tensors from real llama.cpp runs; `vectors-manifest.json` lists them |
+| `make_a16_vectors.c` | **#81:** A16-activation copies of #104's vectors, activations from its F32 reference tensors |
 
 ## v3: exact fixed-point golden model (#104)
 
@@ -41,6 +42,43 @@ format), 0 differ; Lab 2's `quants_hls_fixed`, 3,872 Q8_0 cases (those up to its
 fail on a broken model whose ties round down instead of to even (31 and 5 cases differ). Not run: the AArch64 build against ggml's NEON
 kernels on the board.
 
+### A16 activations: the path without a quantizer (#81)
+
+The Q4 design has no activation quantizer, and the Q8 design may skip one (#81). Their activations are
+**A16 records, provisional until #81 fixes them in INTERFACE.md:** per 32-element block one int8 exponent
+`e` (the nb exponents zero-padded to 16 bytes), then the `cols` int16 values; element = `v x 2^e`, with
+`e` in -32 .. 8 (`SOC_A16_EXP_MIN`, `SOC_A16_EXP_MAX`). `SOC_A16_RECORD_BYTES(cols)`; 592 bytes at 288
+columns. A core only shifts by the exponent, where Q8_0 needs a scale multiplier, and the engine may
+write one exponent for every block.
+
+- **Exact:** `soc_gemv_row_exact_a16` (`soc_gemv_exact_job_act` for jobs) sums in units of 2^-56 and
+  rounds once to FP32, round to nearest even, like the Q8_0 path. One term is below 2^107 and 160 below
+  2^115: a signed 116-bit accumulator for Q8_0 weights, 112 bits for Q4_0.
+- **From F32:** `soc_a16_from_f32` is the reference conversion (the HAL for standalone GEMV jobs; the
+  definition the engine's norm output matches): per block the smallest exponent at which every value
+  rounds (nearest even) into +-32767; saturation only at exponent 8; an all-zero block gets -32; a block
+  with a NaN or Inf gets exponent `0x7f`, which is out of range, so the row's result is NaN.
+- **Domain:** an exponent outside -32 .. 8 gives the quiet NaN `0x7fc00000`, as an Inf or NaN scale does.
+- **Vector files:** SOCGEMV2's former `reserved` field is `act_fmt` (0 Q8_0, 1 A16), so #104's files
+  read unchanged.
+
+`make check-exact` covers both weight formats against A16 (random rows over the exponent range and at
+its ends, int16 limits including -32768, every weight-scale extreme at the accumulator bound,
+cancellation, the domain, job vs rows) and checks `soc_a16_from_f32` against its definition from the
+outside. Results [M, x86 LRC host, GCC 8.5.0, 2026-11-18]: 46,628 rows, 0 failed; the arbitrary-precision
+check, 13,304 cases (2,732 Q8_0 x A16, 2,732 Q4_0 x A16, and the 3,920 each of before), 0 differ. Four
+broken models fail: sign dropped (4,039 failures), exponent off by one (5,178), truncation instead of
+rounding in the conversion (1), the conversion's rounding-overflow step removed (501). Logs:
+`logs/golden-exact-*.log`.
+
+**A16 vectors:** `make a16-vectors GOLDEN_OUT=<#104's vectors> A16_OUT=<dir>` writes a copy of each of
+#104's 264 matrix files with the same weights and A16 activations converted from the matrix's F32 input
+tensor (q/k/v `attn_norm`, o `kqv_out`, gate/up `ffn_norm`, down `ffn_swiglu`, output `result_norm`).
+Each file's tokens are the ones its own Q8_0 activations dequantize to within half a step, which checks
+the mapping. The CPU reference in these files is the row in double precision (no ggml kernel computes
+A16). Then every file is re-checked. [M, 2026-11-18]: 264 files, all mapped, all bit exact; 47 MB in
+`/misc/scratch/crodolph/golden-vectors-a16/`, not uploaded yet.
+
 ### Golden vectors (#104)
 
 The models are [Tractorman/accel-lm-5M-GGUF](https://huggingface.co/Tractorman/accel-lm-5M-GGUF) at
@@ -54,8 +92,8 @@ one greedy decode step, and writes:
 
 - **`<model>/<prompt>/{pp,dec0}/<weight>.bin`:** one SOCGEMV2 file per matrix and phase: the whole matrix, the real
   activations (prompt processing: the first 8 tokens, one job; decode: 1 vector), the exact golden results, and ggml's
-  CPU `vec_dot` on the same records. Every matrix of one token, both models: `accel_test --vectors <dir>` reads them
-  (Q4_0 files are skipped until a Q4_0 core exists).
+  CPU `vec_dot` on the same records. Every matrix of one token, both models: `accel_test --core <core> --vectors <dir>`
+  reads the files whose formats are the core's (Q8_0 x Q8_0 for `v2` and `q8`; the A16 cores use the A16 copies).
 - **`<model>/<prompt>/{pp,dec0}/ref/<tensor>.f32`:** ggml's F32 whole-model reference tensors per layer (`attn_norm`;
   `Qcur`, `Kcur`: `#1` projection, `#2` per head, `#3` after RoPE; `Vcur`, `Vcur#2`; `kq_soft_max`, `kqv`, `kqv_out`,
   `attn_out`, `ffn_inp`, `ffn_norm`, `ffn_gate`, `ffn_up`, `ffn_swiglu`; `ffn_out` the down projection and `ffn_out#2`

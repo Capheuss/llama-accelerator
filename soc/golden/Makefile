@@ -9,6 +9,8 @@
 #   make golden-vectors LLAMA_BUILD=<dir> MODELS="<gguf> ..." HARNESS=<dir> GOLDEN_OUT=<dir>
 #                                               #104's vectors and reference tensors from real model runs,
 #                                               checked, plus vectors-manifest.json
+#   make a16-vectors GOLDEN_OUT=<dir> A16_OUT=<dir>   #81: A16-activation copies of those vectors (inputs
+#                                               from the F32 reference tensors), re-checked
 GOLDEN_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 REPO_DIR   := $(abspath $(GOLDEN_DIR)/../..)
 
@@ -41,6 +43,7 @@ LLAMA_BUILD ?=
 MODELS      ?=
 HARNESS     ?=
 GOLDEN_OUT  ?=
+A16_OUT     ?=
 CAPTURE_PROMPTS := hellaswag arc_easy ifeval
 
 OBJS := $(BIN)/gemv_q8_0.o $(BIN)/test_gemv_q8_0.o
@@ -56,7 +59,7 @@ LDLIBS := $(GGML_BUILD)/ggml/src/libggml-cpu.a $(GGML_BUILD)/ggml/src/libggml-ba
 LINK   := $(CXX) $(SYSROOT)
 endif
 
-.PHONY: all check check-exact vectors golden-vectors clean FORCE
+.PHONY: all check check-exact vectors golden-vectors a16-vectors clean FORCE
 all: $(BIN)/test_gemv_q8_0 $(BIN)/test_gemv_exact
 
 $(BIN):
@@ -124,6 +127,15 @@ golden-vectors: $(BIN)/capture_vectors $(BIN)/test_gemv_exact
 			2> $(GOLDEN_OUT)/capture-$$(basename $$m .gguf)-$$p.log; done; done
 	$(BIN)/test_gemv_exact $$(find $(GOLDEN_OUT) -name '*.bin' | sort)
 	$(PYTHON) $(GOLDEN_DIR)/make_manifest.py $(GOLDEN_OUT) $(GOLDEN_DIR)/vectors-manifest.json
+
+$(BIN)/make_a16_vectors: $(GOLDEN_DIR)/make_a16_vectors.c $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
+
+a16-vectors: $(BIN)/make_a16_vectors $(BIN)/test_gemv_exact
+	@test -n "$(GOLDEN_OUT)" -a -n "$(A16_OUT)" || { echo "set GOLDEN_OUT=<#104's vectors> and A16_OUT=<dir>"; exit 2; }
+	set -e; for d in $$(cd $(GOLDEN_OUT) && find . -mindepth 3 -maxdepth 3 -type d \( -name pp -o -name dec0 \) | sort); do \
+		mkdir -p $(A16_OUT)/$$d; $(BIN)/make_a16_vectors $(GOLDEN_OUT)/$$d $(A16_OUT)/$$d; done
+	$(BIN)/test_gemv_exact $$(find $(A16_OUT) -name '*.bin' | sort)
 
 vectors:
 	@test -n "$(MODEL)" -a -n "$(VECTORS)" || { echo "set MODEL=<gguf> and VECTORS=<dir>"; exit 2; }
