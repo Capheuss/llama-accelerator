@@ -34,6 +34,12 @@ uint32_t soc_gemv(soc_beat_t * mem,
 
 #define SOC_GEMV_CAPS SOC_V3_MAKE_CAPS(SOC_GEMV_DESIGN, SOC_V3_MAX_VECS, SOC_V3_MAX_BLOCKS)
 
+/* Engine hooks (soc/hls/gemv_v3/engine/): load the engine's A16 vector, run one GEMV with X32 results
+ * into out[] or (to_ddr) to DDR at res_addr. Same datapath as the standalone job. */
+void a16q4_set_act(uint32_t cols, const ap_int<8> exps[SOC_V3_MAX_BLOCKS], const ap_int<16> vals[SOC_V3_MAX_COLS]);
+void a16q4_gemv(soc_beat_t * mem, uint32_t w_addr, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
+                ap_uint<32> out[SOC_V3_MAX_COLS]);
+
 /* Job checks for this design, shared by the kernel, the testbench and soc/tests/accel's stub. */
 static inline uint32_t soc_gemv_check(uint32_t rows, uint32_t cols, uint32_t vecs, uint32_t w_addr,
                                       uint32_t act_addr, uint32_t res_addr, uint32_t flags) {

@@ -19,6 +19,7 @@
 
 #include <vector>
 
+#include "engine.h"
 #include "gemv_exact.h"
 #include "gemv_q8_0.h"
 #include "soc_gemv.h"
@@ -471,6 +472,56 @@ static void round_sweep(void) {
     }
 }
 
+/* The engine's GEMV path (C simulation only until the engine is wired to the top): the hooks with X32
+ * results, into the on-chip array and to DDR, against soc_eng_x32_from_sum of the exact sum. */
+static void engine_hooks(void) {
+    static const uint32_t shapes[][2] = { { 288, 288 }, { 768, 288 }, { 288, 768 }, { 37, 288 }, { 4096, 288 }, { 1, 32 } };
+    for (const auto & sh : shapes) {
+        for (int to_ddr = 0; to_ddr < 2; to_ddr++) {
+            const uint32_t rows = sh[0], cols = sh[1];
+            if (!to_ddr && rows > SOC_V3_MAX_COLS) {
+                continue; /* the on-chip array holds the engine's vectors, at most 768 */
+            }
+            job_t j;
+            random_job(j, rows, cols, 1, 1);
+            ap_int<8>  ex[SOC_V3_MAX_BLOCKS];
+            ap_int<16> va[SOC_V3_MAX_COLS];
+            for (uint32_t b = 0; b < cols / 32; b++) {
+                ex[b] = (int8_t) j.a[b];
+            }
+            for (uint32_t c = 0; c < cols; c++) {
+                const uint8_t * p = &j.a[SOC_A16_EXP_BYTES(cols) + 2 * c];
+                va[c]             = (int16_t) (uint16_t) (p[0] | (p[1] << 8));
+            }
+            const uint32_t          w_addr = 0x1000, res_addr = 0x10;
+            const size_t            beats  = (w_addr + (size_t) rows * wrec(cols) + 15) / 16 + 64;
+            std::vector<soc_beat_t> mem(beats > SOC_GEMV_COSIM_BEATS ? beats : SOC_GEMV_COSIM_BEATS);
+            put_bytes(mem, w_addr, j.w.data(), j.w.size());
+            static ap_uint<32> out[SOC_V3_MAX_COLS];
+            a16q4_set_act(cols, ex, va);
+            a16q4_gemv(mem.data(), w_addr, rows, cols, to_ddr, res_addr, out);
+            uint32_t bad = 0;
+            for (uint32_t r = 0; r < rows; r++) {
+                int           nan;
+                const int32_t want = soc_eng_x32_from_sum(
+                    soc_gemv_row_sum_a16(SOC_FMT_Q4_0, cols, &j.w[(size_t) r * wrec(cols)], j.a.data(), &nan));
+                uint32_t got = 0;
+                if (to_ddr) {
+                    for (int b = 0; b < 4; b++) {
+                        got |= (uint32_t) get_byte(mem, res_addr + 4ull * r + b) << (8 * b);
+                    }
+                } else {
+                    got = out[r].to_uint();
+                }
+                bad += got != (uint32_t) (nan ? 0 : want);
+            }
+            char detail[96];
+            snprintf(detail, sizeof(detail), "%u of %u X32 results differ", bad, rows);
+            report(to_ddr ? "engine hook: X32 to DDR" : "engine hook: X32 to the array", rows, cols, 1, bad == 0, detail);
+        }
+    }
+}
+
 int main(int argc, char ** argv) {
     static const struct {
         const char * name;
@@ -499,6 +550,7 @@ int main(int argc, char ** argv) {
         random_job(j, 64, perf_cols, perf_vecs, 0);
         run_job("perf", j);
     } else if (!strcmp(mode, "quick")) {
+        engine_hooks();
         static const uint32_t shapes[][2] = {
             { 5, 32 }, { 3, 64 }, { 7, 288 }, { 4, 768 }, { 1, 288 }, { 9, 736 }, { 4096, 32 },
         };
@@ -523,6 +575,7 @@ int main(int argc, char ** argv) {
         }
         edge_cases();
         errors();
+        engine_hooks();
     }
     for (int i = first_file; i < argc; i++) {
         if (!load_vectors(j, argv[i])) {
