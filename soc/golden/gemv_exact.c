@@ -128,21 +128,32 @@ float soc_gemv_row_exact(uint32_t fmt, uint32_t cols, const uint8_t * w, const u
     return round_to_f32(sum, -48);
 }
 
-float soc_gemv_row_exact_a16(uint32_t fmt, uint32_t cols, const uint8_t * w, const uint8_t * a) {
+/* The exact sum of one row against an A16 record, in units of 2^-56 (engine.h declares it for the
+ * whole-model engine, which rounds it to its own fixed format instead of FP32). */
+soc_i128 soc_gemv_row_sum_a16(uint32_t fmt, uint32_t cols, const uint8_t * w, const uint8_t * a, int * nan);
+soc_i128 soc_gemv_row_sum_a16(uint32_t fmt, uint32_t cols, const uint8_t * w, const uint8_t * a, int * nan) {
     const uint32_t nb = cols / SOC_ACCEL_BLOCK;
     soc_i128       sum = 0;
+    *nan               = 0;
     for (uint32_t b = 0; b < nb; b++) {
         int      nw;
         uint32_t mw, ew;
         const int e = (int8_t) a[b];
         if (!fp16_parts(scale_at(w, b), &nw, &mw, &ew) || e < SOC_A16_EXP_MIN || e > SOC_A16_EXP_MAX) {
-            return quiet_nan();
+            *nan = 1;
+            return 0;
         }
         soc_i128 t = (soc_i128) block_dot_a16(fmt, cols, w, a, b) * (soc_i128) mw;
         t <<= ew + (uint32_t) (e - SOC_A16_EXP_MIN); /* term in units of 2^-56 */
         sum += nw ? -t : t;
     }
-    return round_to_f32(sum, A16_UNIT_LOG2);
+    return sum;
+}
+
+float soc_gemv_row_exact_a16(uint32_t fmt, uint32_t cols, const uint8_t * w, const uint8_t * a) {
+    int            nan;
+    const soc_i128 sum = soc_gemv_row_sum_a16(fmt, cols, w, a, &nan);
+    return nan ? quiet_nan() : round_to_f32(sum, A16_UNIT_LOG2);
 }
 
 float soc_gemv_row_exact_act(uint32_t fmt, uint32_t act, uint32_t cols, const uint8_t * w, const uint8_t * a) {

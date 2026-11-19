@@ -1,0 +1,84 @@
+# soc/hls/gemv_v3/engine/
+
+The whole-model engine (#81 Part B): accel-lm-5M or tiny-lm-8M, one token per job, in the PL. **One
+engine for every v3 design.** It never sees the weight format: RMSNorm, RoPE, attention over the KV
+cache, softmax, SwiGLU, the residual adds and the sequencer work on activations only. Each design
+directory (`../A16Q4/`, later `../A16Q8/` or `../A8Q8/`) supplies its GEMV core and builds its own
+bitstream; A8Q8 adds one A16 -> A8 step in front of its core. The sequencer knows the weight record size
+for addresses, nothing else.
+
+**Fixed point throughout** (decided 2026-11-19): no floating-point hardware anywhere, every format
+bit-defined by the golden model, `soc/golden/engine.{h,c}`, which the HLS engine must match bit for bit.
+Accuracy is checked against #104's whole-model reference tensors (ggml, F32), stage by stage, then by
+`benchmark.py`.
+
+## The model (GGUF header [M])
+
+Llama, 3 layers, width 288, FFN 768, 6 heads of 48 (no grouped KV), context 512, vocabulary 4,096.
+RMSNorm epsilon 1e-5 (the float 9.999999747e-06), F32 norm weights. RoPE base 10,000 over all 48
+dimensions, llama "normal" mode (adjacent pairs). `token_embd` is its own Q4_0 (or Q8_0) table, not tied
+to `output`. tiny-lm-8M has the same widths with 6 layers.
+
+## Ranges ([M], #104's reference tensors, both models, 3 prompts, prompt and decode)
+
+| Tensor | max abs | Note |
+| --- | ---: | --- |
+| residual (`ffn_inp`, `l_out`) | 1,438 | a few channels are large at every token (p99.9 1,258) |
+| `ffn_out` (down projection) | 1,281 | the source of those channels |
+| `ffn_swiglu` | 303 | heavy tail: p99.9 76 |
+| `attn_out` (o projection) | 73 | |
+| Q, K after RoPE | 19 | |
+| V, attention output | 8.8 | |
+| norm outputs | 4.1 (final 29) | the GEMV inputs, as A16 |
+| softmax | 1 | down to 1e-13 |
+| logits | 34 | |
+| norm weights | 0.04 .. 4.92 | all positive |
+
+## Formats (decided so far)
+
+| Quantity | Format | Why |
+| --- | --- | --- |
+| Residual stream, engine vectors | **X32**: int32, 19 fraction bits (+-4,096) | 1,438 with headroom; 2^-19 resolution |
+| GEMV result | the core's exact sum (units 2^-56) rounded once to X32, nearest even | the engine's counterpart of the standalone job's FP32 rounding |
+| Norm weights | 24 bits unsigned, 21 fraction bits | 0.04 .. 4.92; at most 1.2e-5 relative error |
+| 1/rms | 34 bits, 24 fraction: `r = round(sqrt(floor(n 2^86 / (sum x^2 + n eps))))` | one integer division and one integer square root, exact; relative error ~1e-7 |
+| Norm output | `x_i r w_i` exact (units 2^-64), then A16 | straight into the GEMV, one rounding |
+| RoPE | table of 512 positions x 24 frequencies, cos and sin as int18 (16 fraction bits), from double `cos`/`sin`; each rotate rounded once to X32 | 12 BRAM36; 1.5e-5 per entry |
+| KV cache | one A16 record per position for K (after RoPE) and one for V: 592 bytes each, in DDR | the GEMV input format, so the same conversion; half X32's bytes, about ggml's FP16 (576) |
+| Scores | q as A16; the exact dot product over the head (units 2^-64; a term < 2^88 for values from X32), x round(2^32/sqrt(48)), rounded once to X32 | |
+| Softmax | running maximum m; z = (m - s) x round(log2(e) 2^30), rounded to 2^-12; p = round(T[z mod 4096] x 2^-(z div 4096)), T[f] = round(2^24 x 2^(-f/4096)); p is 2^24 at the maximum | one 4,096 x 24-bit table (1 BRAM36); 2^-13 per step |
+| Weighted sum | acc_d = sum p v exactly (units 2^-56, < 2^88); R = floor((2^56 + S/2) / S) once per head; out = round(acc R 2^-69) to X32 | one division per head, not per element |
+
+Still to decide, each with its stage test: SwiGLU (a sigmoid table), the embedding lookup, and the
+logits handed back to the HAL.
+
+## Results ([M], `make -C soc/golden check-engine`, 2026-11-19, `logs/golden-engine-*.log`)
+
+Each stage is fed the reference's own input and compared with the reference's output. Relative RMS and
+the worst error per element (in units of its 32-element block's maximum); next to them, ggml's own Q8_0
+quantization of the same reference, which is what the CPU path's activations lose:
+
+| Stage (both models) | rel RMS | worst / block max | Q8_0 for comparison |
+| --- | ---: | ---: | ---: |
+| RMSNorm, layers (274,752 values) | 3.5e-5 | 3.2e-5 | 5.9e-3 / 3.9e-3 |
+| RMSNorm, output (1,728) | 3.9e-5 to 4.3e-5 | 3.0e-5 | 6.9e-3 / 3.9e-3 |
+| RoPE, Q and K (204,768 each) | 6.3e-6 | 1.5e-5 | 5.9e-3 / 3.9e-3 |
+
+The norm error is the A16 rounding itself (half a step is up to 2^-15 of the block maximum); the
+criterion is one step.
+
+**Attention** is checked against double precision from the same F32 inputs (the reference's Q and K
+after RoPE, and V, for every position), because ggml's own attention is not exact (FP16 K cache, q
+rounded to FP16): its numbers are shown against the same double reference. The KV cache is built from
+the reference's K and V; each token attends to positions 0 through its own; decode uses the prompt's
+cache plus the token's own entry. The criterion: at least as accurate as ggml, and rel RMS below 1e-4.
+
+| Attention (both models, every layer, token and prompt) | ours vs double | ggml vs double |
+| --- | ---: | ---: |
+| softmax (210,186 probabilities), rel RMS / worst of the row max | 6.1e-5 / 4.5e-4 | 3.2e-4 / 2.4e-3 |
+| output, sum p v (204,768), rel RMS / worst of the head max | 6.6e-5 / 4.0e-4 | 3.6e-4 / 2.7e-3 |
+
+Ours is about 5x closer to exact than ggml; most of what remains is the exp2 table's step (2^-13).
+
+Broken golden models fail: RoPE on NEOX-style pairs (rel RMS 0.91), RMSNorm without its weights (1.77),
+scores without 1/sqrt(48) (softmax 1.08), softmax with e^x read as 2^x (0.26).
