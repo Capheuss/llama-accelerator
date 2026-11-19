@@ -23,6 +23,7 @@
 
 #include "engine.h"
 #include "gemv_q8_0.h"
+#include "model_gguf.h"
 #include "soc_accel_v3.h"
 
 static long g_checks, g_fail;
@@ -44,211 +45,10 @@ static void check(int ok, const char * what) {
     }
 }
 
-/* ---- GGUF: the F32 tensors only ---- */
-typedef struct {
-    char     name[96];
-    uint64_t n;
-    float *  data;
-} f32_tensor;
-
-static int rd(FILE * f, void * p, size_t n) {
-    return fread(p, 1, n, f) == n;
-}
-
-static int skip_value(FILE * f, uint32_t t) {
-    static const int sz[] = { 1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8 };
-    if (t == 8) {
-        uint64_t n;
-        return rd(f, &n, 8) && fseek(f, (long) n, SEEK_CUR) == 0;
-    }
-    if (t == 9) {
-        uint32_t et;
-        uint64_t n;
-        if (!rd(f, &et, 4) || !rd(f, &n, 8)) {
-            return 0;
-        }
-        for (uint64_t i = 0; i < n; i++) {
-            if (!skip_value(f, et)) {
-                return 0;
-            }
-        }
-        return 1;
-    }
-    return t < 13 && fseek(f, sz[t], SEEK_CUR) == 0;
-}
-
-static int gguf_f32(const char * path, f32_tensor * out, int max) {
-    FILE *   f = fopen(path, "rb");
-    char     magic[4];
-    uint32_t ver;
-    uint64_t nt, nkv;
-    if (!f || !rd(f, magic, 4) || memcmp(magic, "GGUF", 4) || !rd(f, &ver, 4) || !rd(f, &nt, 8) || !rd(f, &nkv, 8)) {
-        if (f) {
-            fclose(f);
-        }
-        return -1;
-    }
-    uint32_t align = 32;
-    for (uint64_t i = 0; i < nkv; i++) {
-        uint64_t kl;
-        char     key[256] = { 0 };
-        uint32_t t;
-        if (!rd(f, &kl, 8) || kl >= sizeof(key) || !rd(f, key, kl) || !rd(f, &t, 4)) {
-            fclose(f);
-            return -1;
-        }
-        if (!strcmp(key, "general.alignment") && t == 4) {
-            rd(f, &align, 4);
-        } else if (!skip_value(f, t)) {
-            fclose(f);
-            return -1;
-        }
-    }
-    int       n = 0;
-    uint64_t *offs = xmalloc(sizeof(uint64_t) * nt);
-    for (uint64_t i = 0; i < nt; i++) {
-        uint64_t nl, dims[4] = { 1, 1, 1, 1 };
-        uint32_t nd, ty;
-        char     name[96] = { 0 };
-        if (!rd(f, &nl, 8) || nl >= sizeof(name) || !rd(f, name, nl) || !rd(f, &nd, 4) || nd > 4) {
-            fclose(f);
-            free(offs);
-            return -1;
-        }
-        for (uint32_t d = 0; d < nd; d++) {
-            rd(f, &dims[d], 8);
-        }
-        rd(f, &ty, 4);
-        rd(f, &offs[i], 8);
-        if (ty == 0 && n < max) {
-            strcpy(out[n].name, name);
-            out[n].n    = dims[0] * dims[1] * dims[2] * dims[3];
-            out[n].data = (float *) (uintptr_t) i; /* tensor index for now */
-            n++;
-        }
-    }
-    const long base = (ftell(f) + (long) align - 1) / (long) align * (long) align;
-    for (int k = 0; k < n; k++) {
-        const uint64_t idx = (uint64_t) (uintptr_t) out[k].data;
-        out[k].data        = xmalloc(sizeof(float) * out[k].n);
-        if (fseek(f, base + (long) offs[idx], SEEK_SET) || !rd(f, out[k].data, sizeof(float) * out[k].n)) {
-            fclose(f);
-            free(offs);
-            return -1;
-        }
-    }
-    free(offs);
-    fclose(f);
-    return n;
-}
-
-static const float * find(const f32_tensor * t, int n, const char * name) {
-    for (int i = 0; i < n; i++) {
-        if (!strcmp(t[i].name, name)) {
-            return t[i].data;
-        }
-    }
-    return NULL;
-}
-
-/* ---- GGUF: every tensor, raw ---- */
-typedef struct {
-    char      name[96];
-    uint32_t  type;
-    uint64_t  ne[4];
-    uint8_t * data;
-} gguf_tensor;
-
-static uint64_t tensor_bytes(const gguf_tensor * t) {
-    const uint64_t n = t->ne[0] * t->ne[1] * t->ne[2] * t->ne[3];
-    return t->type == 0 ? 4 * n : t->type == SOC_FMT_Q4_0 ? n / 32 * 18 : t->type == SOC_FMT_Q8_0 ? n / 32 * 34 : 0;
-}
-
-static int gguf_all(const char * path, gguf_tensor * out, int max) {
-    FILE *   f = fopen(path, "rb");
-    char     magic[4];
-    uint32_t ver, align = 32;
-    uint64_t nt, nkv;
-    if (!f || !rd(f, magic, 4) || memcmp(magic, "GGUF", 4) || !rd(f, &ver, 4) || !rd(f, &nt, 8) || !rd(f, &nkv, 8) ||
-        nt > (uint64_t) max) {
-        if (f) {
-            fclose(f);
-        }
-        return -1;
-    }
-    for (uint64_t i = 0; i < nkv; i++) {
-        uint64_t kl;
-        char     key[256] = { 0 };
-        uint32_t t;
-        if (!rd(f, &kl, 8) || kl >= sizeof(key) || !rd(f, key, kl) || !rd(f, &t, 4)) {
-            fclose(f);
-            return -1;
-        }
-        if (!strcmp(key, "general.alignment") && t == 4) {
-            rd(f, &align, 4);
-        } else if (!skip_value(f, t)) {
-            fclose(f);
-            return -1;
-        }
-    }
-    uint64_t * offs = xmalloc(sizeof(uint64_t) * nt);
-    for (uint64_t i = 0; i < nt; i++) {
-        uint64_t nl;
-        uint32_t nd;
-        memset(&out[i], 0, sizeof(out[i]));
-        out[i].ne[0] = out[i].ne[1] = out[i].ne[2] = out[i].ne[3] = 1;
-        if (!rd(f, &nl, 8) || nl >= sizeof(out[i].name) || !rd(f, out[i].name, nl) || !rd(f, &nd, 4) || nd > 4) {
-            fclose(f);
-            free(offs);
-            return -1;
-        }
-        for (uint32_t d = 0; d < nd; d++) {
-            rd(f, &out[i].ne[d], 8);
-        }
-        rd(f, &out[i].type, 4);
-        rd(f, &offs[i], 8);
-    }
-    const long base = (ftell(f) + (long) align - 1) / (long) align * (long) align;
-    for (uint64_t i = 0; i < nt; i++) {
-        const uint64_t nb = tensor_bytes(&out[i]);
-        out[i].data       = xmalloc(nb);
-        if (!nb || fseek(f, base + (long) offs[i], SEEK_SET) || !rd(f, out[i].data, nb)) {
-            fclose(f);
-            free(offs);
-            return -1;
-        }
-    }
-    free(offs);
-    fclose(f);
-    return (int) nt;
-}
-
-static const gguf_tensor * tensor(const gguf_tensor * t, int n, const char * name) {
-    for (int i = 0; i < n; i++) {
-        if (!strcmp(t[i].name, name)) {
-            return &t[i];
-        }
-    }
-    return NULL;
-}
-
-/* A ggml matrix (ne0 = cols, ne1 = rows) as weight records of its own format. */
-static uint8_t * pack_matrix(const gguf_tensor * t) {
-    const uint32_t cols = (uint32_t) t->ne[0], rows = (uint32_t) t->ne[1], nb = cols / 32;
-    const size_t   wb   = soc_weight_record_bytes(t->type, cols);
-    uint8_t *      rec  = xmalloc(wb * rows);
-    for (uint32_t r = 0; r < rows; r++) {
-        if (t->type == SOC_FMT_Q4_0) {
-            soc_q4_0_pack_row(cols, (const soc_q4_0_block *) (const void *) (t->data + (size_t) r * nb * 18), rec + r * wb);
-        } else {
-            soc_gemv_pack_row(cols, (const soc_q8_0_block *) (const void *) (t->data + (size_t) r * nb * 34), rec + r * wb);
-        }
-    }
-    return rec;
-}
+/* GGUF reading and packing: model_gguf.h. */
 
 /* A matrix as doubles, rows x cols, dequantized exactly. */
-static double * dequant_matrix(const gguf_tensor * t) {
+static double * dequant_matrix(const soc_gguf_tensor * t) {
     const uint32_t cols = (uint32_t) t->ne[0], rows = (uint32_t) t->ne[1], nb = cols / 32;
     double *       w    = xmalloc(sizeof(double) * rows * cols);
     for (uint32_t r = 0; r < rows; r++) {
@@ -277,7 +77,7 @@ static float * load_ref(const char * dir, const char * name, long * count) {
     const long bytes = ftell(f);
     fseek(f, 0, SEEK_SET);
     float * d = xmalloc((size_t) bytes);
-    *count    = rd(f, d, (size_t) bytes) ? bytes / 4 : 0;
+    *count    = fread(d, 1, (size_t) bytes, f) == (size_t) bytes ? bytes / 4 : 0;
     fclose(f);
     return d;
 }
@@ -756,8 +556,8 @@ static uint32_t run_tokens(const char * run_dir, uint32_t * tok, uint32_t max, u
 static void full_pass(const char * golden, const char * model_dir, const char * model) {
     char path[4096];
     snprintf(path, sizeof(path), "%s/%s.gguf", model_dir, model);
-    static gguf_tensor ts[64];
-    const int          nt = gguf_all(path, ts, 64);
+    static soc_gguf_tensor ts[64];
+    const int              nt = soc_gguf_load(path, ts, 64);
     if (nt <= 0) {
         printf("FAIL cannot read %s\n", path);
         g_fail++;
@@ -769,13 +569,13 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
     soc_eng_tables_init(&T);
     memset(&M, 0, sizeof(M));
     memset(&D, 0, sizeof(D));
-    const gguf_tensor * embd = tensor(ts, nt, "token_embd.weight");
+    const soc_gguf_tensor * embd = soc_gguf_find(ts, nt, "token_embd.weight");
     M.fmt                    = embd->type;
-    M.embd                   = pack_matrix(embd);
-    M.wout                   = pack_matrix(tensor(ts, nt, "output.weight"));
+    M.embd                   = soc_gguf_pack_matrix(embd);
+    M.wout                   = soc_gguf_pack_matrix(soc_gguf_find(ts, nt, "output.weight"));
     D.embd                   = dequant_matrix(embd);
-    D.wout                   = dequant_matrix(tensor(ts, nt, "output.weight"));
-    const float * on         = (const float *) (const void *) tensor(ts, nt, "output_norm.weight")->data;
+    D.wout                   = dequant_matrix(soc_gguf_find(ts, nt, "output.weight"));
+    const float * on         = (const float *) (const void *) soc_gguf_find(ts, nt, "output_norm.weight")->data;
     for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
         M.out_norm[i] = soc_eng_nw_from_f32(on[i]);
         D.on[i]       = on[i];
@@ -783,7 +583,7 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
     for (uint32_t l = 0; l < SOC_ENG_MAX_LAYERS; l++) {
         char n[64];
         snprintf(n, sizeof(n), "blk.%u.attn_q.weight", l);
-        if (!tensor(ts, nt, n)) {
+        if (!soc_gguf_find(ts, nt, n)) {
             break;
         }
         M.layers = D.layers = l + 1;
@@ -793,13 +593,13 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
         double **                 dp[]   = { &D.wq[l], &D.wk[l], &D.wv[l], &D.wo[l], &D.wg[l], &D.wu[l], &D.wd[l] };
         for (int k = 0; k < 7; k++) {
             snprintf(n, sizeof(n), "blk.%u.%s.weight", l, mats[k]);
-            *mp[k] = pack_matrix(tensor(ts, nt, n));
-            *dp[k] = dequant_matrix(tensor(ts, nt, n));
+            *mp[k] = soc_gguf_pack_matrix(soc_gguf_find(ts, nt, n));
+            *dp[k] = dequant_matrix(soc_gguf_find(ts, nt, n));
         }
         snprintf(n, sizeof(n), "blk.%u.attn_norm.weight", l);
-        const float * an = (const float *) (const void *) tensor(ts, nt, n)->data;
+        const float * an = (const float *) (const void *) soc_gguf_find(ts, nt, n)->data;
         snprintf(n, sizeof(n), "blk.%u.ffn_norm.weight", l);
-        const float * fn = (const float *) (const void *) tensor(ts, nt, n)->data;
+        const float * fn = (const float *) (const void *) soc_gguf_find(ts, nt, n)->data;
         for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
             M.layer[l].attn_norm[i] = soc_eng_nw_from_f32(an[i]);
             M.layer[l].ffn_norm[i]  = soc_eng_nw_from_f32(fn[i]);
@@ -952,9 +752,7 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
         free(D.wq[l]), free(D.wk[l]), free(D.wv[l]), free(D.wo[l]), free(D.wg[l]), free(D.wu[l]), free(D.wd[l]);
     }
     free((void *) M.embd), free((void *) M.wout), free(D.embd), free(D.wout), free(image);
-    for (int i = 0; i < nt; i++) {
-        free(ts[i].data);
-    }
+    soc_gguf_free(ts, nt);
 }
 
 int main(int argc, char ** argv) {
@@ -987,9 +785,9 @@ int main(int argc, char ** argv) {
     static const char * const prompts[] = { "hellaswag", "arc_easy", "ifeval" };
     for (int m = 0; m < 2; m++) {
         char       path[4096];
-        f32_tensor nw[16];
+        static soc_gguf_tensor nw[64];
         snprintf(path, sizeof(path), "%s/%s.gguf", argv[2], models[m]);
-        const int nn = gguf_f32(path, nw, 16);
+        const int nn = soc_gguf_load(path, nw, 64);
         if (nn < 7) {
             printf("FAIL cannot read the norm weights of %s\n", path);
             g_fail++;
@@ -1010,12 +808,12 @@ int main(int argc, char ** argv) {
                         snprintf(in, sizeof(in), "l_out-%d", l - 1);
                         snprintf(out, sizeof(out), "attn_norm-%d", l);
                         snprintf(wn, sizeof(wn), "blk.%d.attn_norm.weight", l);
-                        stage_norm(&norm, dir, in, out, find(nw, nn, wn));
+                        stage_norm(&norm, dir, in, out, soc_gguf_f32(nw, nn, wn));
                     }
                     snprintf(in, sizeof(in), "ffn_inp-%d", l);
                     snprintf(out, sizeof(out), "ffn_norm-%d", l);
                     snprintf(wn, sizeof(wn), "blk.%d.ffn_norm.weight", l);
-                    stage_norm(&norm, dir, in, out, find(nw, nn, wn));
+                    stage_norm(&norm, dir, in, out, soc_gguf_f32(nw, nn, wn));
                     snprintf(in, sizeof(in), "Qcur-%d#2", l);
                     snprintf(out, sizeof(out), "Qcur-%d#3", l);
                     stage_rope(&rq, table, dir, in, out, ph ? np : 0);
@@ -1027,7 +825,7 @@ int main(int argc, char ** argv) {
                     stage_attention(&apo, &apg, &aoo, &aog, exp2_table, dir, ph ? pp_dir : NULL, l);
                     stage_swiglu(&swl, sig_table, dir, l);
                 }
-                stage_norm(&fnorm, dir, "l_out-2", "result_norm", find(nw, nn, "output_norm.weight"));
+                stage_norm(&fnorm, dir, "l_out-2", "result_norm", soc_gguf_f32(nw, nn, "output_norm.weight"));
             }
         }
         /* Criteria. Norm: the output is A16, whose rounding alone is up to half a step, 2^-15 of the block's
@@ -1048,9 +846,7 @@ int main(int argc, char ** argv) {
         err_pair_report(what, &aoo, &aog);
         snprintf(what, sizeof(what), "%s SwiGLU", models[m]);
         err_report(what, &swl, 1e-4, ldexp(1.0, -14));
-        for (int i = 0; i < nn; i++) {
-            free(nw[i].data);
-        }
+        soc_gguf_free(nw, nn);
     }
     for (int m = 0; m < 2; m++) {
         full_pass(argv[1], argv[2], models[m]);

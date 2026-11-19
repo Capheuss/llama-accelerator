@@ -20,6 +20,8 @@
  */
 #include "soc_gemv.h"
 
+#include "engine_core.h"
+
 #include <hls_stream.h>
 
 #define NVEC        SOC_V3_MAX_VECS
@@ -399,10 +401,20 @@ static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t vecs
 static soc_beat_t act_v[NVEC][4][MAX_BLOCKS];
 static ap_int<8>  act_e[NVEC][MAX_BLOCKS];
 
-/* Engine hooks (soc/hls/gemv_v3/engine/): the engine's A16 vector into the buffer, and one GEMV of rows x
- * cols records at byte address w_addr: X32 into out (to_ddr false) or X32 to DDR at res_addr (the
- * logits). */
-void a16q4_set_act(uint32_t cols, const ap_int<8> exps[MAX_BLOCKS], const ap_int<16> vals[SOC_V3_MAX_COLS]) {
+/* The engine's hooks (soc/hls/gemv_v3/engine/engine_core.h) for this design. */
+uint32_t core_design(void) {
+    return SOC_V3_DESIGN_A16Q4;
+}
+
+uint32_t core_fmt(void) {
+    return SOC_FMT_Q4_0;
+}
+
+uint32_t core_record_bytes(uint32_t cols) {
+    return SOC_Q4_0_RECORD_BYTES(cols);
+}
+
+void core_set_act(uint32_t cols, const ap_int<8> exps[MAX_BLOCKS], const ap_int<16> vals[SOC_V3_MAX_COLS]) {
 SET_ACT:
     for (uint32_t q = 0; q < 4 * (cols / SOC_ACCEL_BLOCK); q++) {
 #pragma HLS PIPELINE II = 1
@@ -419,10 +431,41 @@ SET_ACT:
     }
 }
 
-void a16q4_gemv(soc_beat_t * mem, uint32_t w_addr, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
-                ap_uint<32> out[SOC_V3_MAX_COLS]) {
+void core_gemv(soc_beat_t * mem, uint32_t w_addr, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
+               ap_uint<32> out[SOC_V3_MAX_COLS]) {
     run_rows(mem, rows, cols / SOC_ACCEL_BLOCK, 1, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES,
              SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES, act_v, act_e, true, !to_ddr, out);
+}
+
+/* One Q4_0 record of 288 columns (2 scale beats, 9 value beats) to X32: element j = (nibble - 8) x m x
+ * 2^(e - 24), rounded once to 2^-19 (soc_eng_embed). */
+void core_embed(soc_beat_t * mem, uint32_t row_addr, ap_int<32> x[SOC_V3_DIM]) {
+    const uint32_t base = row_addr / BEAT_BYTES, sbeats = SOC_ACCEL_SCALE_BYTES(SOC_V3_DIM) / BEAT_BYTES;
+    soc_beat_t     sc[SOC_ACCEL_SCALE_BYTES(SOC_V3_DIM) / BEAT_BYTES];
+    for (uint32_t i = 0; i < sbeats; i++) {
+        sc[i] = mem[base + i];
+    }
+EMBED:
+    for (uint32_t b = 0; b < SOC_V3_DIM / SOC_ACCEL_BLOCK; b++) {
+#pragma HLS PIPELINE II = 1
+        const soc_beat_t  vb = mem[base + sbeats + b];
+        const ap_uint<16> h  = sc[b / SCALES_PER_BEAT](16 * (b % SCALES_PER_BEAT) + 15, 16 * (b % SCALES_PER_BEAT));
+        const wscale_t    ws = decode_scale(h);
+        for (int j = 0; j < 32; j++) {
+#pragma HLS UNROLL
+            const ap_uint<4> nib = j < 16 ? vb(8 * j + 3, 8 * j) : vb(8 * (j - 16) + 7, 8 * (j - 16) + 4);
+            const ap_int<5>  q   = ap_int<5>(nib) - 8;
+            ap_int<17>       v   = q * ap_int<12>(ws.m); /* |v| <= 8 x 2047 */
+            if (ws.neg) {
+                v = -v;
+            }
+            const ap_int<48> t   = ap_int<48>(v) << ws.e;    /* value x 2^24 */
+            const ap_int<48> fl  = t >> 5;                   /* to 2^-19, floor */
+            const ap_uint<5> rem = ap_uint<5>(t(4, 0));
+            const bool       up  = rem > 16 || (rem == 16 && fl[0]);
+            x[32 * b + j]        = ap_int<32>(fl + (up ? 1 : 0));
+        }
+    }
 }
 
 uint32_t soc_gemv(soc_beat_t * mem,
@@ -447,6 +490,11 @@ uint32_t soc_gemv(soc_beat_t * mem,
     (void) ct_len;
     *hw_version = SOC_V3_VERSION;
     *hw_caps    = SOC_GEMV_CAPS;
+
+    if (flags & SOC_V3_FLAG_TOKEN) { /* the token job: ROWS token, COLS position, W image, ACT KV, RES logits */
+        const uint32_t terr = soc_v3_check_token(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
+        return terr != SOC_ACCEL_OK ? terr : soc_engine_token(mem, rows, cols, w_addr, act_addr, res_addr);
+    }
 
     const uint32_t err = soc_gemv_check(rows, cols, vecs, w_addr, act_addr, res_addr, flags);
     if (err != SOC_ACCEL_OK || rows == 0) {

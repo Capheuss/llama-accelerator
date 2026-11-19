@@ -76,10 +76,23 @@ else
 $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(ACCEL_DIR)/accel_core.h $(GEMV)/soc_gemv.h | $(BIN)
 	$(CXX) $(CXXFLAGS) -ffp-contract=off -I$(ACCEL_DIR) -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -DACCEL_STUB_CORE='"$(CORE)"' -c $< -o $@
 
-$(BIN)/soc_gemv.o: $(GEMV)/soc_gemv.cpp $(GEMV)/soc_gemv.h | $(BIN)
-	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
+# A v3 kernel brings the shared engine (soc/hls/gemv_v3/engine/) and its generated ROM tables.
+ENGINE_SRC := $(wildcard $(GEMV)/../engine/engine.cpp)
+ENGINE_OBJ := $(if $(ENGINE_SRC),$(BIN)/engine_hls.o $(BIN)/engine.o)
+$(BIN)/engine.o: $(GOLDEN)/engine.c $(GOLDEN)/engine.h | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
-$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
+$(BIN)/engine_tables.h: $(GEMV)/../engine/gen_tables.c $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $(BIN)/gen_tables
+	$(BIN)/gen_tables $@
+
+$(BIN)/engine_hls.o: $(GEMV)/../engine/engine.cpp $(BIN)/engine_tables.h | $(BIN)
+	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) -I$(GEMV)/../engine -I$(BIN) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
+
+$(BIN)/soc_gemv.o: $(GEMV)/soc_gemv.cpp $(GEMV)/soc_gemv.h | $(BIN)
+	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) $(if $(ENGINE_SRC),-I$(GEMV)/../engine) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
+
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(ENGINE_OBJ) $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
 	$(CXX) $^ -lm -o $@
 
 check: $(BIN)/accel_test

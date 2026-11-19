@@ -136,8 +136,11 @@ golden-vectors: $(BIN)/capture_vectors $(BIN)/test_gemv_exact
 $(BIN)/engine.o: $(GOLDEN_DIR)/engine.c $(GOLDEN_DIR)/engine.h $(GOLDEN_DIR)/gemv_exact.h $(GOLDEN_DIR)/soc_accel_regs.h $(BIN)/config.stamp | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
-$(BIN)/test_engine: $(GOLDEN_DIR)/test_engine.c $(GOLDEN_DIR)/engine.h $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
-	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
+$(BIN)/model_gguf.o: $(GOLDEN_DIR)/model_gguf.c $(GOLDEN_DIR)/model_gguf.h $(GOLDEN_DIR)/engine.h $(BIN)/config.stamp | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
+
+$(BIN)/test_engine: $(GOLDEN_DIR)/test_engine.c $(GOLDEN_DIR)/engine.h $(GOLDEN_DIR)/model_gguf.h $(BIN)/engine.o $(BIN)/model_gguf.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/model_gguf.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
 
 check-engine: $(BIN)/test_engine
 	@test -n "$(GOLDEN_OUT)" -a -n "$(MODEL_DIR)" || { echo "set GOLDEN_OUT=<#104's vectors> and MODEL_DIR=<gguf dir>"; exit 2; }

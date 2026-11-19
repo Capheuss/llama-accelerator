@@ -96,7 +96,7 @@ step, as for RMSNorm). ggml computes this op in F32 (5e-8), but then quantizes i
 projection: 1.0e-2 rel RMS, the column to compare with. The sigmoid by exp2 table plus a division gave
 the same rel RMS but a worst of 9.0e-5, its own sigmoid error showing through.
 
-**The full forward pass** ([M], both models): each prompt's real tokens (91, 63 and 46 of them), then the
+**The full forward pass** ([M], both models): each prompt's real tokens (91, 117 and 26 of them), then the
 generated token, through `soc_eng_forward` with its own GEMVs and KV cache, against a double-precision
 forward pass of the same weights (the exact answer); ggml's reference tensors (the CPU path) against the
 same:
@@ -117,3 +117,26 @@ the token the model generated (355, 305, 1,231). The criterion: closer to exact 
 Broken golden models fail: attention that leaves out the token's own position (full-pass logits 0.19),
 RoPE on NEOX-style pairs (rel RMS 0.91), RMSNorm without its weights (1.77),
 scores without 1/sqrt(48) (softmax 1.08), softmax with e^x read as 2^x (0.26), sigmoid of -g (SwiGLU 1.6).
+
+## The HLS engine
+
+| File | What |
+| --- | --- |
+| `engine_core.h` | the four hooks a design supplies (load an A16 vector, one GEMV with X32 results into an array or to DDR, decode an embedding row, its record size) and `soc_engine_token` |
+| `engine.cpp` | the token job: header checks, embedding, per layer RMSNorm (bit-serial division and square root), q/k/v, RoPE, the KV writes, attention, o, residual, RMSNorm, gate/up, SwiGLU, down, residual; final norm and logits. Mirrors `soc_eng_forward` step for step |
+| `gen_tables.c` | writes the RoPE, exp2 and sigmoid ROMs (`engine_tables.h`) from the golden model's own table functions, at build time |
+| `tb_engine.cpp`, `Makefile` | C simulation: a model image built from the GGUF (`soc/golden/model_gguf.h`, `soc_eng_build_image`), real prompt tokens through `soc_engine_token` and `soc_eng_forward`, every token's logits and K and V records bit exact; header corruptions give `ERR_MODEL` |
+
+The design's top level (`../A16Q4/soc_gemv.cpp`) runs the token job when `FLAGS` has `SOC_V3_FLAG_TOKEN`
+(after `soc_v3_check_token`), and reports `HW_CAPS.ENGINE`. Its GEMVs are the core's one `run_rows`
+instance, shared with the standalone job.
+
+```sh
+make -C soc/hls/gemv_v3/engine MODEL=<dir>/accel-lm-5M-QAT-Q4_0.gguf RUN=<#104's vectors>/accel-lm-5M-QAT-Q4_0/hellaswag N=91
+```
+
+**C simulation** [M, 2026-11-19, `logs/engine-csim-*.log`]: with A16Q4, every token of #104's three
+prompts, 91 (HellaSwag), 117 (ARC-Easy) and 26 (IFEval), bit exact with `soc_eng_forward` in all 4,096
+logits and every K and V record, attention out to 117 positions; 7 header corruptions each give
+`ERR_MODEL` and write nothing. A16Q4's own testbench adds the token job's register checks (10 cases).
+Synthesis, co-simulation and the board are next.
