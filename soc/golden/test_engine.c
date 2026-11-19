@@ -15,6 +15,7 @@
  * quantization of the reference (what the CPU path's activations lose), as a yardstick. */
 #define _POSIX_C_SOURCE 200809L
 #include <dirent.h>
+#include <stddef.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -806,6 +807,70 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
             D.fn[l][i]              = fn[i];
         }
     }
+    /* The pass runs from the model image (INTERFACE.md 11.6), built and parsed as the HAL and the engine do. */
+    const uint32_t design = M.fmt == SOC_FMT_Q4_0 ? SOC_V3_DESIGN_A16Q4 : SOC_V3_DESIGN_A16Q8;
+    const size_t   isz    = soc_eng_image_bytes(M.fmt, M.layers, SOC_ENG_VOCAB);
+    uint8_t *      image  = xmalloc(isz);
+    static soc_eng_model MI;
+    uint32_t       vocab  = 0;
+    {
+        char what[160];
+        snprintf(what, sizeof(what), "%s model image: %zu bytes, built and parsed", model, isz);
+        check(soc_eng_build_image(&M, design, SOC_ENG_VOCAB, image, isz) == isz &&
+                  soc_eng_parse_image(image, isz, design, &MI, &vocab) == SOC_ACCEL_OK && vocab == SOC_ENG_VOCAB &&
+                  MI.layers == M.layers && !memcmp(MI.out_norm, M.out_norm, sizeof(M.out_norm)) &&
+                  !memcmp(MI.layer[0].attn_norm, M.layer[0].attn_norm, sizeof(M.layer[0].attn_norm)),
+              what);
+        printf("%s\n", what);
+        /* every header check: each corruption alone must give ERR_MODEL */
+        static const struct {
+            size_t   off;
+            uint32_t val;
+            const char * what;
+        } bad[] = {
+            { 0, 0x4C444F4Du, "magic" },
+            { offsetof(soc_v3_model_header, version), 2, "version" },
+            { offsetof(soc_v3_model_header, design), 3, "design" },
+            { offsetof(soc_v3_model_header, fmt), 0, "fmt" },
+            { offsetof(soc_v3_model_header, layers), 0, "layers 0" },
+            { offsetof(soc_v3_model_header, layers), SOC_V3_MAX_LAYERS + 1, "layers 7" },
+            { offsetof(soc_v3_model_header, dim), 256, "dim" },
+            { offsetof(soc_v3_model_header, ffn), 512, "ffn" },
+            { offsetof(soc_v3_model_header, heads), 8, "heads" },
+            { offsetof(soc_v3_model_header, head), 32, "head" },
+            { offsetof(soc_v3_model_header, ctx), 1024, "ctx" },
+            { offsetof(soc_v3_model_header, vocab), SOC_V3_VOCAB + 1, "vocab" },
+            { offsetof(soc_v3_model_header, eps_u38), 1, "eps" },
+            { offsetof(soc_v3_model_header, image_bytes), 0xFFFFFFF0u, "image_bytes past the buffer" },
+            { offsetof(soc_v3_model_header, wout), 8, "wout inside the header" },
+            { offsetof(soc_v3_model_header, layer) + 4 * SOC_V3_WQ, 0x10008u, "wq unaligned" },
+            { offsetof(soc_v3_model_header, layer) + 4 * SOC_V3_WDOWN, 0xFFFFFF00u, "wdown outside the image" },
+            { offsetof(soc_v3_model_header, layer) + 4 * (SOC_V3_LAYER_BLOCKS * (SOC_V3_MAX_LAYERS - 1)), 512, "an unused layer's offset" },
+            { offsetof(soc_v3_model_header, reserved), 1, "reserved" },
+        };
+        int all = 1;
+        for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+            uint8_t saved[4];
+            memcpy(saved, image + bad[i].off, 4);
+            memcpy(image + bad[i].off, &bad[i].val, 4);
+            soc_eng_model junk;
+            uint32_t      vj;
+            const uint32_t rc = soc_eng_parse_image(image, isz, design, &junk, &vj);
+            if (rc != SOC_ACCEL_ERR_MODEL) {
+                printf("FAIL header check: %s gave %u\n", bad[i].what, rc);
+                all = 0;
+            }
+            memcpy(image + bad[i].off, saved, 4);
+        }
+        soc_eng_model junk;
+        uint32_t      vj;
+        all &= soc_eng_parse_image(image, isz - 1, design, &junk, &vj) == SOC_ACCEL_ERR_MODEL; /* buffer shorter than image */
+        all &= soc_eng_parse_image(image, isz, design == SOC_V3_DESIGN_A16Q4 ? SOC_V3_DESIGN_A16Q8 : SOC_V3_DESIGN_A16Q4,
+                                   &junk, &vj) == SOC_ACCEL_ERR_MODEL; /* the other design's core */
+        snprintf(what, sizeof(what), "%s model image: 21 corrupted headers each give ERR_MODEL", model);
+        check(all && soc_eng_parse_image(image, isz, design, &junk, &vj) == SOC_ACCEL_OK, what);
+        printf("%s\n", what);
+    }
     soc_eng_kv kv;
     for (uint32_t l = 0; l < M.layers; l++) {
         kv.k[l] = xmalloc((size_t) SOC_ENG_CTX * SOC_ENG_KV_BYTES);
@@ -836,7 +901,7 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
             int32_t        logits[SOC_ENG_VOCAB], trace[SOC_ENG_MAX_LAYERS * SOC_ENG_DIM];
             double         dl[SOC_ENG_VOCAB], dt[SOC_ENG_MAX_LAYERS * SOC_ENG_DIM];
             for (uint32_t pos = first; pos <= last; pos++) {
-                soc_eng_forward(&M, &T, &kv, tok[pos], pos, logits, trace);
+                soc_eng_forward(&MI, &T, &kv, tok[pos], pos, logits, trace);
                 dforward(&D, tok[pos], pos, dl, dt);
                 /* residuals: the reference holds every token for layers 0 and 1 and only the last for layer 2 */
                 for (int l = 0; l < 3 && l < (int) M.layers; l++) {
@@ -886,7 +951,7 @@ static void full_pass(const char * golden, const char * model_dir, const char * 
         free((void *) M.layer[l].wgate), free((void *) M.layer[l].wup), free((void *) M.layer[l].wdown);
         free(D.wq[l]), free(D.wk[l]), free(D.wv[l]), free(D.wo[l]), free(D.wg[l]), free(D.wu[l]), free(D.wd[l]);
     }
-    free((void *) M.embd), free((void *) M.wout), free(D.embd), free(D.wout);
+    free((void *) M.embd), free((void *) M.wout), free(D.embd), free(D.wout), free(image);
     for (int i = 0; i < nt; i++) {
         free(ts[i].data);
     }
