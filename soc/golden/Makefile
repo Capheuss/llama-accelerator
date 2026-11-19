@@ -9,6 +9,8 @@
 #   make golden-vectors LLAMA_BUILD=<dir> MODELS="<gguf> ..." HARNESS=<dir> GOLDEN_OUT=<dir>
 #                                               #104's vectors and reference tensors from real model runs,
 #                                               checked, plus vectors-manifest.json
+#   make check-engine GOLDEN_OUT=<#104's vectors> MODEL_DIR=<gguf dir>   #81 Part B: the engine golden model's
+#                                               stages against #104's whole-model reference tensors
 #   make a16-vectors GOLDEN_OUT=<dir> [A16_OUT=<dir>]   #81: A16-activation copies of those vectors (inputs
 #                                               from the F32 reference tensors), re-checked; A16_OUT
 #                                               defaults to soc/golden/vectors-a16 (git-ignored)
@@ -46,6 +48,7 @@ HARNESS     ?=
 GOLDEN_OUT  ?=
 # A16 vectors go next to the golden model by default; *.bin is git-ignored, so they are never committed.
 A16_OUT     ?= $(GOLDEN_DIR)/vectors-a16
+MODEL_DIR   ?=
 CAPTURE_PROMPTS := hellaswag arc_easy ifeval
 
 OBJS := $(BIN)/gemv_q8_0.o $(BIN)/test_gemv_q8_0.o
@@ -61,7 +64,7 @@ LDLIBS := $(GGML_BUILD)/ggml/src/libggml-cpu.a $(GGML_BUILD)/ggml/src/libggml-ba
 LINK   := $(CXX) $(SYSROOT)
 endif
 
-.PHONY: all check check-exact vectors golden-vectors a16-vectors clean FORCE
+.PHONY: all check check-exact check-engine vectors golden-vectors a16-vectors clean FORCE
 all: $(BIN)/test_gemv_q8_0 $(BIN)/test_gemv_exact
 
 $(BIN):
@@ -129,6 +132,16 @@ golden-vectors: $(BIN)/capture_vectors $(BIN)/test_gemv_exact
 			2> $(GOLDEN_OUT)/capture-$$(basename $$m .gguf)-$$p.log; done; done
 	$(BIN)/test_gemv_exact $$(find $(GOLDEN_OUT) -name '*.bin' | sort)
 	$(PYTHON) $(GOLDEN_DIR)/make_manifest.py $(GOLDEN_OUT) $(GOLDEN_DIR)/vectors-manifest.json
+
+$(BIN)/engine.o: $(GOLDEN_DIR)/engine.c $(GOLDEN_DIR)/engine.h $(GOLDEN_DIR)/gemv_exact.h $(GOLDEN_DIR)/soc_accel_regs.h $(BIN)/config.stamp | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
+
+$(BIN)/test_engine: $(GOLDEN_DIR)/test_engine.c $(GOLDEN_DIR)/engine.h $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
+
+check-engine: $(BIN)/test_engine
+	@test -n "$(GOLDEN_OUT)" -a -n "$(MODEL_DIR)" || { echo "set GOLDEN_OUT=<#104's vectors> and MODEL_DIR=<gguf dir>"; exit 2; }
+	$(BIN)/test_engine $(GOLDEN_OUT) $(MODEL_DIR)
 
 $(BIN)/make_a16_vectors: $(GOLDEN_DIR)/make_a16_vectors.c $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
