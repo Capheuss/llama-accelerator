@@ -1,12 +1,12 @@
 name:        llama_accel_v3_A16Q4
-built:       2026-11-19T09:30:32Z on koopa.ece.utexas.edu, Vivado 2022.2
-commit:      683dfebada11158281cc6b208b5d1a436e23cd4b
+built:       2026-11-19T17:56:48Z on koopa.ece.utexas.edu, Vivado 2022.2
+commit:      eaae1662025cbd868b27965a72d4bf42c3697f59
 ip:          ece382m:soc:soc_gemv:3.0
-ip_repo:     /misc/scratch/crodolph/soc-design/hls-gemv-v3-A16Q4-clean/soc_gemv/solution1/impl/ip
+ip_repo:     /misc/scratch/crodolph/soc-design/hls-gemv-v3-A16Q4-engine/soc_gemv/solution1/impl/ip
 hls_clock:   4 ns (clk_period in the IP's component.xml)
 pl_clk0:     requested 250 MHz, actual 250.000000 MHz
 register:    0xA0000000, 64K
 masters:     m_axi_gmem -> S_AXI_HP1_FPD (direct, no SmartConnect)
-timing:      WNS 0.324006 ns, WHS 0.011516 ns, TPWS 0.000000 ns: met
-bit sha256:  3a4f8aad2e417eefabb4310bb8f33bbfafafcf023348ca4ba826bbd6b3fc01c3
-hwh sha256:  f8af41111ba72053b0085fcc45cff3d3aaeec5a3901980e924d3c5cbcacfc15b
+timing:      WNS 0.209549 ns, WHS 0.016245 ns, TPWS 0.000000 ns: met
+bit sha256:  7fe2ac67fe325d099a3115ee0ebe996f463443969bad46734ccf1fb1b1e3bdb4
+hwh sha256:  ffff2b0cacc047464f3e7bb6bfb26b06a559cd4df83360301cfecb15c2956bee

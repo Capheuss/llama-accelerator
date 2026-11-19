@@ -66,9 +66,12 @@ straight on HP1. `submission.json` does not point at them; the graded run uses v
 the cacheable result read-back (#77). They are named apart from v1 so the two never collide.
 Rebuild with the command in `soc/hls/gemv_v2/README.md`.
 
-`llama_accel_v3_A16Q4.bit`, `.hwh` and `.build.txt` are v3's A16Q4 design (#81, `soc/hls/gemv_v3/A16Q4/`):
-Q4_0 x A16 GEMV, exact fixed point, purpose-built for accel-lm-5M and tiny-lm-8M (768 columns, 4,096 rows,
-one vector), 250 MHz with its master straight on HP1. Built from `683dfebad` (clean tree), WNS +0.324 ns.
-It passed `soc/tests/accel` on the board in MRD mode (`accel_test --core A16Q4`, 1,089 jobs bit exact,
-2026-11-19). `submission.json` does not point at it: there is no v3 HAL yet (#31). Rebuild with the
-command in `soc/hls/gemv_v3/A16Q4/README.md`.
+`llama_accel_v3_A16Q4.bit`, `.hwh` and `.build.txt` are v3's A16Q4 design (#81, `soc/hls/gemv_v3/A16Q4/`)
+**with the whole-model engine** (`soc/hls/gemv_v3/engine/`): Q4_0 x A16 GEMV, exact fixed point, the
+standalone GEMV job and the token job (INTERFACE.md 11.5) on one GEMV datapath, purpose-built for
+accel-lm-5M and tiny-lm-8M, 250 MHz with its master straight on HP1. Built from `eaae16620` (clean tree):
+WNS +0.210 ns; 24,338 LUTs, 104 DSPs, 61 BRAM tiles. On the board in MRD mode (2026-11-19): `accel_test
+--core A16Q4`, 1,089 GEMV jobs bit exact, and `--engine` on every token of #104's three prompts (234)
+bit exact with the golden model in every logit and KV record. The first working engine: attention is not
+pipelined yet (a token takes 1.68 ms + 59 us per cached position). `submission.json` does not point at
+it: there is no v3 HAL yet (#31). Rebuild with the command in `soc/hls/gemv_v3/A16Q4/README.md`.

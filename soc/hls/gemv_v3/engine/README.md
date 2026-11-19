@@ -139,4 +139,31 @@ make -C soc/hls/gemv_v3/engine MODEL=<dir>/accel-lm-5M-QAT-Q4_0.gguf RUN=<#104's
 prompts, 91 (HellaSwag), 117 (ARC-Easy) and 26 (IFEval), bit exact with `soc_eng_forward` in all 4,096
 logits and every K and V record, attention out to 117 positions; 7 header corruptions each give
 `ERR_MODEL` and write nothing. A16Q4's own testbench adds the token job's register checks (10 cases).
-Synthesis, co-simulation and the board are next.
+
+**Co-simulation** [M, `engine/run_cosim.tcl`, `logs/engine-cosim-20261119-112925.log`]: two whole tokens
+(HellaSwag, positions 0 and 1) through the RTL of A16Q4's top level with `FLAGS = SOC_V3_FLAG_TOKEN`, bit
+exact with `soc_eng_forward` in every logit and K and V record, and the 7 header corruptions give
+`ERR_MODEL` in RTL. A token is about 405,000 cycles (the longest transaction 412,172), **about 1.65 ms at 250
+MHz, about 600 tokens/s from the engine alone**. The GEMVs stream about 157,000 beats a token; most of the
+rest is element loops that run at 2 cycles per element or are not pipelined yet (residual adds, copies,
+A16 conversions, RoPE, the RMSNorm sums, attention's loops): the next optimization.
+
+**On the board** [M, 2026-11-19, MRD mode, PL clock 249.998 MHz, `soc/overlay/llama_accel_v3_A16Q4.bit` from
+`eaae16620`, `logs/board-A16Q4-engine/`]: `accel_test --core A16Q4 --engine` with accel-lm-5M-QAT-Q4_0 on
+every token of #104's three prompts, **234 tokens, every one bit exact** with `soc_eng_forward` in all
+4,096 logits and every K and V record. The standalone GEMV job in the same bitstream: 1,089 jobs bit exact.
+Time per token, from `AP_START` to finished, is linear in the position (ARC-Easy, 117 tokens, worst
+residual 35 us):
+
+> **1.68 ms + 59 us x position**
+
+The fixed part matches co-simulation (1.65 ms). The 59 us is attention: about 19.4 us, 4,850 cycles, per
+cached position per layer, because the K and V records are read beat by beat and the dot products and
+weighted sums run one element at a time. At the benchmark's positions (prompts up to 223 tokens, plus up
+to 256 generated) that is 8.5 ms at position 116 and 29.7 ms at 479 (34 tokens/s): attention is the next
+fix (burst reads of the records, parallel heads, a wider weighted sum), toward about 150 to 300 cycles per
+position per layer.
+
+**Out-of-context place and route at 250 MHz** (engine and A16Q4 core) [M]: 23,389 LUTs (33.1%), 22,924
+registers, 104 DSPs (28.9%), 61 BRAM tiles (28.2%); WNS +0.174 ns, WHS +0.030 ns. One GEMV datapath
+(`run_rows`) for the standalone job and every engine GEMV, one RoPE ROM.
