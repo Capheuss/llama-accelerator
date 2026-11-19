@@ -49,8 +49,10 @@ to `output`. tiny-lm-8M has the same widths with 6 layers.
 | Softmax | running maximum m; z = (m - s) x round(log2(e) 2^30), rounded to 2^-12; p = round(T[z mod 4096] x 2^-(z div 4096)), T[f] = round(2^24 x 2^(-f/4096)); p is 2^24 at the maximum | one 4,096 x 24-bit table (1 BRAM36); 2^-13 per step |
 | Weighted sum | acc_d = sum p v exactly (units 2^-56, < 2^88); R = floor((2^56 + S/2) / S) once per head; out = round(acc R 2^-69) to X32 | one division per head, not per element |
 
-Still to decide, each with its stage test: SwiGLU (a sigmoid table), the embedding lookup, and the
-logits handed back to the HAL.
+| Sigmoid | 8,193 entries round(2^24 sigma(-16 + i 2^-8)), 24 bits, linear interpolation (one multiply, rounded once); 0 below -16, the last entry from 16 | 6 BRAM36; worst 2.3e-7 (bound 2.5e-7). Chosen over the exp2 table plus a division (worst 2.1e-5, and a divider per element) |
+| SwiGLU | g x sigma(g) x u exactly (units 2^-62), then A16, one rounding | the down projection's input |
+
+Still to decide, each with its stage test: the embedding lookup and the logits handed back to the HAL.
 
 ## Results ([M], `make -C soc/golden check-engine`, 2026-11-19, `logs/golden-engine-*.log`)
 
@@ -80,5 +82,11 @@ cache plus the token's own entry. The criterion: at least as accurate as ggml, a
 
 Ours is about 5x closer to exact than ggml; most of what remains is the exp2 table's step (2^-13).
 
+**SwiGLU** against double silu(g) u from the reference's own F32 gate and up (368,640 values per model):
+rel RMS 6.5e-5, worst 3.1e-5 of the block maximum, which is the A16 rounding alone (criterion: one A16
+step, as for RMSNorm). ggml computes this op in F32 (5e-8), but then quantizes it to Q8_0 for the down
+projection: 1.0e-2 rel RMS, the column to compare with. The sigmoid by exp2 table plus a division gave
+the same rel RMS but a worst of 9.0e-5, its own sigmoid error showing through.
+
 Broken golden models fail: RoPE on NEOX-style pairs (rel RMS 0.91), RMSNorm without its weights (1.77),
-scores without 1/sqrt(48) (softmax 1.08), softmax with e^x read as 2^x (0.26).
+scores without 1/sqrt(48) (softmax 1.08), softmax with e^x read as 2^x (0.26), sigmoid of -g (SwiGLU 1.6).

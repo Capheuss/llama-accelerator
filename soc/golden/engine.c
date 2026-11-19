@@ -235,3 +235,35 @@ void soc_eng_attention(const uint32_t * exp2_table, const int32_t * q, const uin
         }
     }
 }
+
+/* ---- SwiGLU ---- */
+
+void soc_eng_sigmoid_table(uint32_t table[SOC_ENG_SIG_N + 1]) {
+    for (uint32_t i = 0; i <= SOC_ENG_SIG_N; i++) {
+        const double x = -(double) SOC_ENG_SIG_RANGE + ldexp((double) i, -SOC_ENG_SIG_STEP);
+        table[i]       = (uint32_t) nearbyint(ldexp(1.0 / (1.0 + exp(-x)), SOC_ENG_SIG_FRAC));
+    }
+}
+
+uint32_t soc_eng_sigmoid_lut(const uint32_t * sig_table, int32_t g) {
+    const int     fb = SOC_ENG_X32_FRAC - SOC_ENG_SIG_STEP; /* fraction bits below a table step */
+    const int64_t x  = (int64_t) g + ((int64_t) SOC_ENG_SIG_RANGE << SOC_ENG_X32_FRAC);
+    if (x < 0) {
+        return 0;
+    }
+    const int64_t i = x >> fb;
+    if (i >= (int64_t) SOC_ENG_SIG_N) {
+        return sig_table[SOC_ENG_SIG_N];
+    }
+    const int64_t f = x & ((1 << fb) - 1), lo = sig_table[i], hi = sig_table[i + 1];
+    return (uint32_t) (lo + (int64_t) soc_eng_rshift_even((soc_eng_i128) (hi - lo) * f, fb));
+}
+
+void soc_eng_swiglu_a16(uint32_t n, const int32_t * gate, const int32_t * up, const uint32_t * sig_table, uint8_t * record) {
+    soc_eng_i128 y[SOC_ENG_FFN];
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t sg = soc_eng_sigmoid_lut(sig_table, gate[i]);
+        y[i]              = (soc_eng_i128) gate[i] * sg * up[i]; /* < 2^31 2^24 2^31 = 2^86 */
+    }
+    soc_a16_from_exact(n, y, -(2 * SOC_ENG_X32_FRAC + SOC_ENG_SIG_FRAC), record);
+}

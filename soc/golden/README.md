@@ -15,7 +15,7 @@ review. The register header `soc_accel_regs.h` (#9) lives here too and must matc
 | `test_gemv_exact.c`, `check_exact.py`, `test_lab2_fixed.cpp` | Its test (float orders and ggml within tolerance, edge cases, job vs rows), the arbitrary-precision check of every case (Python fractions), and the bit-for-bit comparison with Lab 2 part 5's `quants_hls_fixed` in HLS C simulation |
 | `capture_vectors.cpp`, `make_prompts.py`, `make_manifest.py` | #104's vectors and whole-model reference tensors from real llama.cpp runs; `vectors-manifest.json` lists them |
 | `make_a16_vectors.c` | **#81:** A16-activation copies of #104's vectors, activations from its F32 reference tensors |
-| `engine.h/.c`, `test_engine.c` | **#81 Part B:** the whole-model engine's golden model in fixed point (so far: X32, GEMV results into it, RMSNorm into A16, RoPE) and its stage tests against #104's reference tensors (`make check-engine GOLDEN_OUT=<#104's vectors> MODEL_DIR=<gguf dir>`). Formats and results: [soc/hls/gemv_v3/engine/README.md](../hls/gemv_v3/engine/README.md) |
+| `engine.h/.c`, `test_engine.c` | **#81 Part B:** the whole-model engine's golden model in fixed point (so far: X32, GEMV results into it, RMSNorm into A16, RoPE, the KV cache, attention and softmax, SwiGLU) and its stage tests against #104's reference tensors (`make check-engine GOLDEN_OUT=<#104's vectors> MODEL_DIR=<gguf dir>`). Formats and results: [soc/hls/gemv_v3/engine/README.md](../hls/gemv_v3/engine/README.md) |
 | `soc_accel_v3.h` | **#81:** v3 identity (`HW_VERSION` 2.0, design code in `HW_CAPS`), each design's records, job checks and size rule; provisional until #81 writes INTERFACE.md |
 
 ## v3: exact fixed-point golden model (#104)

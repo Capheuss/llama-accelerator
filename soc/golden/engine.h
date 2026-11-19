@@ -1,7 +1,8 @@
 /* Whole-model engine golden model (#81 Part B): accel-lm-5M / tiny-lm-8M in fixed point, bit-defined, so
  * the PL engine (soc/hls/gemv_v3/engine/) must match it bit for bit. Plain C, no ggml. Formats and the
  * reasoning for each are in soc/hls/gemv_v3/engine/README.md. Built step by step; this file holds the
- * stages done so far: the residual format X32, GEMV results into it, RMSNorm into A16, RoPE. */
+ * stages done so far: the residual format X32, GEMV results into it, RMSNorm into A16, RoPE, the KV cache,
+ * attention with its softmax, and SwiGLU. Still to come: the embedding lookup, the logits, the full pass. */
 #ifndef SOC_ENGINE_H
 #define SOC_ENGINE_H
 
@@ -84,6 +85,20 @@ void soc_eng_exp2_table(uint32_t table[1u << SOC_ENG_EXP_BITS]);
  * sum[h] their sum, for tests. */
 void soc_eng_attention(const uint32_t * exp2_table, const int32_t * q, const uint8_t * k, const uint8_t * v, uint32_t n,
                        int32_t * out, uint32_t * p, uint64_t * sum);
+
+/* ---- SwiGLU ---- */
+/* sigma(g) as s x 2^-24: SOC_ENG_SIG_N + 1 entries round(2^24 sigma(-16 + i 2^-8)) and linear interpolation
+ * between them (one multiply, rounded once), 0 below -16 and the last entry from 16. Chosen over
+ * exp2-table + division (2.1e-5 against 2.3e-7 worst error, and a divider per element); the comparison is
+ * in soc/hls/gemv_v3/engine/README.md. */
+#define SOC_ENG_SIG_FRAC  24
+#define SOC_ENG_SIG_STEP  8 /* 2^-8 between entries */
+#define SOC_ENG_SIG_RANGE 16
+#define SOC_ENG_SIG_N     (2u * SOC_ENG_SIG_RANGE << SOC_ENG_SIG_STEP)
+void     soc_eng_sigmoid_table(uint32_t table[SOC_ENG_SIG_N + 1]);
+uint32_t soc_eng_sigmoid_lut(const uint32_t * sig_table, int32_t g);
+/* silu(gate) x up for n X32 pairs: g x sigma(g) x u exactly (units 2^-62), then A16, one rounding. */
+void soc_eng_swiglu_a16(uint32_t n, const int32_t * gate, const int32_t * up, const uint32_t * sig_table, uint8_t * record);
 
 #ifdef __cplusplus
 }
