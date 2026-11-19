@@ -2,8 +2,21 @@
 
 Standalone on-board test of the GEMV accelerator against the golden model (#18). It runs jobs without
 llama.cpp, so a hardware or interface fault shows up here apart from a HAL fault. Every result is
-compared bit for bit with `soc_gemv_hw_job()` ([soc/golden/](../../golden/)), the reference for the
-hardware's summation order (INTERFACE.md section 8).
+compared bit for bit with the core's reference ([soc/golden/](../../golden/)), chosen with `--core`
+(`accel_core.h`):
+
+| `--core` | Core | Weights x activations | Reference |
+| --- | --- | --- | --- |
+| `v2` (default) | v1 and v2 | Q8_0 x Q8_0 | `soc_gemv_hw_job()`, their FP32 summation order (INTERFACE.md section 8) |
+| `q8` | v3 Q8 design with its own quantizer (#81) | Q8_0 x Q8_0 | `soc_gemv_exact_job_act()`: exact, rounded once |
+| `q8a16` | v3 Q8 design without a quantizer | Q8_0 x A16 | exact |
+| `q4` | v3 Q4 design | Q4_0 x A16 | exact |
+
+An exact core must give the correctly rounded exact dot product whatever its accumulator structure, so
+the exact mode needs no knowledge of how the core sums. Until #81 defines the v3 interface the v3 cores
+are assumed to keep v2's registers and job checks, with spans from their own record sizes, and the
+probe checks only `AP_RETURN` for them (their `HW_VERSION` and `HW_CAPS` are not defined yet; it
+counts as a skip).
 
 | File | Contents |
 | --- | --- |
@@ -11,8 +24,10 @@ hardware's summation order (INTERFACE.md section 8).
 | `accel_dev.h` | Device layer: buffers, registers, barrier |
 | `accel_dev_board.c` | Board backend: buffers and the register window through `soc_accel.ko` (#64) |
 | `accel_dev_stub.cpp` | Host backend: the HLS kernel ([soc/hls/gemv/](../../hls/gemv/)) in C simulation over an emulated DDR, so the test itself is checked on LRC |
+| `accel_core.h` | The cores: formats, reference, record sizes, job size rule and job checks per core |
+| `accel_dev_model.c` | Host backend for a core with no kernel yet: the exact golden model as the device (`GEMV=model`, the default for v3 cores) |
 | `accel_board_test.sh` | Board run in the grader's order: bitstream, `insmod`, overlay, test, then back to the idle design |
-| `Makefile` | `make check` (host, stub), `make ARM=1` (board binary) |
+| `Makefile` | `make check [CORE=<core>]` (host, stub), `make ARM=1` (board binary, every core) |
 
 ## What it checks
 
@@ -26,7 +41,12 @@ hardware's summation order (INTERFACE.md section 8).
   of 4), 32 and 5,120 columns, int8 -128.
 - **Edge cases** (Lab 2): extreme and subnormal scale pairs against extreme values, alone and as the
   vectors of one job; every FP16 subnormal as a weight scale.
-- **Vector files** (`--vectors DIR`): real-model rows from `soc/golden/dump_vectors.py`.
+- **Shapes, v3 models:** accel-lm-5M's (and tiny-lm-8M's) matrices, with q/k/v (864 x 288) and
+  gate/up (1,536 x 288) stacked as #81's engine runs them.
+- **Vector files** (`--vectors DIR`): real-model rows from `soc/golden/dump_vectors.py` and #104's
+  `capture_vectors` (and their A16 copies, `make -C soc/golden a16-vectors`). Files whose formats are not
+  the core's are skipped; for exact cores each file's stored exact results must also equal the
+  recomputed reference.
 - **Back-to-back:** 500 random jobs (50 with `--quick`), each checked.
 
 Each job also checks that nothing outside the result arrays changed: the activations, 64 guard bytes
@@ -43,7 +63,15 @@ On LRC, against the kernel in C simulation (about 20 s):
 
 ```sh
 make -C soc/tests/accel check VECTORS=/misc/scratch/$USER/soc-vectors
+make -C soc/tests/accel check CORE=q4 VECTORS=<A16 vectors>/accel-lm-5M-QAT-Q4_0/hellaswag/dec0  # golden model as the device
+make -C soc/tests/accel check CORE=q4 GEMV=<v3 Q4 kernel dir>                                      # once the kernel exists
 ```
+
+Exact mode, host [M, 2026-11-18, `logs/accel-exact-mode-*.log`, `logs/accel-a16-vectors-*.log`]:
+`--core v2` on the v2 kernel passes as before (197 jobs). On the golden-model backend `q8` passes with
+#104's Q8_0 decode vectors (196 jobs, the stored exact results equal to the recomputed ones), and
+`q8a16` and `q4` pass every one of the 12 A16 vector directories (193 jobs each, 264 files in all).
+`--core q8` on the v2 kernel fails 161 of 196 jobs: v2 is not exact, and the mode tells them apart.
 
 On the board (announce first: it loads a bitstream and a module). Build the binary on LRC, then copy
 into one directory on the board: `accel_test`, `accel_board_test.sh`, the design's `.bit` and `.hwh`,

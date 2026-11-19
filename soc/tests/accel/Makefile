@@ -2,13 +2,22 @@
 #   make check [VECTORS=<dir>] [GEMV=<kernel dir>]   host: accel_test against the HLS kernel in C simulation
 #                                (accel_dev_stub.cpp); GEMV defaults to soc/hls/gemv (v1). Each kernel
 #                                builds in its own bin/host/<kernel dir name>/
-#   make ARM=1                    board binary bin/arm/accel_test (driver backend, accel_dev_board.c)
+#   make check CORE=<core> [GEMV=...]   accel_test --core <core> (accel_core.h: v2, q8, q8a16, q4). For a
+#                                v3 core GEMV defaults to model: the golden model as the device
+#                                (accel_dev_model.c), in bin/host/model-<core>/, until its kernel exists
+#   make ARM=1                    board binary bin/arm/accel_test (driver backend, accel_dev_board.c); one
+#                                binary for every core (--core on the board)
 ACCEL_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SOC_DIR   := $(abspath $(ACCEL_DIR)/../..)
 GOLDEN    := $(SOC_DIR)/golden
 # The kernel the host stub runs: v1 by default; GEMV=$(SOC_DIR)/hls/gemv_v2 for v2 (#75). The board
 # binary is the same for both.
+CORE      ?= v2
+ifeq ($(CORE),v2)
 GEMV      ?= $(SOC_DIR)/hls/gemv
+else
+GEMV      ?= model
+endif
 DRIVER    := $(SOC_DIR)/driver
 XILINX    ?= /usr/local/packages/Xilinx_2022.2
 HLS_INC   ?= $(XILINX)/Vitis_HLS/2022.2/include
@@ -21,7 +30,11 @@ SYSROOT := --sysroot=$(XILINX_GNU)/aarch64-xilinx-linux
 BIN     ?= $(ACCEL_DIR)/bin/arm
 else
 # One directory per kernel, so switching GEMV can never link the other kernel's objects (#78).
+ifeq ($(GEMV),model)
+BIN     ?= $(ACCEL_DIR)/bin/host/model-$(CORE)
+else
 BIN     ?= $(ACCEL_DIR)/bin/host/$(notdir $(abspath $(GEMV)))
+endif
 endif
 
 CFLAGS     ?= -std=c11 -O2 -Wall -Wextra -Werror
@@ -38,15 +51,27 @@ $(BIN):
 $(BIN)/gemv_q8_0.o: $(GOLDEN)/gemv_q8_0.c $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
-$(BIN)/accel_test.o: $(ACCEL_DIR)/accel_test.c $(ACCEL_DIR)/accel_dev.h $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/gemv_exact.h | $(BIN)
+$(BIN)/gemv_exact.o: $(GOLDEN)/gemv_exact.c $(GOLDEN)/gemv_exact.h $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
+
+$(BIN)/accel_test.o: $(ACCEL_DIR)/accel_test.c $(ACCEL_DIR)/accel_dev.h $(ACCEL_DIR)/accel_core.h $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/gemv_exact.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
 ifeq ($(ARM),1)
 $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_board.c $(ACCEL_DIR)/accel_dev.h $(DRIVER)/soc_accel_uapi.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -I$(DRIVER) -c $< -o $@
 
-$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
 	$(CC) $(SYSROOT) $^ -lm -o $@
+else ifeq ($(GEMV),model)
+$(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_model.c $(ACCEL_DIR)/accel_dev.h $(ACCEL_DIR)/accel_core.h $(GOLDEN)/gemv_exact.h | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -DACCEL_MODEL_CORE='"$(CORE)"' -c $< -o $@
+
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
+	$(CC) $^ -lm -o $@
+
+check: $(BIN)/accel_test
+	$(BIN)/accel_test --core $(CORE) --quick $(if $(VECTORS),--vectors $(VECTORS))
 else
 $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(GEMV)/soc_gemv.h | $(BIN)
 	$(CXX) $(CXXFLAGS) -ffp-contract=off -I$(ACCEL_DIR) -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
@@ -54,11 +79,11 @@ $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(G
 $(BIN)/soc_gemv.o: $(GEMV)/soc_gemv.cpp $(GEMV)/soc_gemv.h | $(BIN)
 	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
 
-$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(BIN)/gemv_q8_0.o
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
 	$(CXX) $^ -lm -o $@
 
 check: $(BIN)/accel_test
-	$(BIN)/accel_test --quick $(if $(VECTORS),--vectors $(VECTORS))
+	$(BIN)/accel_test --core $(CORE) --quick $(if $(VECTORS),--vectors $(VECTORS))
 endif
 
 clean:

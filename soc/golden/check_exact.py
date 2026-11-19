@@ -2,7 +2,9 @@
 """Check the exact golden model (gemv_exact.c) against arbitrary-precision arithmetic (#104).
 
 Reads the case file written by `test_gemv_exact --cases FILE`: magic SOCEXCT1, then per case
-(fmt, cols, result bits) as three little-endian uint32, the weight record and the Q8_0 activation record.
+(fmt, cols, result bits) as three little-endian uint32, the weight record and the activation record. fmt
+holds the weight format in bits 7:0 and the activation format in bits 15:8 (0 Q8_0, 1 A16: int8 block
+exponents padded to 16 bytes, then int16 values; element = value x 2^exponent).
 Each case's dot product is recomputed with Python fractions straight from the record bytes (FP16 scales
 decoded by struct, Q4_0 nibbles unpacked here), rounded once to binary32 with round to nearest even, and
 the bits must equal the C result. Independent of the C code: no shared helper, no float arithmetic.
@@ -17,6 +19,7 @@ log = logging.getLogger("check_exact")
 
 BLOCK = 32
 FMT_Q4_0, FMT_Q8_0 = 2, 8
+ACT_Q8_0, ACT_A16 = 0, 1
 
 
 def scale_bytes(cols: int) -> int:
@@ -56,17 +59,29 @@ def to_f32_bits(x: Fraction) -> int:
     return sign << 31 | (e + 127) << 23 | (q - (1 << 23))
 
 
-def exact(fmt: int, cols: int, w: bytes, a: bytes) -> Fraction:
+def exp_bytes(cols: int) -> int:
+    return -(-(cols // BLOCK) // 16) * 16
+
+
+def exact(fmt: int, act: int, cols: int, w: bytes, a: bytes) -> Fraction:
     sb, total = scale_bytes(cols), Fraction(0)
     for b in range(cols // BLOCK):
-        av = struct.unpack_from("<32b", a, sb + BLOCK * b)
+        if act == ACT_A16:
+            av = struct.unpack_from("<32h", a, exp_bytes(cols) + 2 * BLOCK * b)
+            e = struct.unpack_from("<b", a, b)[0]
+            if not -32 <= e <= 8:
+                raise ValueError("A16 exponent outside the range in a finite case")
+            ascale = Fraction(2) ** e
+        else:
+            av = struct.unpack_from("<32b", a, sb + BLOCK * b)
+            ascale = fp16(a, 2 * b)
         if fmt == FMT_Q8_0:
             wv = list(struct.unpack_from("<32b", w, sb + BLOCK * b))
         else:
             qs = w[sb + 16 * b : sb + 16 * (b + 1)]
             wv = [(qs[j] & 0x0F) - 8 for j in range(16)] + [(qs[j] >> 4) - 8 for j in range(16)]
         dot = sum(x * y for x, y in zip(wv, av))
-        total += dot * fp16(w, 2 * b) * fp16(a, 2 * b)
+        total += dot * fp16(w, 2 * b) * ascale
     return total
 
 
@@ -79,22 +94,25 @@ def main() -> int:
     if data[:8] != b"SOCEXCT1":
         log.error(f"FAIL {sys.argv[1]}: not a case file")
         return 1
-    off, n, bad, by_fmt = 8, 0, 0, {FMT_Q8_0: 0, FMT_Q4_0: 0}
+    off, n, bad, by_fmt = 8, 0, 0, {}
     while off < len(data):
-        fmt, cols, bits = struct.unpack_from("<3I", data, off)
+        word, cols, bits = struct.unpack_from("<3I", data, off)
+        fmt, act = word & 0xFF, (word >> 8) & 0xFF
         off += 12
         wlen = scale_bytes(cols) + (cols if fmt == FMT_Q8_0 else cols // 2)
-        alen = scale_bytes(cols) + cols
+        alen = exp_bytes(cols) + 2 * cols if act == ACT_A16 else scale_bytes(cols) + cols
         w, a = data[off : off + wlen], data[off + wlen : off + wlen + alen]
         off += wlen + alen
-        want = to_f32_bits(exact(fmt, cols, w, a))
+        want = to_f32_bits(exact(fmt, act, cols, w, a))
         n += 1
-        by_fmt[fmt] += 1
+        key = f"{'Q8_0' if fmt == FMT_Q8_0 else 'Q4_0'} x {'A16' if act == ACT_A16 else 'Q8_0'}"
+        by_fmt[key] = by_fmt.get(key, 0) + 1
         if want != bits:
             bad += 1
             if bad <= 10:
-                log.error(f"FAIL case {n}: fmt {fmt}, {cols} cols: C gives 0x{bits:08x}, exact rounding gives 0x{want:08x}")
-    log.info(f"arbitrary precision: {n} cases (Q8_0 {by_fmt[FMT_Q8_0]}, Q4_0 {by_fmt[FMT_Q4_0]}), {bad} differ")
+                log.error(f"FAIL case {n}: {key}, {cols} cols: C gives 0x{bits:08x}, exact rounding gives 0x{want:08x}")
+    counts = ", ".join(f"{k} {v}" for k, v in sorted(by_fmt.items()))
+    log.info(f"arbitrary precision: {n} cases ({counts}), {bad} differ")
     log.info(f"RESULT: {'FAIL' if bad or not n else 'PASS'}")
     return 1 if bad or not n else 0
 
