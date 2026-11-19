@@ -348,3 +348,140 @@ void soc_eng_forward(const soc_eng_model * m, const soc_eng_tables * t, soc_eng_
     soc_eng_rmsnorm_a16(SOC_ENG_DIM, x, m->out_norm, a);
     gemv_x32(m->fmt, SOC_ENG_VOCAB, SOC_ENG_DIM, m->wout, a, logits);
 }
+
+/* ---- the model image ---- */
+
+static size_t img_blocks(uint32_t fmt, uint32_t vocab, uint32_t k, size_t * sz) {
+    /* sizes of the image's blocks in order: embd, out_norm, wout, then per layer the 9 layer blocks */
+    const size_t r288 = soc_weight_record_bytes(fmt, SOC_ENG_DIM), r768 = soc_weight_record_bytes(fmt, SOC_ENG_FFN);
+    const size_t norm = 4u * SOC_ENG_DIM;
+    switch (k) {
+        case SOC_V3_ATTN_NORM:
+        case SOC_V3_FFN_NORM:
+            return *sz = norm;
+        case SOC_V3_WQ:
+        case SOC_V3_WK:
+        case SOC_V3_WV:
+        case SOC_V3_WO:
+            return *sz = (size_t) SOC_ENG_DIM * r288;
+        case SOC_V3_WGATE:
+        case SOC_V3_WUP:
+            return *sz = (size_t) SOC_ENG_FFN * r288;
+        case SOC_V3_WDOWN:
+            return *sz = (size_t) SOC_ENG_DIM * r768;
+        default:
+            (void) vocab;
+            return *sz = 0;
+    }
+}
+
+size_t soc_eng_image_bytes(uint32_t fmt, uint32_t layers, uint32_t vocab) {
+    const size_t r288 = soc_weight_record_bytes(fmt, SOC_ENG_DIM);
+    size_t       n    = sizeof(soc_v3_model_header) + 2 * (size_t) vocab * r288 + 4u * SOC_ENG_DIM, sz;
+    for (uint32_t l = 0; l < layers; l++) {
+        for (uint32_t k = 0; k < SOC_V3_LAYER_BLOCKS; k++) {
+            n += img_blocks(fmt, vocab, k, &sz);
+        }
+    }
+    return n;
+}
+
+static void put_norm(uint8_t * p, const uint32_t * w) {
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        p[4 * i] = (uint8_t) w[i], p[4 * i + 1] = (uint8_t) (w[i] >> 8), p[4 * i + 2] = (uint8_t) (w[i] >> 16), p[4 * i + 3] = 0;
+    }
+}
+
+size_t soc_eng_build_image(const soc_eng_model * m, uint32_t design, uint32_t vocab, uint8_t * image, size_t cap) {
+    const size_t total = soc_eng_image_bytes(m->fmt, m->layers, vocab);
+    const size_t r288  = soc_weight_record_bytes(m->fmt, SOC_ENG_DIM);
+    if (total > cap || total > 0xFFFFFFFFu) {
+        return 0;
+    }
+    memset(image, 0, total);
+    soc_v3_model_header h;
+    memset(&h, 0, sizeof(h));
+    memcpy(h.magic, SOC_V3_MODEL_MAGIC, 8);
+    h.version = SOC_V3_MODEL_VERSION, h.design = design, h.fmt = m->fmt, h.layers = m->layers;
+    h.dim = SOC_ENG_DIM, h.ffn = SOC_ENG_FFN, h.heads = SOC_ENG_HEADS, h.head = SOC_ENG_HEAD, h.ctx = SOC_ENG_CTX;
+    h.vocab = vocab, h.eps_u38 = SOC_ENG_EPS_U38, h.image_bytes = (uint32_t) total;
+    size_t off = sizeof(h);
+    h.embd     = (uint32_t) off;
+    memcpy(image + off, m->embd, (size_t) vocab * r288);
+    off += (size_t) vocab * r288;
+    h.out_norm = (uint32_t) off;
+    put_norm(image + off, m->out_norm);
+    off += 4u * SOC_ENG_DIM;
+    h.wout = (uint32_t) off;
+    memcpy(image + off, m->wout, (size_t) vocab * r288);
+    off += (size_t) vocab * r288;
+    for (uint32_t l = 0; l < m->layers; l++) {
+        const soc_eng_layer * L     = &m->layer[l];
+        const uint8_t *       src[] = { NULL, NULL, L->wq, L->wk, L->wv, L->wo, L->wgate, L->wup, L->wdown };
+        for (uint32_t k = 0; k < SOC_V3_LAYER_BLOCKS; k++) {
+            size_t sz;
+            img_blocks(m->fmt, vocab, k, &sz);
+            h.layer[l][k] = (uint32_t) off;
+            if (k == SOC_V3_ATTN_NORM || k == SOC_V3_FFN_NORM) {
+                put_norm(image + off, k == SOC_V3_ATTN_NORM ? L->attn_norm : L->ffn_norm);
+            } else {
+                memcpy(image + off, src[k], sz);
+            }
+            off += sz;
+        }
+    }
+    memcpy(image, &h, sizeof(h)); /* little-endian host, as the board */
+    return total;
+}
+
+static int block_ok(uint32_t off, size_t sz, uint32_t image_bytes) {
+    return off % SOC_ACCEL_ALIGN == 0 && off >= sizeof(soc_v3_model_header) && (uint64_t) off + sz <= image_bytes;
+}
+
+static void get_norm(const uint8_t * p, uint32_t * w) {
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        w[i] = (uint32_t) p[4 * i] | ((uint32_t) p[4 * i + 1] << 8) | ((uint32_t) p[4 * i + 2] << 16);
+    }
+}
+
+uint32_t soc_eng_parse_image(const uint8_t * image, size_t len, uint32_t design, soc_eng_model * m, uint32_t * vocab) {
+    soc_v3_model_header h;
+    if (len < sizeof(h)) {
+        return SOC_ACCEL_ERR_MODEL;
+    }
+    memcpy(&h, image, sizeof(h));
+    const uint32_t fmt = soc_v3_weight_fmt(design);
+    int            ok  = !memcmp(h.magic, SOC_V3_MODEL_MAGIC, 8) && h.version == SOC_V3_MODEL_VERSION && h.design == design &&
+              h.fmt == fmt && h.layers >= 1 && h.layers <= SOC_V3_MAX_LAYERS && h.dim == SOC_ENG_DIM &&
+              h.ffn == SOC_ENG_FFN && h.heads == SOC_ENG_HEADS && h.head == SOC_ENG_HEAD && h.ctx == SOC_ENG_CTX &&
+              h.vocab >= 1 && h.vocab <= SOC_V3_VOCAB && h.eps_u38 == SOC_ENG_EPS_U38 && h.image_bytes <= len;
+    for (uint32_t i = 0; ok && i < sizeof(h.reserved) / sizeof(h.reserved[0]); i++) {
+        ok = h.reserved[i] == 0;
+    }
+    const size_t r288 = soc_weight_record_bytes(fmt, SOC_ENG_DIM);
+    ok = ok && block_ok(h.embd, (size_t) h.vocab * r288, h.image_bytes) && block_ok(h.out_norm, 4u * SOC_ENG_DIM, h.image_bytes) &&
+         block_ok(h.wout, (size_t) h.vocab * r288, h.image_bytes);
+    for (uint32_t l = 0; ok && l < SOC_V3_MAX_LAYERS; l++) {
+        for (uint32_t k = 0; ok && k < SOC_V3_LAYER_BLOCKS; k++) {
+            size_t sz;
+            img_blocks(fmt, h.vocab, k, &sz);
+            ok = l < h.layers ? block_ok(h.layer[l][k], sz, h.image_bytes) : h.layer[l][k] == 0;
+        }
+    }
+    if (!ok) {
+        return SOC_ACCEL_ERR_MODEL;
+    }
+    memset(m, 0, sizeof(*m));
+    m->fmt = fmt, m->layers = h.layers, m->embd = image + h.embd, m->wout = image + h.wout;
+    get_norm(image + h.out_norm, m->out_norm);
+    for (uint32_t l = 0; l < h.layers; l++) {
+        soc_eng_layer * L = &m->layer[l];
+        get_norm(image + h.layer[l][SOC_V3_ATTN_NORM], L->attn_norm);
+        get_norm(image + h.layer[l][SOC_V3_FFN_NORM], L->ffn_norm);
+        L->wq = image + h.layer[l][SOC_V3_WQ], L->wk = image + h.layer[l][SOC_V3_WK], L->wv = image + h.layer[l][SOC_V3_WV];
+        L->wo = image + h.layer[l][SOC_V3_WO], L->wgate = image + h.layer[l][SOC_V3_WGATE];
+        L->wup = image + h.layer[l][SOC_V3_WUP], L->wdown = image + h.layer[l][SOC_V3_WDOWN];
+    }
+    *vocab = h.vocab;
+    return SOC_ACCEL_OK;
+}

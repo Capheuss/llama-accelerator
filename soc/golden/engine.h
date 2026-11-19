@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "gemv_exact.h"
+#include "soc_accel_v3.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -144,6 +145,18 @@ void soc_eng_embed(uint32_t fmt, const uint8_t * row_record, int32_t * x);
  * trace (optional): the residual after each layer, layers x SOC_ENG_DIM. */
 void soc_eng_forward(const soc_eng_model * m, const soc_eng_tables * t, soc_eng_kv * kv, uint32_t token, uint32_t pos,
                      int32_t * logits, int32_t * trace);
+
+/* ---- the model image (INTERFACE.md 11.6) ---- */
+/* Bytes of the image for this format, layer count and vocabulary: the header, then embd, out_norm, wout,
+ * then per layer attn_norm, ffn_norm, wq, wk, wv, wo, wgate, wup, wdown, in that order. */
+size_t soc_eng_image_bytes(uint32_t fmt, uint32_t layers, uint32_t vocab);
+/* Writes the image of model m for a design; returns its size, 0 if cap is too small. The HAL builds the
+ * same image (from GGUF weights packed as records, and soc_eng_nw_from_f32 norm weights). */
+size_t soc_eng_build_image(const soc_eng_model * m, uint32_t design, uint32_t vocab, uint8_t * image, size_t cap);
+/* The engine's header checks, as the hardware makes them: SOC_ACCEL_OK and m pointing into the image, or
+ * SOC_ACCEL_ERR_MODEL (any field not as in 11.6, an offset unaligned, a block outside image_bytes, or
+ * image_bytes above len). *vocab: the model's vocabulary. */
+uint32_t soc_eng_parse_image(const uint8_t * image, size_t len, uint32_t design, soc_eng_model * m, uint32_t * vocab);
 
 #ifdef __cplusplus
 }

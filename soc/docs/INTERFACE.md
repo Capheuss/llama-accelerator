@@ -719,8 +719,10 @@ The engine reads only it and the KV cache. At its base, `soc_v3_model_header` (5
 
 Every offset is 16-byte aligned and every block lies inside `image_bytes`. Weight records are the design's
 (11.3), rows in ggml order; norm weights are `dim` uint32, 24 bits used, value `w x 2^-21`
-(`soc_eng_nw_from_f32`). An image for tiny-lm-8M Q8_0 is about 9.6 MB, for accel-lm-5M QAT Q4_0 about
-2.6 MB [E].
+(`soc_eng_nw_from_f32`). `soc_eng_build_image` and `soc_eng_parse_image` (`soc/golden/engine.h`) build the
+image and make the engine's header checks; the HAL builds the same bytes. Sizes (`soc_eng_image_bytes`):
+accel-lm-5M 3,242,880 bytes in Q4_0 and 5,915,520 in Q8_0 [M]; tiny-lm-8M 5,042,304 and 9,207,936. The
+embedding and output tables, 4,096 rows each, are 1.4 MB of the Q4_0 image.
 
 ### 11.7 The KV cache
 
