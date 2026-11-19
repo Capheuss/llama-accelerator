@@ -71,13 +71,33 @@ broken models fail: sign dropped (4,039 failures), exponent off by one (5,178), 
 rounding in the conversion (1), the conversion's rounding-overflow step removed (501). Logs:
 `logs/golden-exact-*.log`.
 
-**A16 vectors:** `make a16-vectors GOLDEN_OUT=<#104's vectors> A16_OUT=<dir>` writes a copy of each of
-#104's 264 matrix files with the same weights and A16 activations converted from the matrix's F32 input
-tensor (q/k/v `attn_norm`, o `kqv_out`, gate/up `ffn_norm`, down `ffn_swiglu`, output `result_norm`).
-Each file's tokens are the ones its own Q8_0 activations dequantize to within half a step, which checks
-the mapping. The CPU reference in these files is the row in double precision (no ggml kernel computes
-A16). Then every file is re-checked. [M, 2026-11-18]: 264 files, all mapped, all bit exact; 47 MB in
-`/misc/scratch/crodolph/golden-vectors-a16/`, not uploaded yet.
+#### A16 vectors (#81)
+
+A copy of each of #104's 264 matrix files with the same weights and A16 activations, converted by
+`soc_a16_from_f32` from the matrix's F32 input tensor in #104's reference tensors (q/k/v `attn_norm`, o
+`kqv_out`, gate/up `ffn_norm`, down `ffn_swiglu`, output `result_norm`). Each file's tokens are the ones
+its own Q8_0 activations dequantize to within half a step, which checks the mapping. The CPU reference
+stored in these files is the row in double precision (no ggml kernel computes A16). They are what the
+`q8a16` and `q4` cores are tested on (`accel_test --core q4 --vectors <dir>`), and the HAL's tests can
+use them the same way.
+
+They live in `soc/golden/vectors-a16/<model>/<prompt>/{pp,dec0}/`, the same tree as #104's, and are not
+committed (`*.bin` is git-ignored; 47 MB, mostly the same weights repeated per prompt and phase).
+Regenerate them in about 10 s from #104's pinned download:
+
+```sh
+hf download Tractorman/accel-lm-5M-golden-vectors --repo-type dataset \
+    --revision fda6a74d1fac1f7552b576cf28fbd3be292b9c4a --local-dir <dir>   # #104's vectors, 90 MB
+make -C soc/golden a16-vectors GOLDEN_OUT=<dir>                            # writes soc/golden/vectors-a16/
+```
+
+`A16_OUT=<dir>` writes them elsewhere. The target builds `make_a16_vectors`, converts every `pp` and
+`dec0` directory, then re-checks every file with `test_gemv_exact` (stored exact results bit for bit,
+the double-precision order within tolerance). Each conversion prints the input tensor and tokens it
+used; a file whose tokens cannot be matched fails. The output is deterministic: a change to
+`soc_a16_from_f32` or to the A16 record means regenerating them.
+
+[M, 2026-11-18, `logs/golden-a16-vectors-*.log`]: 264 files, all mapped, all bit exact.
 
 ### Golden vectors (#104)
 
