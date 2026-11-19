@@ -48,40 +48,53 @@ static uint32_t rd32(const soc_beat_t * mem, uint32_t addr) {
 }
 
 /* ---- A16 from exact values (soc_a16_from_exact) ---- */
-/* n values v[i] x 2^unit (W bits) into exps / vals: per block the smallest exponent in -32 .. 8 at which
- * every value rounds into +-32767, saturating only at 8. */
-template <int W>
-static void a16_from(uint32_t n, const ap_int<W> * v, int unit, ap_int<8> exps[SOC_V3_MAX_BLOCKS],
-                     ap_int<16> vals[SOC_V3_MAX_COLS]) {
-A16_BLOCK:
-    for (uint32_t b = 0; b < n / 32; b++) {
-        ap_uint<W> mx = 0;
-        for (int j = 0; j < 32; j++) {
-            const ap_int<W>  x = v[32 * b + j];
-            const ap_uint<W> a = x < 0 ? ap_uint<W>(-x) : ap_uint<W>(x);
-            mx                 = a > mx ? a : mx;
-        }
-        int e = SOC_A16_EXP_MIN;
-        if (mx != 0) {
-            int p = 0;
-            for (int i = 0; i < W; i++) {
-                if (mx[i]) {
-                    p = i;
-                }
+/* A block's exponent from its largest magnitude mx: the smallest in -32 .. 8 at which every value rounds
+ * into +-32767, saturating only at 8. */
+template <int W> static ap_int<8> a16_exp(ap_uint<W> mx, int unit) {
+#pragma HLS INLINE
+    int e = SOC_A16_EXP_MIN;
+    if (mx != 0) {
+        int p = 0;
+        for (int i = 0; i < W; i++) {
+            if (mx[i]) {
+                p = i;
             }
-            e = p + 1 + unit - 15;
-            e = e < SOC_A16_EXP_MIN ? SOC_A16_EXP_MIN : e;
-            if (e <= SOC_A16_EXP_MAX && rsh_even<W + 1>(ap_int<W + 1>(mx), e - unit) > SOC_A16_VAL_MAX) {
-                e++;
-            }
-            e = e > SOC_A16_EXP_MAX ? SOC_A16_EXP_MAX : e;
         }
-        exps[b] = e;
-        for (int j = 0; j < 32; j++) {
-            ap_int<W> q = rsh_even<W>(v[32 * b + j], e - unit);
-            q           = q > SOC_A16_VAL_MAX ? ap_int<W>(SOC_A16_VAL_MAX) : q < -SOC_A16_VAL_MAX ? ap_int<W>(-SOC_A16_VAL_MAX) : q;
-            vals[32 * b + j] = ap_int<16>(q);
+        e = p + 1 + unit - 15;
+        e = e < SOC_A16_EXP_MIN ? SOC_A16_EXP_MIN : e;
+        if (e <= SOC_A16_EXP_MAX && rsh_even<W + 1>(ap_int<W + 1>(mx), e - unit) > SOC_A16_VAL_MAX) {
+            e++;
         }
+        e = e > SOC_A16_EXP_MAX ? SOC_A16_EXP_MAX : e;
+    }
+    return e;
+}
+
+/* n values v[i] x 2^unit (W bits) into exps / vals, as two pipelined passes of one element per cycle:
+ * each block's largest magnitude and exponent, then every value rounded at its block's exponent. */
+template <int W, typename T>
+static void a16_from(uint32_t n, const T * v, int unit, ap_int<8> exps[SOC_V3_MAX_BLOCKS], ap_int<16> vals[SOC_V3_MAX_COLS]) {
+    ap_uint<W> mx = 0;
+A16_MAX:
+    for (uint32_t i = 0; i < n; i++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 288 max = 768
+        const ap_int<W>  x  = v[i];
+        const ap_uint<W> a  = x < 0 ? ap_uint<W>(-x) : ap_uint<W>(x);
+        const ap_uint<W> m  = i % 32 == 0 ? ap_uint<W>(0) : mx;
+        const ap_uint<W> nm = a > m ? a : m;
+        mx                  = nm;
+        if (i % 32 == 31) {
+            exps[i / 32] = a16_exp<W>(nm, unit);
+        }
+    }
+A16_VALS:
+    for (uint32_t i = 0; i < n; i++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 288 max = 768
+        ap_int<W> q = rsh_even<W>(ap_int<W>(v[i]), int(exps[i / 32]) - unit);
+        q           = q > SOC_A16_VAL_MAX ? ap_int<W>(SOC_A16_VAL_MAX) : q < -SOC_A16_VAL_MAX ? ap_int<W>(-SOC_A16_VAL_MAX) : q;
+        vals[i]     = ap_int<16>(q);
     }
 }
 
@@ -120,6 +133,7 @@ SQRT96:
 static void load_norm(const soc_beat_t * mem, uint32_t addr, ap_uint<24> w[DIM]) {
 LOAD_NORM:
     for (uint32_t q = 0; q < DIM / 4; q++) {
+#pragma HLS PIPELINE II = 1
         const soc_beat_t b = mem[addr / BEAT + q];
         for (int k = 0; k < 4; k++) {
             w[4 * q + k] = b(32 * k + 23, 32 * k);
@@ -132,6 +146,7 @@ static void rmsnorm(const x32_t x[DIM], const ap_uint<24> w[DIM], uint32_t eps_u
     ap_uint<72> ss = 0;
 SUMSQ:
     for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
         ss += ap_uint<72>(ap_int<64>(x[i]) * ap_int<64>(x[i]));
     }
     const ap_uint<72> T = ss + ap_uint<72>(DIM) * eps_u38;
@@ -141,34 +156,32 @@ SUMSQ:
     ap_int<92>        y[DIM];
 NORM_Y:
     for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
         y[i] = ap_int<92>(x[i]) * ap_int<92>(r) * ap_int<92>(w[i]);
     }
-    a16_from<92>(DIM, y, -(X_FRAC + 24 + 21), exps, vals);
+    a16_from<92, ap_int<92> >(DIM, y, -(X_FRAC + 24 + 21), exps, vals);
 }
 
 /* ---- RoPE (soc_eng_rope), q and k in one call: one instance, one copy of the table ---- */
 static void rope2(x32_t q[DIM], x32_t k[DIM], uint32_t pos) {
+    uint32_t i = 0; /* the pair within its head */
 ROPE:
-    for (uint32_t h = 0; h < HEADS; h++) {
-        for (uint32_t i = 0; i < PAIRS; i++) {
-            const ap_int<64> c = ENG_ROPE[(pos * PAIRS + i) * 2], s = ENG_ROPE[(pos * PAIRS + i) * 2 + 1];
-            for (int v = 0; v < 2; v++) {
-                x32_t *          x = v ? k : q;
-                const ap_int<64> a = x[HEAD * h + 2 * i], b = x[HEAD * h + 2 * i + 1];
-                x[HEAD * h + 2 * i]     = sat32<64>(rsh_even<64>(a * c - b * s, 16));
-                x[HEAD * h + 2 * i + 1] = sat32<64>(rsh_even<64>(a * s + b * c, 16));
-            }
+    for (uint32_t j = 0; j < DIM / 2; j++) {
+#pragma HLS PIPELINE II = 1
+        const ap_int<64> c = ENG_ROPE[(pos * PAIRS + i) * 2], s = ENG_ROPE[(pos * PAIRS + i) * 2 + 1];
+        for (int v = 0; v < 2; v++) {
+            x32_t *          x = v ? k : q;
+            const ap_int<64> a = x[2 * j], b = x[2 * j + 1];
+            x[2 * j]           = sat32<64>(rsh_even<64>(a * c - b * s, 16));
+            x[2 * j + 1]       = sat32<64>(rsh_even<64>(a * s + b * c, 16));
         }
+        i = i + 1 == PAIRS ? 0u : i + 1;
     }
 }
 
 /* ---- KV records (soc_eng_kv_record): X32 as A16 ---- */
 static void x32_a16(uint32_t n, const x32_t * x, ap_int<8> exps[SOC_V3_MAX_BLOCKS], ap_int<16> vals[SOC_V3_MAX_COLS]) {
-    ap_int<33> v[SOC_V3_MAX_COLS];
-    for (uint32_t i = 0; i < n; i++) {
-        v[i] = x[i];
-    }
-    a16_from<33>(n, v, -X_FRAC, exps, vals);
+    a16_from<33, x32_t>(n, x, -X_FRAC, exps, vals);
 }
 
 /* A KV record is 37 beats: the exponent beat, then 36 beats of 8 values. Written as one pipelined loop,
@@ -288,6 +301,8 @@ SOFTMAX:
 #pragma HLS ARRAY_PARTITION variable = acc cyclic factor = 8
 #pragma HLS DEPENDENCE variable = acc type = inter false
     for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS UNROLL factor = 8
+#pragma HLS PIPELINE II = 1
         acc[i] = 0;
     }
     qb = 0, t = 0;
@@ -315,7 +330,9 @@ WEIGHTED:
             qb++;
         }
     }
+#pragma HLS ARRAY_PARTITION variable = R complete
     for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
         out[i] = sat32<136>(rsh_even<136>(ap_int<136>(acc[i]) * ap_int<136>(R[i / HEAD]), 56 + 32 - X_FRAC));
     }
 }
@@ -342,10 +359,11 @@ static void swiglu(const ap_uint<32> g[FFN], const ap_uint<32> u[FFN], ap_int<8>
     ap_int<90> y[FFN];
 SWIGLU:
     for (uint32_t i = 0; i < FFN; i++) {
+#pragma HLS PIPELINE II = 1
         const x32_t gi = x32_t(g[i]);
         y[i]           = ap_int<90>(gi) * ap_int<90>(sigmoid(gi)) * ap_int<90>(x32_t(u[i]));
     }
-    a16_from<90>(FFN, y, -(2 * X_FRAC + 24), exps, vals);
+    a16_from<90, ap_int<90> >(FFN, y, -(2 * X_FRAC + 24), exps, vals);
 }
 
 /* ---- the model image header (soc_eng_parse_image's checks) ---- */
@@ -422,6 +440,9 @@ uint32_t soc_engine_job(soc_beat_t * mem, bool token_job, uint32_t rows, uint32_
     static ap_int<16>  vals[SOC_V3_MAX_COLS];
 #pragma HLS ARRAY_PARTITION variable = exps complete
 #pragma HLS ARRAY_PARTITION variable = vals cyclic factor = 8
+#pragma HLS ARRAY_PARTITION variable = q cyclic factor = 2
+#pragma HLS ARRAY_PARTITION variable = k cyclic factor = 2
+#pragma HLS ARRAY_PARTITION variable = nw cyclic factor = 4
     core_embed(mem, image_addr + h.embd + token * r288, x);
 LAYERS:
     for (uint32_t l = 0; l < h.layers; l++) {
@@ -432,14 +453,17 @@ LAYERS:
         core_set_act(DIM, exps, vals);
         core_gemv(mem, image_addr + L[SOC_V3_WQ], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
             q[i] = x32_t(t32[i]);
         }
         core_gemv(mem, image_addr + L[SOC_V3_WK], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
             k[i] = x32_t(t32[i]);
         }
         core_gemv(mem, image_addr + L[SOC_V3_WV], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
             vv[i] = x32_t(t32[i]);
         }
         rope2(q, k, pos);
@@ -452,6 +476,7 @@ LAYERS:
         core_set_act(DIM, exps, vals);
         core_gemv(mem, image_addr + L[SOC_V3_WO], DIM, DIM, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
             x[i] = sat32<34>(ap_int<34>(x[i]) + ap_int<34>(x32_t(t32[i])));
         }
         load_norm(mem, image_addr + L[SOC_V3_FFN_NORM], nw);
@@ -463,6 +488,7 @@ LAYERS:
         core_set_act(FFN, exps, vals);
         core_gemv(mem, image_addr + L[SOC_V3_WDOWN], DIM, FFN, false, 0, t32, true);
         for (uint32_t i = 0; i < DIM; i++) {
+#pragma HLS PIPELINE II = 1
             x[i] = sat32<34>(ap_int<34>(x[i]) + ap_int<34>(x32_t(t32[i])));
         }
     }
