@@ -13,7 +13,7 @@ VECTORS  ?= $(GOLDEN)/vectors-a16/accel-lm-5M-QAT-Q4_0
 
 CXXFLAGS := -std=c++14 -O2 -ffp-contract=off -I$(GEMV_DIR) -I$(GOLDEN) -I$(HLS_INC)
 CFLAGS   := -std=c11 -O2 -ffp-contract=off -I$(GOLDEN)
-GOLDEN_OBJS := $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
+GOLDEN_OBJS := $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o $(BIN)/engine.o
 
 .PHONY: csim quick hls clean
 .DEFAULT_GOAL := csim
@@ -21,7 +21,7 @@ GOLDEN_OBJS := $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
 $(BIN):
 	mkdir -p $@
 
-$(BIN)/%.o: $(GOLDEN)/%.c $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/gemv_exact.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
+$(BIN)/%.o: $(GOLDEN)/%.c $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/gemv_exact.h $(GOLDEN)/engine.h $(GOLDEN)/soc_accel_v3.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BIN)/tb_soc_gemv: $(GEMV_DIR)/soc_gemv.cpp $(GEMV_DIR)/tb_soc_gemv.cpp $(GEMV_DIR)/soc_gemv.h $(GOLDEN)/soc_accel_regs.h \

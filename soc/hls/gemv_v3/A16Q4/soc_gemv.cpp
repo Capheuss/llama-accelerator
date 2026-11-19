@@ -143,6 +143,21 @@ static ap_uint<32> to_f32(acc_t sum, bool nan) {
     return nan ? ap_uint<32>(0x7fc00000u) : zero ? ap_uint<32>(0) : bits;
 }
 
+/* sum x 2^-56 to X32 (x 2^-19): round(sum x 2^-37), nearest even, saturated; an out-of-domain row gives 0.
+ * soc_eng_x32_from_sum in soc/golden/engine.c. Floor shift, then up if the remainder is above half, or
+ * half with the floor odd: round half to even on the value itself, the same for either sign. */
+static ap_uint<32> to_x32(acc_t sum, bool nan) {
+#pragma HLS INLINE
+    const acc_t           q    = sum >> 37;
+    const ap_uint<37>     rem  = ap_uint<37>(sum(36, 0));
+    const ap_uint<37>     half = ap_uint<37>(1) << 36;
+    const bool            up   = rem > half || (rem == half && q[0]);
+    const ap_int<ACC_BITS> r   = q + (up ? 1 : 0);
+    const ap_int<ACC_BITS> hi  = ap_int<ACC_BITS>(INT32_MAX), lo = ap_int<ACC_BITS>(INT32_MIN);
+    const ap_int<32>      v    = r > hi ? ap_int<32>(INT32_MAX) : r < lo ? ap_int<32>(INT32_MIN) : ap_int<32>(r);
+    return nan ? ap_uint<32>(0) : ap_uint<32>(v);
+}
+
 static ap_uint<32> float_bits_zero(void) {
     return 0;
 }
@@ -264,7 +279,8 @@ MAC:
 
 /* Per row: one lanes read, then vecs roundings, one vector per cycle. vecs cycles per row, within the
  * row's sbeats + nb beats of weight stream once a row has at least vecs - 1 blocks. */
-static void finish(uint32_t rows, uint32_t vecs, hls::stream<lanes_t> & lane_s, hls::stream<ap_uint<32> > & res_s) {
+/* x32: the engine's rounding (to_x32) in place of the standalone job's FP32 (to_f32). */
+static void finish(uint32_t rows, uint32_t vecs, bool x32, hls::stream<lanes_t> & lane_s, hls::stream<ap_uint<32> > & res_s) {
     const uint32_t total = rows * vecs;
     uint32_t       v     = 0;
     lanes_t        l;
@@ -275,7 +291,7 @@ FINISH:
         if (v == 0) {
             l = lane_s.read();
         }
-        res_s.write(to_f32(l.acc[v], l.nan[v]));
+        res_s.write(x32 ? to_x32(l.acc[v], l.nan[v]) : to_f32(l.acc[v], l.nan[v]));
         v = v + 1 == vecs ? 0 : v + 1;
     }
 }
@@ -338,9 +354,28 @@ CHUNK:
     }
 }
 
+/* The last stage: v2's burst writer to DDR, or (to_array) one result per row into an on-chip array, for
+ * the engine's internal vectors (at most SOC_V3_MAX_COLS rows). */
+static void sink(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, bool to_array,
+                 hls::stream<ap_uint<32> > & res_s, ap_uint<32> out[SOC_V3_MAX_COLS]) {
+    if (to_array) {
+    TO_ARRAY:
+        for (uint32_t r = 0; r < rows; r++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 1 max = 768
+            out[r] = res_s.read();
+        }
+    } else {
+        write_results(mem, rbase, rows, vecs, res_s);
+    }
+}
+
+/* The GEMV datapath, shared by the standalone job and every GEMV of the engine: one instance (INLINE off,
+ * called from sequential code), so the engine's GEMVs are this hardware. */
 static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t vecs, uint32_t wbase, uint32_t rbase,
                      uint32_t sbeats, const soc_beat_t act_v[NVEC][4][MAX_BLOCKS],
-                     const ap_int<8> act_e[NVEC][MAX_BLOCKS]) {
+                     const ap_int<8> act_e[NVEC][MAX_BLOCKS], bool x32, bool to_array, ap_uint<32> out[SOC_V3_MAX_COLS]) {
+#pragma HLS INLINE off
 #pragma HLS DATAFLOW
     hls::stream<soc_beat_t>    scale_s("scale_s");
     hls::stream<soc_beat_t>    value_s("value_s");
@@ -356,8 +391,38 @@ static void run_rows(soc_beat_t * mem, uint32_t rows, uint32_t nb, uint32_t vecs
     read_weights(mem, wbase, rows, sbeats, nb, scale_s, value_s);
     expand_scales(rows, nb, scale_s, wsc_s);
     mac(rows, nb, value_s, wsc_s, act_v, act_e, lane_s);
-    finish(rows, vecs, lane_s, res_s);
-    write_results(mem, rbase, rows, vecs, res_s);
+    finish(rows, vecs, x32, lane_s, res_s);
+    sink(mem, rbase, rows, vecs, to_array, res_s, out);
+}
+
+/* The activation buffer: one A16 record, filled from DDR (standalone job) or by the engine. */
+static soc_beat_t act_v[NVEC][4][MAX_BLOCKS];
+static ap_int<8>  act_e[NVEC][MAX_BLOCKS];
+
+/* Engine hooks (soc/hls/gemv_v3/engine/): the engine's A16 vector into the buffer, and one GEMV of rows x
+ * cols records at byte address w_addr: X32 into out (to_ddr false) or X32 to DDR at res_addr (the
+ * logits). */
+void a16q4_set_act(uint32_t cols, const ap_int<8> exps[MAX_BLOCKS], const ap_int<16> vals[SOC_V3_MAX_COLS]) {
+SET_ACT:
+    for (uint32_t q = 0; q < 4 * (cols / SOC_ACCEL_BLOCK); q++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 4 max = 96
+        soc_beat_t beat;
+        for (int k = 0; k < 8; k++) {
+#pragma HLS UNROLL
+            beat(16 * k + 15, 16 * k) = ap_uint<16>(vals[8 * q + k]);
+        }
+        act_v[0][q % 4][q / 4] = beat;
+        if (q % 4 == 0) {
+            act_e[0][q / 4] = exps[q / 4];
+        }
+    }
+}
+
+void a16q4_gemv(soc_beat_t * mem, uint32_t w_addr, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
+                ap_uint<32> out[SOC_V3_MAX_COLS]) {
+    run_rows(mem, rows, cols / SOC_ACCEL_BLOCK, 1, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES,
+             SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES, act_v, act_e, true, !to_ddr, out);
 }
 
 uint32_t soc_gemv(soc_beat_t * mem,
@@ -388,8 +453,6 @@ uint32_t soc_gemv(soc_beat_t * mem,
         return err;
     }
 
-    static soc_beat_t act_v[NVEC][4][MAX_BLOCKS];
-    static ap_int<8>  act_e[NVEC][MAX_BLOCKS];
 #pragma HLS ARRAY_PARTITION variable = act_v dim = 1 complete
 #pragma HLS ARRAY_PARTITION variable = act_v dim = 2 complete
 #pragma HLS ARRAY_PARTITION variable = act_e dim = 1 complete
@@ -399,6 +462,7 @@ uint32_t soc_gemv(soc_beat_t * mem,
     const uint32_t sbeats = SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES;
     const uint32_t ebeats = SOC_A16_EXP_BYTES(cols) / BEAT_BYTES;
     load_activation(mem, act_addr / BEAT_BYTES, vecs, ebeats, 2u * cols / BEAT_BYTES, act_v, act_e);
-    run_rows(mem, rows, nb, vecs, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES, sbeats, act_v, act_e);
+    static ap_uint<32> unused[SOC_V3_MAX_COLS];
+    run_rows(mem, rows, nb, vecs, w_addr / BEAT_BYTES, res_addr / BEAT_BYTES, sbeats, act_v, act_e, false, false, unused);
     return SOC_ACCEL_OK;
 }

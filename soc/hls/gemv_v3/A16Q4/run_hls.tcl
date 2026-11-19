@@ -44,7 +44,7 @@ add_files [file join $src soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$gol
 add_files -tb [file join $src tb_soc_gemv.cpp] -cflags "-ffp-contract=off -I$src -I$golden"
 # The golden model is built with gcc and linked in (its __int128 and fmaf are not for the HLS clang).
 set golden_objs {}
-foreach g {gemv_q8_0 gemv_exact} {
+foreach g {gemv_q8_0 gemv_exact engine} {
     set o [file join $out $g.o]
     exec gcc -std=c11 -O2 -fPIC -ffp-contract=off -I$golden -c [file join $golden $g.c] -o $o
     lappend golden_objs $o
