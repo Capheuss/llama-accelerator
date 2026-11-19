@@ -311,6 +311,16 @@ only summarises them, and where the two disagree the spec wins.
   239 DSPs, WNS +0.190 ns for the committed bitstream (an earlier build of the same design gave +0.090 ns): little timing margin. The results keep the per-vector layout: an interleaved
   layout was 0.1 to 1% faster in hardware but costs the HAL more to reorder than it saves (#75 step 3),
   so the interface is unchanged. Job times of every variant: `soc/model/gemv_v2_jobs.csv`.
+- **v3 A16Q4 (#81, `soc/hls/gemv_v3/A16Q4/` and `engine/`), measured [M, 2026-11-19]:** Q4_0 x A16, exact
+  fixed point, purpose-built limits (768 columns, 4,096 rows, 1 vector), with the whole-model engine in the
+  same IP. Committed bitstream `llama_accel_v3_A16Q4` from `f8491a311`, 250 MHz, master straight on HP1:
+  **35,765 LUTs (50.7%), 27,801 registers, 129 DSPs (35.8%), 52.5 BRAM tiles (24.3%)**, WNS +0.003 ns (little
+  margin), WHS +0.010 ns (`logs/llama_accel_v3_A16Q4_utilization.rpt`). The GEMV core alone (out-of-context
+  place and route, 250 MHz): 10,263 LUTs, 32 DSPs, 9.5 BRAM tiles, WNS +0.340 ns. **DSPs freed against v2's
+  239: 207 for the core alone, 110 for the whole design with the engine**; it fits the ZU3EG's 360 DSPs with
+  231 to spare. On the board: Q4_0 weights at 3.78 GB/s on large matrices (3.31 to 3.64 on accel-lm-5M's,
+  per-job start-up); a token through the engine takes 852 us + about 1.0 us x position, about 1,150
+  tokens/s from the engine alone. The ASIC area estimate is #34's, for the design chosen.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
   ggml's CPU path it matches within the bound of spec section 8, `2 x (nb + 6) x 2^-24 x S`.
