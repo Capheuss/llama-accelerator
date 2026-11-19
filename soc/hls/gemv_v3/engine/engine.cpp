@@ -171,8 +171,8 @@ static void x32_a16(uint32_t n, const x32_t * x, ap_int<8> exps[SOC_V3_MAX_BLOCK
     a16_from<33>(n, v, -X_FRAC, exps, vals);
 }
 
-/* A KV record is 37 beats: the exponent beat, then 36 beats of 8 values. Both loops are pipelined at one
- * beat per cycle over consecutive addresses, so each record is one AXI burst (not 37 single reads). */
+/* A KV record is 37 beats: the exponent beat, then 36 beats of 8 values. Written as one pipelined loop,
+ * one beat per cycle: one AXI burst. Attention reads a layer's records the same way (attention()). */
 #define REC_BEATS (1u + DIM / 8)
 
 static void write_record(soc_beat_t * mem, uint32_t addr, const ap_int<8> exps[SOC_V3_MAX_BLOCKS],
@@ -195,65 +195,79 @@ WRITE_REC:
     }
 }
 
-static void read_record(const soc_beat_t * mem, uint32_t addr, ap_int<8> exps[DIM / 32], ap_int<16> vals[DIM]) {
-    const uint32_t base = addr / BEAT;
-READ_REC:
-    for (uint32_t q = 0; q < REC_BEATS; q++) {
-#pragma HLS PIPELINE II = 1
-        const soc_beat_t beat = mem[base + q];
-        if (q == 0) {
-            for (int b = 0; b < (int) (DIM / 32); b++) {
-                exps[b] = beat(8 * b + 7, 8 * b);
-            }
-        } else {
-            for (int k = 0; k < 8; k++) {
-                vals[8 * (q - 1) + k] = beat(16 * k + 15, 16 * k);
-            }
-        }
-    }
-}
-
 /* ---- attention (soc_eng_attention) ---- */
+/* The K (or V) records of positions 0 .. n-1 of one layer are contiguous, so each phase is one pipelined
+ * loop over every beat of the region, one beat per cycle: one long burst. A record is 37 beats, the
+ * exponent beat then 36 beats of 8 values; 6 value beats make a head (48 values), and the 8 values of a
+ * beat share one A16 block (32 is a multiple of 8). */
 static void attention(const soc_beat_t * mem, uint32_t kbase, uint32_t vbase, uint32_t n, const x32_t q[DIM], x32_t out[DIM]) {
     ap_int<8>  qe[SOC_V3_MAX_BLOCKS], ke[DIM / 32];
-    ap_int<16> qv[SOC_V3_MAX_COLS], kv[DIM];
+    ap_int<16> qv[SOC_V3_MAX_COLS];
+#pragma HLS ARRAY_PARTITION variable = qe complete
 #pragma HLS ARRAY_PARTITION variable = ke complete
-#pragma HLS ARRAY_PARTITION variable = kv cyclic factor = 8
+#pragma HLS ARRAY_PARTITION variable = qv cyclic factor = 8
     x32_a16(DIM, q, qe, qv);
     static x32_t       sc[HEADS][CTX];
     static ap_uint<25> pr[HEADS][CTX];
     x32_t              m[HEADS];
+#pragma HLS ARRAY_PARTITION variable = m complete
     for (uint32_t h = 0; h < HEADS; h++) {
         m[h] = x32_t(INT32_MIN);
     }
+    /* Scores: per beat the 8 products q_i k_i of one head, summed (exact) and shifted once by the block's
+     * two exponents, into the head's exact dot product; after the head's 6th beat, scaled and rounded once
+     * to X32 (as soc_eng_attention: the sum is the same, grouped by 8). */
+    const uint32_t kb0 = kbase / BEAT, vb0 = vbase / BEAT, total = n * REC_BEATS;
+    ap_int<96>     dot = 0;
+    uint32_t       qb = 0, t = 0;
 SCORES:
-    for (uint32_t t = 0; t < n; t++) {
-        read_record(mem, kbase + t * KVB, ke, kv);
-        for (uint32_t h = 0; h < HEADS; h++) {
-            ap_int<96> dot = 0;
-            for (uint32_t d = 0; d < HEAD; d++) {
-                const uint32_t i  = HEAD * h + d;
-                const int      sh = int(qe[i / 32]) + int(ke[i / 32]) + 64; /* 0 .. 58 for values from X32 */
-                dot += ap_int<96>(ap_int<32>(qv[i]) * ap_int<32>(kv[i])) << sh;
+    for (uint32_t j = 0; j < total; j++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 37 max = 18944
+        const soc_beat_t beat = mem[kb0 + j];
+        if (qb == 0) {
+            for (int b = 0; b < (int) (DIM / 32); b++) {
+                ke[b] = beat(8 * b + 7, 8 * b);
             }
-            const x32_t s = sat32<128>(rsh_even<128>(ap_int<128>(dot) * ap_int<128>(QK_SCALE), 64 + 32 - X_FRAC));
-            sc[h][t]      = s;
-            m[h]          = s > m[h] ? s : m[h];
+        } else {
+            const uint32_t i0 = 8 * (qb - 1), h = i0 / HEAD, d0 = i0 % HEAD, b = i0 / 32;
+            ap_int<36>     s8 = 0; /* 8 products of int16 x int16: |s8| < 2^33 */
+            for (int k = 0; k < 8; k++) {
+                s8 += ap_int<32>(qv[i0 + k]) * ap_int<32>(ap_int<16>(beat(16 * k + 15, 16 * k)));
+            }
+            const int        sh = int(qe[b]) + int(ke[b]) + 64; /* 0 .. 58 for values from X32 */
+            const ap_int<96> dn = (d0 == 0 ? ap_int<96>(0) : dot) + (ap_int<96>(s8) << sh);
+            dot                 = dn;
+            if (d0 == HEAD - 8) {
+                const x32_t sv = sat32<128>(rsh_even<128>(ap_int<128>(dn) * ap_int<128>(QK_SCALE), 64 + 32 - X_FRAC));
+                sc[h][t]       = sv;
+                m[h]           = sv > m[h] ? sv : m[h];
+            }
+        }
+        if (qb + 1 == REC_BEATS) {
+            qb = 0;
+            t++;
+        } else {
+            qb++;
         }
     }
     ap_uint<64> S[HEADS], R[HEADS];
 SOFTMAX:
     for (uint32_t h = 0; h < HEADS; h++) {
-        S[h] = 0;
-        for (uint32_t t = 0; t < n; t++) {
-            const ap_int<64> dd = ap_int<64>(m[h]) - sc[h][t];
-            const ap_int<96> z  = rsh_even<96>(ap_int<96>(dd) * ap_int<96>(LOG2E), X_FRAC + 30 - EXP_BITS);
-            const ap_int<96> shf = z >> EXP_BITS;
-            const uint32_t   tv  = ENG_EXP2[(uint32_t) (z & ((1 << EXP_BITS) - 1))];
-            const ap_uint<25> p  = shf > 40 ? ap_uint<25>(0) : ap_uint<25>(rsh_even<40>(ap_int<40>(tv), (int) shf));
-            pr[h][t]             = p;
-            S[h] += p;
+        ap_uint<64> sum = 0;
+    PROBS:
+        for (uint32_t u = 0; u < n; u++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 1 max = 512
+            const ap_int<64>  dd  = ap_int<64>(m[h]) - sc[h][u];
+            const ap_int<96>  z   = rsh_even<96>(ap_int<96>(dd) * ap_int<96>(LOG2E), X_FRAC + 30 - EXP_BITS);
+            const ap_int<96>  shf = z >> EXP_BITS;
+            const uint32_t    tv  = ENG_EXP2[(uint32_t) (z & ((1 << EXP_BITS) - 1))];
+            const ap_uint<25> p   = shf > 40 ? ap_uint<25>(0) : ap_uint<25>(rsh_even<40>(ap_int<40>(tv), (int) shf));
+            pr[h][u]              = p;
+            sum += p;
         }
+        S[h] = sum;
         /* R = floor((2^56 + floor(S / 2)) / S) */
         ap_uint<64> num = (ap_uint<64>(1) << 56) + (S[h] >> 1), rem = 0, quo = 0;
         for (int i = 63; i >= 0; i--) {
@@ -265,15 +279,37 @@ SOFTMAX:
         }
         R[h] = quo;
     }
+    /* Weighted sum: per beat 8 of the 288 accumulators, p_t v_i shifted by the block's exponent + 32; an
+     * accumulator is touched once per record, every 37 beats, so there is no dependence between beats. */
     ap_int<100> acc[DIM];
+#pragma HLS ARRAY_PARTITION variable = acc cyclic factor = 8
+#pragma HLS DEPENDENCE variable = acc type = inter false
     for (uint32_t i = 0; i < DIM; i++) {
         acc[i] = 0;
     }
+    qb = 0, t = 0;
 WEIGHTED:
-    for (uint32_t t = 0; t < n; t++) {
-        read_record(mem, vbase + t * KVB, ke, kv);
-        for (uint32_t i = 0; i < DIM; i++) {
-            acc[i] += ap_int<100>(ap_int<44>(pr[i / HEAD][t]) * ap_int<44>(kv[i])) << (int(ke[i / 32]) + 32);
+    for (uint32_t j = 0; j < total; j++) {
+#pragma HLS PIPELINE II = 1
+#pragma HLS LOOP_TRIPCOUNT min = 37 max = 18944
+        const soc_beat_t beat = mem[vb0 + j];
+        if (qb == 0) {
+            for (int b = 0; b < (int) (DIM / 32); b++) {
+                ke[b] = beat(8 * b + 7, 8 * b);
+            }
+        } else {
+            const uint32_t    i0 = 8 * (qb - 1), h = i0 / HEAD, b = i0 / 32;
+            const ap_uint<25> p  = pr[h][t];
+            const int         sh = int(ke[b]) + 32; /* 0 .. 29 for values from X32 */
+            for (int k = 0; k < 8; k++) {
+                acc[i0 + k] += ap_int<100>(ap_int<44>(p) * ap_int<44>(ap_int<16>(beat(16 * k + 15, 16 * k)))) << sh;
+            }
+        }
+        if (qb + 1 == REC_BEATS) {
+            qb = 0;
+            t++;
+        } else {
+            qb++;
         }
     }
     for (uint32_t i = 0; i < DIM; i++) {
