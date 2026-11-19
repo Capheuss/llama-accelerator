@@ -445,6 +445,42 @@ static void stage_attention(err_t * po, err_t * pg, err_t * oo, err_t * og, cons
     free(Q), free(K), free(V), free(SM), free(O), free(KP), free(VP);
 }
 
+/* SwiGLU of layer l: the reference's gate and up projections in, against double silu(g) u from the same
+ * F32 inputs. The output is A16 (the down projection's input), so the criterion is the A16 step, as for
+ * RMSNorm; the Q8_0 column is what the CPU path's down projection gets. */
+static void stage_swiglu(err_t * lu, const uint32_t * sig_table, const char * dir, int l) {
+    char gn[32], un[32], sn[32];
+    snprintf(gn, sizeof(gn), "ffn_gate-%d", l);
+    snprintf(un, sizeof(un), "ffn_up-%d", l);
+    snprintf(sn, sizeof(sn), "ffn_swiglu-%d", l);
+    long    ng, nu, ns;
+    float * G = load_ref(dir, gn, &ng);
+    float * U = load_ref(dir, un, &nu);
+    float * W = load_ref(dir, sn, &ns);
+    if (G && U && W && ng == nu && nu == ns) {
+        for (long t = 0; t < ng / SOC_ENG_FFN; t++) {
+            int32_t g[SOC_ENG_FFN], u[SOC_ENG_FFN];
+            double  d[SOC_ENG_FFN], ol[SOC_ENG_FFN];
+            uint8_t rl[SOC_A16_RECORD_BYTES(SOC_ENG_FFN)];
+            for (uint32_t i = 0; i < SOC_ENG_FFN; i++) {
+                const double gf = G[t * SOC_ENG_FFN + i], uf = U[t * SOC_ENG_FFN + i];
+                g[i]            = soc_eng_x32_from_f32((float) gf);
+                u[i]            = soc_eng_x32_from_f32((float) uf);
+                d[i]            = gf / (1.0 + exp(-gf)) * uf;
+            }
+            soc_eng_swiglu_a16(SOC_ENG_FFN, g, u, sig_table, rl);
+            for (uint32_t i = 0; i < SOC_ENG_FFN; i++) {
+                ol[i] = soc_a16_value(SOC_ENG_FFN, rl, i);
+            }
+            err_add_d(lu, d, ol, SOC_ENG_FFN, 32);
+        }
+    } else {
+        printf("FAIL SwiGLU layer %d in %s: reference tensors missing\n", l, dir);
+        g_fail++;
+    }
+    free(G), free(U), free(W);
+}
+
 int main(int argc, char ** argv) {
     if (argc != 3) {
         fprintf(stderr, "usage: %s GOLDEN_DIR MODEL_DIR\n", argv[0]);
@@ -456,6 +492,21 @@ int main(int argc, char ** argv) {
     soc_eng_rope_table(table);
     static uint32_t exp2_table[1u << SOC_ENG_EXP_BITS];
     soc_eng_exp2_table(exp2_table);
+    static uint32_t sig_table[SOC_ENG_SIG_N + 1];
+    soc_eng_sigmoid_table(sig_table);
+    /* sigmoid against double over +-20, every 997th X32 value: bound 2.5e-7 (interpolation h^2/8 max|s''|
+     * = 1.8e-7 with h = 2^-8, plus the table's and the interpolation's roundings, 2^-25 each) */
+    {
+        double wl = 0;
+        for (int32_t g = -(20 << 19); g <= (20 << 19); g += 997) {
+            const double sd = 1.0 / (1.0 + exp(-soc_eng_x32_to_double(g)));
+            wl              = fmax(wl, fabs(ldexp((double) soc_eng_sigmoid_lut(sig_table, g), -24) - sd));
+        }
+        char what[96];
+        snprintf(what, sizeof(what), "sigmoid table over +-20: worst abs error %.2e (bound 2.5e-7)", wl);
+        printf("%s\n", what);
+        check(wl <= 2.5e-7, what);
+    }
     static const char * const models[] = { "accel-lm-5M-Q8_0", "accel-lm-5M-QAT-Q4_0" };
     static const char * const prompts[] = { "hellaswag", "arc_easy", "ifeval" };
     for (int m = 0; m < 2; m++) {
@@ -469,6 +520,7 @@ int main(int argc, char ** argv) {
             continue;
         }
         err_t norm = { 0 }, fnorm = { 0 }, rq = { 0 }, rk = { 0 }, apo = { 0 }, apg = { 0 }, aoo = { 0 }, aog = { 0 };
+        err_t swl = { 0 };
         for (int p = 0; p < 3; p++) {
             char run[2048];
             snprintf(run, sizeof(run), "%s/%s/%s", argv[1], models[m], prompts[p]);
@@ -497,6 +549,7 @@ int main(int argc, char ** argv) {
                     char pp_dir[3072];
                     snprintf(pp_dir, sizeof(pp_dir), "%s/pp", run);
                     stage_attention(&apo, &apg, &aoo, &aog, exp2_table, dir, ph ? pp_dir : NULL, l);
+                    stage_swiglu(&swl, sig_table, dir, l);
                 }
                 stage_norm(&fnorm, dir, "l_out-2", "result_norm", find(nw, nn, "output_norm.weight"));
             }
@@ -517,6 +570,8 @@ int main(int argc, char ** argv) {
         err_pair_report(what, &apo, &apg);
         snprintf(what, sizeof(what), "%s attention output", models[m]);
         err_pair_report(what, &aoo, &aog);
+        snprintf(what, sizeof(what), "%s SwiGLU", models[m]);
+        err_report(what, &swl, 1e-4, ldexp(1.0, -14));
         for (int i = 0; i < nn; i++) {
             free(nw[i].data);
         }
