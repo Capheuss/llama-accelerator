@@ -9,8 +9,9 @@
 #   make golden-vectors LLAMA_BUILD=<dir> MODELS="<gguf> ..." HARNESS=<dir> GOLDEN_OUT=<dir>
 #                                               #104's vectors and reference tensors from real model runs,
 #                                               checked, plus vectors-manifest.json
-#   make a16-vectors GOLDEN_OUT=<dir> A16_OUT=<dir>   #81: A16-activation copies of those vectors (inputs
-#                                               from the F32 reference tensors), re-checked
+#   make a16-vectors GOLDEN_OUT=<dir> [A16_OUT=<dir>]   #81: A16-activation copies of those vectors (inputs
+#                                               from the F32 reference tensors), re-checked; A16_OUT
+#                                               defaults to soc/golden/vectors-a16 (git-ignored)
 GOLDEN_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 REPO_DIR   := $(abspath $(GOLDEN_DIR)/../..)
 
@@ -43,7 +44,8 @@ LLAMA_BUILD ?=
 MODELS      ?=
 HARNESS     ?=
 GOLDEN_OUT  ?=
-A16_OUT     ?=
+# A16 vectors go next to the golden model by default; *.bin is git-ignored, so they are never committed.
+A16_OUT     ?= $(GOLDEN_DIR)/vectors-a16
 CAPTURE_PROMPTS := hellaswag arc_easy ifeval
 
 OBJS := $(BIN)/gemv_q8_0.o $(BIN)/test_gemv_q8_0.o
