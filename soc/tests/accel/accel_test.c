@@ -55,6 +55,8 @@
 
 static accel_buf wbuf, iobuf, resbuf;
 static uint64_t  g_timeout_ns; /* nonzero: this job's timeout (the token job's) */
+static uint32_t  g_tok_repeat; /* --repeat-token R: each token job run R more times, back to back */
+static uint32_t  g_settle_us;  /* --settle-us U: sleep U us before each token's first timed job */
 static const accel_core * g_core;
 static int       g_cached;
 static int       g_jobs, g_fail, g_skip, g_repeat = 1, g_quick;
@@ -799,14 +801,19 @@ static void engine_test(const char * model_path, const char * run_dir, uint32_t 
         kvg.k[l] = calloc(SOC_V3_CTX, SOC_V3_KV_RECORD_BYTES);
         kvg.v[l] = calloc(SOC_V3_CTX, SOC_V3_KV_RECORD_BYTES);
     }
-    double tsum = 0, tmin = 1e30, tmax = 0;
+    double tsum = 0, tmin = 1e30, tmax = 0, rsum = 0, rmin = 1e30, rmax = 0;
     int    f0   = g_fail;
+    uint32_t rn = 0;
     for (uint32_t pos = 0; pos < n; pos++) {
         int32_t want[SOC_V3_VOCAB];
         memset(lg.cpu, GUARD, SOC_V3_LOGITS_BYTES);
         soc_accel_civac(lg.cpu, SOC_V3_LOGITS_BYTES);
         g_timeout_ns = soc_v3_token_timeout_ns((uint32_t) isz, MI.layers, pos);
         double        us;
+        if (g_settle_us) {
+            const struct timespec ts_settle = { (time_t) (g_settle_us / 1000000u), (long) (g_settle_us % 1000000u) * 1000L };
+            nanosleep(&ts_settle, NULL);
+        }
         const int64_t rc = start_and_wait(tok[pos], pos, 1, img.bus, kv.bus, lg.bus, SOC_V3_FLAG_TOKEN, &us);
         g_timeout_ns     = 0;
         finish_or_die(rc);
@@ -824,16 +831,44 @@ static void engine_test(const char * model_path, const char * run_dir, uint32_t 
             kvbad += memcmp(kv.cpu + SOC_V3_KV_K(0, l, pos), kvg.k[l] + (size_t) pos * SOC_V3_KV_RECORD_BYTES, SOC_V3_KV_RECORD_BYTES) != 0;
             kvbad += memcmp(kv.cpu + SOC_V3_KV_V(0, l, pos), kvg.v[l] + (size_t) pos * SOC_V3_KV_RECORD_BYTES, SOC_V3_KV_RECORD_BYTES) != 0;
         }
-        const int ok = rc == SOC_ACCEL_OK && bad == 0 && kvbad == 0;
+        /* --repeat-token: the same job again, back to back, with no CPU work between (it rewrites position
+         * pos's K and V records with the same values, so the results are the same); its logits must match */
+        double rt[64];
+        uint32_t nr = g_tok_repeat < 64 ? g_tok_repeat : 64, rbad = 0;
+        for (uint32_t r = 0; r < nr; r++) {
+            g_timeout_ns = soc_v3_token_timeout_ns((uint32_t) isz, MI.layers, pos);
+            const int64_t rr = start_and_wait(tok[pos], pos, 1, img.bus, kv.bus, lg.bus, SOC_V3_FLAG_TOKEN, &rt[r]);
+            g_timeout_ns     = 0;
+            finish_or_die(rr);
+            rbad += rr != SOC_ACCEL_OK;
+        }
+        if (nr) {
+            soc_accel_civac(lg.cpu, SOC_V3_LOGITS_BYTES);
+            rbad += memcmp(lg.cpu, want, sizeof(want)) != 0;
+        }
+        const int ok = rc == SOC_ACCEL_OK && bad == 0 && kvbad == 0 && rbad == 0;
         g_jobs++;
         g_fail += !ok;
         tsum += us, tmin = us < tmin ? us : tmin, tmax = us > tmax ? us : tmax;
-        printf("%-4s token %5u at position %3u  %9.1f us  rc %" PRId64 ", %u of 4096 logits differ (first %u), %u KV records differ\n",
+        printf("%-4s token %5u at position %3u  %9.1f us  rc %" PRId64 ", %u of 4096 logits differ (first %u), %u KV records differ",
                ok ? "ok" : "FAIL", tok[pos], pos, us, rc, bad, first, kvbad);
+        if (nr) {
+            printf("; repeats");
+            for (uint32_t r = 0; r < nr; r++) {
+                printf(" %.1f", rt[r]);
+                rsum += rt[r], rmin = rt[r] < rmin ? rt[r] : rmin, rmax = rt[r] > rmax ? rt[r] : rmax, rn++;
+            }
+            printf(" us%s", rbad ? " (FAIL: a repeat differs)" : "");
+        }
+        printf("\n");
         fflush(stdout);
     }
     printf("engine: %u tokens, %d failed; per token %.1f us mean (%.1f .. %.1f): %.1f tokens/s from the engine alone\n", n,
            g_fail - f0, tsum / n, tmin, tmax, 1e6 * n / tsum);
+    if (rn) {
+        printf("engine: %u back-to-back repeats: per token %.1f us mean (%.1f .. %.1f): %.1f tokens/s\n", rn, rsum / rn, rmin, rmax,
+               1e6 * rn / rsum);
+    }
     for (uint32_t l = 0; l < MI.layers; l++) {
         free(kvg.k[l]), free(kvg.v[l]);
     }
@@ -869,10 +904,16 @@ int main(int argc, char ** argv) {
             eng_run   = argv[++i];
         } else if (!strcmp(argv[i], "--tokens") && i + 1 < argc) {
             eng_tokens = (uint32_t) atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--repeat-token") && i + 1 < argc) {
+            g_tok_repeat = (uint32_t) atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--settle-us") && i + 1 < argc) {
+            g_settle_us = (uint32_t) atoi(argv[++i]);
         } else {
             fprintf(stderr,
                     "usage: %s [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n"
-                    "          [--engine MODEL.gguf RUN_DIR [--tokens N]]   the token job instead of the GEMV tests\n",
+                    "          [--engine MODEL.gguf RUN_DIR [--tokens N] [--repeat-token R] [--settle-us U]]\n"
+                    "          the token job instead of the GEMV tests; R: each job R more times back to back (at most 64),\n"
+                    "          U: sleep U us before each token's first job\n",
                     argv[0]);
             return 2;
         }

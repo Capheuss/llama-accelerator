@@ -76,6 +76,13 @@ same image, bit for bit. Each token is timed from `AP_START` to finished: on the
 time per token and decode rate. The host stub runs it against the HLS engine in C simulation [M, 5
 tokens bit exact].
 
+`--repeat-token R` runs each token's job R more times back to back after it is checked, and checks the
+logits again; `--settle-us U` sleeps U us before each token's first job. Use one of them for the engine's
+time per token on the board: in MRD mode only cpu0 is online, and without them the previous token's
+output (through `tee` and `ssh`) runs while `accel_test` polls, so a token reads up to 0.7 ms high and
+occasionally several ms [M, 2026-11-19, `logs/board-A16Q4-pipe/runA16Q4diag-*.log`: first runs 1.36 to 2.2
+ms, the repeats and settled runs 851 to 897 us].
+
 ## Running
 
 On LRC, against the kernel in C simulation (about 20 s):
