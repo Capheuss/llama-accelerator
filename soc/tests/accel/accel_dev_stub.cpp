@@ -88,6 +88,29 @@ static void run_job(void) {
     const uint32_t res = regs[SOC_ACCEL_RES_ADDR / 4], flags = regs[SOC_ACCEL_FLAGS / 4];
     const uint32_t vecs = regs[SOC_ACCEL_VECS / 4];
     uint32_t       hw_version = 0, hw_caps = 0, ret;
+    const uint64_t top = STUB_BASE + ddr_used;
+    if (core->design && (flags & SOC_V3_FLAG_TOKEN) && soc_v3_check_token(rows, cols, vecs, w, act, res, flags) == SOC_ACCEL_OK &&
+        w >= STUB_BASE && (uint64_t) w + 512 <= top && act >= STUB_BASE && (uint64_t) act + SOC_V3_KV_BYTES <= top &&
+        res >= STUB_BASE && (uint64_t) res + SOC_V3_LOGITS_BYTES <= top) {
+        /* token job (INTERFACE.md 11.5): the image (its header gives the size), the KV cache and the logits in,
+         * the KV cache and the logits back out */
+        uint32_t image_bytes;
+        memcpy(&image_bytes, cpu_of(w) + 52, 4);
+        const uint64_t img_end = (uint64_t) w + image_bytes > top ? top : (uint64_t) w + image_bytes;
+        if (beats.size() < ddr_used / 16) {
+            beats.resize(ddr_used / 16);
+        }
+        to_beats(w, img_end);
+        to_beats(act, act + SOC_V3_KV_BYTES);
+        to_beats(res, res + SOC_V3_LOGITS_BYTES);
+        ret = soc_gemv(beats.data() - STUB_BASE / 16, rows, cols, w, act, res, 0, 0, flags, vecs, &hw_version, &hw_caps);
+        from_beats(act, act + SOC_V3_KV_BYTES);
+        from_beats(res, res + SOC_V3_LOGITS_BYTES);
+        regs[SOC_ACCEL_AP_RETURN / 4]  = ret;
+        regs[SOC_ACCEL_HW_VERSION / 4] = hw_version;
+        regs[SOC_ACCEL_HW_CAPS / 4]    = hw_caps;
+        return;
+    }
 
     if (rows == 0 || soc_gemv_check(rows, cols, vecs, w, act, res, flags) != SOC_ACCEL_OK) {
         // Probe or refused job: the kernel touches no memory, so it gets a one-beat dummy.

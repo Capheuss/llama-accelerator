@@ -41,6 +41,7 @@
 #include <time.h>
 
 #include "accel_core.h"
+#include "model_gguf.h"
 #include "accel_dev.h"
 #include "gemv_exact.h"
 #include "gemv_q8_0.h"
@@ -53,6 +54,7 @@
 #define W_ALLOC_MIN (8u << 20)
 
 static accel_buf wbuf, iobuf, resbuf;
+static uint64_t  g_timeout_ns; /* nonzero: this job's timeout (the token job's) */
 static const accel_core * g_core;
 static int       g_cached;
 static int       g_jobs, g_fail, g_skip, g_repeat = 1, g_quick;
@@ -212,7 +214,7 @@ static int64_t start_and_wait(uint32_t rows, uint32_t cols, uint32_t vecs, uint3
     const uint32_t tv      = vecs >= 1 && vecs <= core_max_vecs(g_core) ? vecs : 1;
     const uint32_t tr      = rows <= core_max_rows(g_core) ? rows : 0;
     const uint32_t tc      = cols <= core_max_cols(g_core) ? cols : 0;
-    const double   timeout = core_timeout_ns(g_core, tr, tc, tv) / 1e3;
+    const double   timeout = (g_timeout_ns ? g_timeout_ns : core_timeout_ns(g_core, tr, tc, tv)) / 1e3;
     const double   t0      = now_us();
     accel_wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
     for (;;) {
@@ -737,8 +739,112 @@ static void probe(void) {
     }
 }
 
+/* --engine: the token job on real tokens (INTERFACE.md 11.5). The model image built from the GGUF as the
+ * HAL builds it, the KV cache and the logits in three device buffers; the prompt's tokens from run.txt as
+ * token jobs through the registers; every token's 4,096 logits and every K and V record against
+ * soc_eng_forward from the same image, bit for bit; the time per token from AP_START to finished. */
+static uint32_t run_tokens(const char * run_dir, uint32_t * tok, uint32_t max) {
+    char path[4096];
+    snprintf(path, sizeof(path), "%s/run.txt", run_dir);
+    FILE *   f = fopen(path, "r");
+    static char line[65536];
+    uint32_t n = 0;
+    while (f && fgets(line, sizeof(line), f)) {
+        if (!strncmp(line, "tokens ", 7)) {
+            char * p = line + 7, *e;
+            for (unsigned long v; n < max && (v = strtoul(p, &e, 10), e != p); p = e) {
+                tok[n++] = (uint32_t) v;
+            }
+        }
+    }
+    if (f) {
+        fclose(f);
+    }
+    return n;
+}
+
+static void engine_test(const char * model_path, const char * run_dir, uint32_t want_tokens) {
+    static soc_gguf_tensor ts[64];
+    static soc_eng_model   M, MI;
+    const int              nt = soc_gguf_load(model_path, ts, 64);
+    if (nt <= 0 || soc_eng_model_from_gguf(ts, nt, &M) != 0 || M.fmt != g_core->wfmt) {
+        printf("FAIL cannot load %s as a model of core %s's format\n", model_path, g_core->name);
+        g_fail++;
+        return;
+    }
+    uint32_t       tok[SOC_V3_CTX];
+    const uint32_t ntok = run_tokens(run_dir, tok, SOC_V3_CTX);
+    const uint32_t n    = want_tokens && want_tokens < ntok ? want_tokens : ntok;
+    const size_t   isz  = soc_eng_image_bytes(M.fmt, M.layers, SOC_V3_VOCAB);
+    accel_buf      img = { 0 }, kv = { 0 }, lg = { 0 };
+    uint8_t *      host = malloc(isz);
+    uint32_t       vocab;
+    if (!host || accel_dev_alloc(isz, &img, 0) != 0 || accel_dev_alloc(SOC_V3_KV_BYTES, &kv, 0) != 0 ||
+        accel_dev_alloc(SOC_V3_LOGITS_BYTES, &lg, g_cached) != 0 ||
+        soc_eng_build_image(&M, g_core->design, SOC_V3_VOCAB, host, isz) != isz ||
+        soc_eng_parse_image(host, isz, g_core->design, &MI, &vocab) != SOC_ACCEL_OK) {
+        printf("FAIL cannot set up the engine test (buffers of %zu + %llu + %u bytes, or the image)\n", isz,
+               (unsigned long long) SOC_V3_KV_BYTES, SOC_V3_LOGITS_BYTES);
+        g_fail++;
+        free(host);
+        return;
+    }
+    memcpy(img.cpu, host, isz);
+    printf("engine: %s, %u layers, image %zu bytes at 0x%08x, KV cache at 0x%08x, logits at 0x%08x; %u of %u tokens of %s\n",
+           model_path, MI.layers, isz, img.bus, kv.bus, lg.bus, n, ntok, run_dir);
+    static soc_eng_tables T;
+    soc_eng_tables_init(&T);
+    soc_eng_kv kvg;
+    for (uint32_t l = 0; l < MI.layers; l++) {
+        kvg.k[l] = calloc(SOC_V3_CTX, SOC_V3_KV_RECORD_BYTES);
+        kvg.v[l] = calloc(SOC_V3_CTX, SOC_V3_KV_RECORD_BYTES);
+    }
+    double tsum = 0, tmin = 1e30, tmax = 0;
+    int    f0   = g_fail;
+    for (uint32_t pos = 0; pos < n; pos++) {
+        int32_t want[SOC_V3_VOCAB];
+        memset(lg.cpu, GUARD, SOC_V3_LOGITS_BYTES);
+        soc_accel_civac(lg.cpu, SOC_V3_LOGITS_BYTES);
+        g_timeout_ns = soc_v3_token_timeout_ns((uint32_t) isz, MI.layers, pos);
+        double        us;
+        const int64_t rc = start_and_wait(tok[pos], pos, 1, img.bus, kv.bus, lg.bus, SOC_V3_FLAG_TOKEN, &us);
+        g_timeout_ns     = 0;
+        finish_or_die(rc);
+        soc_accel_civac(lg.cpu, SOC_V3_LOGITS_BYTES);
+        soc_eng_forward(&MI, &T, &kvg, tok[pos], pos, want, NULL);
+        uint32_t bad = 0, kvbad = 0, first = 0;
+        for (uint32_t i = 0; i < SOC_V3_VOCAB; i++) {
+            int32_t got;
+            memcpy(&got, lg.cpu + 4 * i, 4);
+            if (got != want[i] && bad++ == 0) {
+                first = i;
+            }
+        }
+        for (uint32_t l = 0; l < MI.layers; l++) {
+            kvbad += memcmp(kv.cpu + SOC_V3_KV_K(0, l, pos), kvg.k[l] + (size_t) pos * SOC_V3_KV_RECORD_BYTES, SOC_V3_KV_RECORD_BYTES) != 0;
+            kvbad += memcmp(kv.cpu + SOC_V3_KV_V(0, l, pos), kvg.v[l] + (size_t) pos * SOC_V3_KV_RECORD_BYTES, SOC_V3_KV_RECORD_BYTES) != 0;
+        }
+        const int ok = rc == SOC_ACCEL_OK && bad == 0 && kvbad == 0;
+        g_jobs++;
+        g_fail += !ok;
+        tsum += us, tmin = us < tmin ? us : tmin, tmax = us > tmax ? us : tmax;
+        printf("%-4s token %5u at position %3u  %9.1f us  rc %" PRId64 ", %u of 4096 logits differ (first %u), %u KV records differ\n",
+               ok ? "ok" : "FAIL", tok[pos], pos, us, rc, bad, first, kvbad);
+        fflush(stdout);
+    }
+    printf("engine: %u tokens, %d failed; per token %.1f us mean (%.1f .. %.1f): %.1f tokens/s from the engine alone\n", n,
+           g_fail - f0, tsum / n, tmin, tmax, 1e6 * n / tsum);
+    for (uint32_t l = 0; l < MI.layers; l++) {
+        free(kvg.k[l]), free(kvg.v[l]);
+    }
+    free(host);
+    soc_eng_model_free(&M);
+    soc_gguf_free(ts, nt);
+}
+
 int main(int argc, char ** argv) {
-    const char * vectors = NULL;
+    const char * vectors = NULL, *eng_model = NULL, *eng_run = NULL;
+    uint32_t     eng_tokens = 0;
     g_core               = &ACCEL_CORES[0];
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--core") && i + 1 < argc) {
@@ -758,8 +864,15 @@ int main(int argc, char ** argv) {
             g_rng = strtoull(argv[++i], NULL, 0) | 1;
         } else if (!strcmp(argv[i], "--cached")) {
             g_cached = 1;
+        } else if (!strcmp(argv[i], "--engine") && i + 2 < argc) {
+            eng_model = argv[++i];
+            eng_run   = argv[++i];
+        } else if (!strcmp(argv[i], "--tokens") && i + 1 < argc) {
+            eng_tokens = (uint32_t) atoi(argv[++i]);
         } else {
-            fprintf(stderr, "usage: %s [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n",
+            fprintf(stderr,
+                    "usage: %s [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n"
+                    "          [--engine MODEL.gguf RUN_DIR [--tokens N]]   the token job instead of the GEMV tests\n",
                     argv[0]);
             return 2;
         }
@@ -788,6 +901,11 @@ int main(int argc, char ** argv) {
            wbuf.bus, iobuf.size >> 10, iobuf.bus, resbuf.size >> 10, resbuf.bus);
 
     probe();
+    if (eng_model) { /* the token job only */
+        engine_test(eng_model, eng_run, eng_tokens);
+        printf("%d jobs, %d failed, %d skipped\nRESULT: %s\n", g_jobs, g_fail, g_skip, g_fail ? "FAIL" : "PASS");
+        return g_fail ? 1 : 0;
+    }
     errors();
     shapes();
     edge_cases();

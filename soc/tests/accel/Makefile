@@ -54,6 +54,15 @@ $(BIN)/gemv_q8_0.o: $(GOLDEN)/gemv_q8_0.c $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/soc_ac
 $(BIN)/gemv_exact.o: $(GOLDEN)/gemv_exact.c $(GOLDEN)/gemv_exact.h $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/soc_accel_regs.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
+# The engine's golden model and the GGUF loader, for --engine (every build, the board's included).
+$(BIN)/engine.o: $(GOLDEN)/engine.c $(GOLDEN)/engine.h $(GOLDEN)/soc_accel_v3.h | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
+
+$(BIN)/model_gguf.o: $(GOLDEN)/model_gguf.c $(GOLDEN)/model_gguf.h $(GOLDEN)/engine.h | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
+
+GOLDEN_OBJS := $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o $(BIN)/engine.o $(BIN)/model_gguf.o
+
 $(BIN)/accel_test.o: $(ACCEL_DIR)/accel_test.c $(ACCEL_DIR)/accel_dev.h $(ACCEL_DIR)/accel_core.h $(GOLDEN)/gemv_q8_0.h $(GOLDEN)/gemv_exact.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
 
@@ -61,13 +70,13 @@ ifeq ($(ARM),1)
 $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_board.c $(ACCEL_DIR)/accel_dev.h $(DRIVER)/soc_accel_uapi.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -I$(DRIVER) -c $< -o $@
 
-$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(GOLDEN_OBJS)
 	$(CC) $(SYSROOT) $^ -lm -o $@
 else ifeq ($(GEMV),model)
 $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_model.c $(ACCEL_DIR)/accel_dev.h $(ACCEL_DIR)/accel_core.h $(GOLDEN)/gemv_exact.h | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) -DACCEL_MODEL_CORE='"$(CORE)"' -c $< -o $@
 
-$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(GOLDEN_OBJS)
 	$(CC) $^ -lm -o $@
 
 check: $(BIN)/accel_test
@@ -78,9 +87,7 @@ $(BIN)/accel_dev.o: $(ACCEL_DIR)/accel_dev_stub.cpp $(ACCEL_DIR)/accel_dev.h $(A
 
 # A v3 kernel brings the shared engine (soc/hls/gemv_v3/engine/) and its generated ROM tables.
 ENGINE_SRC := $(wildcard $(GEMV)/../engine/engine.cpp)
-ENGINE_OBJ := $(if $(ENGINE_SRC),$(BIN)/engine_hls.o $(BIN)/engine.o)
-$(BIN)/engine.o: $(GOLDEN)/engine.c $(GOLDEN)/engine.h | $(BIN)
-	$(CC) $(CFLAGS) $(REQ_CFLAGS) -c $< -o $@
+ENGINE_OBJ := $(if $(ENGINE_SRC),$(BIN)/engine_hls.o)
 
 $(BIN)/engine_tables.h: $(GEMV)/../engine/gen_tables.c $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $(BIN)/gen_tables
@@ -92,7 +99,7 @@ $(BIN)/engine_hls.o: $(GEMV)/../engine/engine.cpp $(BIN)/engine_tables.h | $(BIN
 $(BIN)/soc_gemv.o: $(GEMV)/soc_gemv.cpp $(GEMV)/soc_gemv.h | $(BIN)
 	$(CXX) -std=c++14 -O2 -ffp-contract=off -I$(GEMV) $(if $(ENGINE_SRC),-I$(GEMV)/../engine) -I$(GOLDEN) -I$(HLS_INC) -c $< -o $@
 
-$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(ENGINE_OBJ) $(BIN)/gemv_q8_0.o $(BIN)/gemv_exact.o
+$(BIN)/accel_test: $(BIN)/accel_test.o $(BIN)/accel_dev.o $(BIN)/soc_gemv.o $(ENGINE_OBJ) $(GOLDEN_OBJS)
 	$(CXX) $^ -lm -o $@
 
 check: $(BIN)/accel_test
