@@ -10,7 +10,7 @@ goes in `../A16Q8/` (or `../A8Q8/` if its multipliers don't fit).
   ([soc/golden/](../../../golden/)) whatever the summation order. An Inf/NaN weight scale or an
   activation exponent outside -32 .. 8 gives the quiet NaN for that row and vector.
 - **Records:** Q4_0 weights in ggml's nibble order (`SOC_Q4_0_RECORD_BYTES`); A16 activations
-  (`SOC_A16_RECORD_BYTES`). Both provisional in `soc/golden/gemv_exact.h` until #81 writes INTERFACE.md.
+  (`SOC_A16_RECORD_BYTES`). Both are specified in INTERFACE.md 11.3 (constants in `soc/golden/gemv_exact.h`).
 - **Purpose-built** (#81, 2026-11-19): only accel-lm-5M and tiny-lm-8M run on v3, so the limits are theirs,
   from `soc/golden/soc_accel_v3.h`: 768 columns (24 blocks), 4,096 rows, **one vector per job**
   (`benchmark.py` grades decode tok/s and sends one request at a time). v2 stays the general core. The

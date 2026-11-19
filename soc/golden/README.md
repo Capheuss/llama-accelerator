@@ -11,12 +11,12 @@ review. The register header `soc_accel_regs.h` (#9) lives here too and must matc
 | `gemv_q8_0.h/.c` | Golden model: hardware summation order, multi-vector jobs (`soc_gemv_hw_job`), ggml CPU orders, record pack/unpack, tolerance. Plain C, no ggml |
 | `test_gemv_q8_0.c` | Host and AArch64 test with a pass/fail summary |
 | `dump_vectors.py` | Writes test vectors from a GGUF model |
-| `gemv_exact.h/.c` | **v3 (#104):** exact fixed-point golden model, Q8_0 x Q8_0 and Q4_0 x Q8_0 (`soc_gemv_row_exact`, `soc_gemv_exact_job`), the provisional Q4_0 record, the SOCGEMV2 vector format |
+| `gemv_exact.h/.c` | **v3 (#104):** exact fixed-point golden model, Q8_0 x Q8_0 and Q4_0 x Q8_0 (`soc_gemv_row_exact`, `soc_gemv_exact_job`), the Q4_0 record (INTERFACE.md 11.3), the SOCGEMV2 vector format |
 | `test_gemv_exact.c`, `check_exact.py`, `test_lab2_fixed.cpp` | Its test (float orders and ggml within tolerance, edge cases, job vs rows), the arbitrary-precision check of every case (Python fractions), and the bit-for-bit comparison with Lab 2 part 5's `quants_hls_fixed` in HLS C simulation |
 | `capture_vectors.cpp`, `make_prompts.py`, `make_manifest.py` | #104's vectors and whole-model reference tensors from real llama.cpp runs; `vectors-manifest.json` lists them |
 | `make_a16_vectors.c` | **#81:** A16-activation copies of #104's vectors, activations from its F32 reference tensors |
 | `engine.h/.c`, `test_engine.c` | **#81 Part B:** the whole-model engine's golden model in fixed point (every stage and `soc_eng_forward`, one token through the whole model) and its tests against #104's reference tensors, stage by stage and the full forward pass against a double-precision pass (`make check-engine GOLDEN_OUT=<#104's vectors> MODEL_DIR=<gguf dir>`). Formats and results: [soc/hls/gemv_v3/engine/README.md](../hls/gemv_v3/engine/README.md) |
-| `soc_accel_v3.h` | **#81:** v3 identity (`HW_VERSION` 2.0, design code in `HW_CAPS`), each design's records, job checks and size rule; provisional until #81 writes INTERFACE.md |
+| `soc_accel_v3.h` | **#81:** v3 identity (`HW_VERSION` 2.0, design code in `HW_CAPS`), each design's records, job checks and size rule, the token job, model image and KV cache: the constants of INTERFACE.md section 11 |
 
 ## v3: exact fixed-point golden model (#104)
 
@@ -27,7 +27,7 @@ so each term is an integer multiple of 2^-48 below 2^99 in those units, and 160 
 in a 128-bit integer (Lab 2 part 5's `quants_hls_fixed` uses `ap_fixed<107,59>` for the same reason).
 
 - **Q4_0:** value = nibble - 8; byte j of a block holds element j (low nibble) and element j + 16 (high nibble), as ggml.
-- **Q4_0 weight record, provisional until #81 fixes it in INTERFACE.md:** the nb FP16 scales, zero-padded to 16 bytes
+- **Q4_0 weight record (INTERFACE.md 11.3):** the nb FP16 scales, zero-padded to 16 bytes
   (as the Q8_0 record), then each block's 16 bytes. `SOC_Q4_0_RECORD_BYTES(cols)`; changing it means changing
   `soc_q4_0_pack_row` and regenerating the vectors.
 - **Inf/NaN scales** (FP16 exponent 31) are outside the domain (ggml never produces them); a row with one gives the
@@ -47,7 +47,7 @@ kernels on the board.
 ### A16 activations: the path without a quantizer (#81)
 
 The Q4 design has no activation quantizer, and the Q8 design may skip one (#81). Their activations are
-**A16 records, provisional until #81 fixes them in INTERFACE.md:** per 32-element block one int8 exponent
+**A16 records (INTERFACE.md 11.3):** per 32-element block one int8 exponent
 `e` (the nb exponents zero-padded to 16 bytes), then the `cols` int16 values; element = `v x 2^e`, with
 `e` in -32 .. 8 (`SOC_A16_EXP_MIN`, `SOC_A16_EXP_MAX`). `SOC_A16_RECORD_BYTES(cols)`; 592 bytes at 288
 columns. A core only shifts by the exponent, where Q8_0 needs a scale multiplier, and the engine may

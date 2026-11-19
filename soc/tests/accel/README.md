@@ -16,7 +16,7 @@ A8 golden model exists.
 
 An exact core must give the correctly rounded exact dot product whatever its accumulator structure, so
 the exact mode needs no knowledge of how the core sums. The v3 identity, records and job rules are
-`soc/golden/soc_accel_v3.h`'s, provisional until #81 writes INTERFACE.md: v2's register map and check
+INTERFACE.md section 11's (constants in `soc/golden/soc_accel_v3.h`): v2's register map and check
 order, the design's own record sizes, `HW_VERSION` 2.0 and the design code in `HW_CAPS` bits 7:5. The
 probe checks them field by field, so a run against another design's bitstream stops there.
 

@@ -717,8 +717,8 @@ static void probe(void) {
     const int common = ret == SOC_ACCEL_OK && ver == core_version(g_core) && !(caps & SOC_ACCEL_CAP_XLATE) &&
                        SOC_ACCEL_CAP_MAX_VECS(caps) == core_max_vecs(g_core) &&
                        SOC_ACCEL_CAP_MAX_BLOCKS(caps) == core_max_cols(g_core) / SOC_ACCEL_BLOCK;
-    const int ok = common && (core_exact(g_core) ? SOC_ACCEL_CAP_NACC_LOG2(caps) == 0 &&
-                                                       SOC_V3_CAP_DESIGN(caps) == g_core->design
+    /* v3: bit 1 is ENGINE (the token job, INTERFACE.md 11.1), bits 4:2 zero */
+    const int ok = common && (core_exact(g_core) ? ((caps >> 2) & 7u) == 0 && SOC_V3_CAP_DESIGN(caps) == g_core->design
                                                  : SOC_ACCEL_CAP_NACC_LOG2(caps) == SOC_ACCEL_NACC_LOG2 &&
                                                        (caps & 0xE0u) == 0);
     job_t j = { 0, 0, 0, NULL, NULL, NULL };

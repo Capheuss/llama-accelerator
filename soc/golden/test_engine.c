@@ -22,6 +22,7 @@
 
 #include "engine.h"
 #include "gemv_q8_0.h"
+#include "soc_accel_v3.h"
 
 static long g_checks, g_fail;
 
@@ -356,6 +357,17 @@ static void unit_checks(void) {
               soc_eng_x32_from_f32(5000.0f) == INT32_MAX && soc_eng_x32_from_f32(ldexpf(3.0f, -21)) == 1,
           "x32_from_f32: scale, saturation, ties to even (0.75 LSB -> 1, i.e. 3 x 2^-21)");
     check(soc_eng_x32_from_sum((soc_eng_i128) 1 << 56) == (1 << 19), "x32_from_sum: 1.0");
+    /* the HAL's logit conversion (INTERFACE.md 11.8): one rounding, through double */
+    check(soc_v3_logit_to_f32(524288) == 1.0f && soc_v3_logit_to_f32(-1310720) == -2.5f &&
+              soc_v3_logit_to_f32(17825793) == 34.0f && soc_v3_logit_to_f32(1) == ldexpf(1.0f, -19),
+          "logit_to_f32: 1.0, -2.5, 34 + 2^-19 -> 34.0, one LSB");
+    {
+        int ok = 1;
+        for (int32_t v = -(40 << 19); v <= (40 << 19); v += 4099) {
+            ok &= soc_v3_logit_to_f32(v) == (float) ldexp((double) v, -19); /* the correctly rounded value */
+        }
+        check(ok, "logit_to_f32 over +-40 equals the correctly rounded value");
+    }
     /* 1/rms of a constant vector c: 1/sqrt(c^2 + eps) */
     int32_t x[SOC_ENG_DIM];
     for (int k = 0; k < 4; k++) {

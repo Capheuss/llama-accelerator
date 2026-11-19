@@ -1,7 +1,7 @@
 /* GEMV accelerator v3, A16Q4 design (#81): Q4_0 weights x A16 activations, exact fixed-point
  * accumulation, one rounding to FP32 per result. Vitis HLS top. The standalone GEMV job keeps v2's
  * signature, so the register map is soc_accel_regs.h's (check_regs.c); records, identity and job checks
- * are soc/golden/soc_accel_v3.h's (provisional until #81 writes INTERFACE.md). Bit exact with
+ * are INTERFACE.md section 11's (constants in soc/golden/soc_accel_v3.h). Bit exact with
  * soc_gemv_row_exact_a16() in soc/golden/gemv_exact.c. */
 #ifndef SOC_GEMV_H
 #define SOC_GEMV_H
