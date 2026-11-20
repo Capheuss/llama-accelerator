@@ -194,3 +194,11 @@ token job runs.
 
 **Place and route in the design at 250 MHz** [M, `logs/llama_accel_v3_A16Q4_utilization.rpt`]: 35,765 LUTs
 (50.7%), 27,801 registers, 129 DSPs (35.8%), 52.5 BRAM tiles (24.3%); WNS +0.003 ns, WHS +0.010 ns.
+
+### With the A16Q8 core (`2f5c47fee`)
+
+The same engine, unchanged, with `../A16Q8/`'s core: co-simulation 324,942 cycles + about 247 x position
+(1.30 ms); on the board [M, 2026-11-19, `logs/board-A16Q8/`] 234 tokens of accel-lm-5M Q8_0 bit exact,
+**1,396 us + 1.0 us x position**, about 690 tokens/s from the engine alone. The Q8_0 weights are about 1.9x
+Q4_0's bytes (21 beats per 288-column row against 11), and the time follows them. Details in
+`../A16Q8/README.md`.

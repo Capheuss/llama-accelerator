@@ -77,3 +77,13 @@ The engine's element loops and attention run at one element or beat per cycle: a
 about 1.0 us per cached position, about 1,150 tokens/s from the engine alone** (`--repeat-token` or
 `--settle-us`; see `soc/tests/accel/README.md` for why a plain run reads up to 0.7 ms high). Earlier builds:
 `0d6ca7cd6` 1.70 ms + 0.36 us, the first working engine `eaae16620` 1.68 ms + 59 us. `submission.json` does not point at it: there is no v3 HAL yet (#31). Rebuild with the command in `soc/hls/gemv_v3/A16Q4/README.md`.
+
+`llama_accel_v3_A16Q8.bit`, `.hwh` and `.build.txt` are v3's A16Q8 design (#81, `soc/hls/gemv_v3/A16Q8/`)
+with the same engine: Q8_0 x A16 GEMV, exact fixed point, 250 MHz with its master straight on HP1. Built
+from `2f5c47fee` (clean tree): WNS +0.026 ns, WHS +0.017 ns; 34,591 LUTs (49.0%), 143 DSPs (39.7%), 52.5 BRAM
+tiles (24.3%). On the board in MRD mode (2026-11-19, `logs/board-A16Q8/`): `accel_test --core A16Q8`, 1,089
+GEMV jobs bit exact (the 132 Q8_0 x A16 vector files included; 3.79 GB/s on 4,096 x 768), and `--engine`
+with accel-lm-5M Q8_0 on every token of #104's three prompts (234) bit exact in every logit and KV record:
+a token takes **1,396 us + 1.0 us per cached position, about 690 tokens/s from the engine alone**
+(`--settle-us 20000`, cross-checked with `--repeat-token 3`). No HAL yet (#31). Rebuild with the command in
+`soc/hls/gemv_v3/A16Q8/README.md`.
