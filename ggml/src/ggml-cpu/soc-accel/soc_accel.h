@@ -56,9 +56,17 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
 int soc_accel_dev_prepare(const void * w, size_t stride, int64_t rows, int64_t cols);
 void ggml_soc_accel_prepare(struct ggml_cgraph * graph);
 int soc_accel_dev_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne00, const void * act, float * out);
+// v3 (INTERFACE.md 11): the loaded design's code if its core has the engine, else 0; the model image once; one token job,
+// its logits converted to F32 into out (vocab floats) unless out is NULL. 0, or -1 (the device is disabled).
+uint32_t soc_accel_dev_v3_design(void);
+int soc_accel_dev_engine_load(const void * image, uint32_t bytes, uint32_t layers, uint32_t vocab);
+int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out);
 
 void ggml_soc_accel_init(void);
 void ggml_soc_accel_set_mode(enum ggml_soc_accel_mode mode);
+enum ggml_soc_accel_mode ggml_soc_accel_get_mode(void);
+bool ggml_soc_accel_on_device(void); // the device backend, and its device came up
+bool ggml_soc_accel_on_model(void);
 void ggml_soc_accel_set_backend(const struct ggml_soc_accel_backend * backend); // tests only
 void ggml_soc_accel_get_stats(struct ggml_soc_accel_stats * out);
 int64_t ggml_soc_accel_tensor_hits(const char * name);

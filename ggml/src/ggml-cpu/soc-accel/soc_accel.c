@@ -126,6 +126,9 @@ void ggml_soc_accel_init(void) {
 }
 
 void ggml_soc_accel_set_mode(enum ggml_soc_accel_mode m) { mode = m; }
+enum ggml_soc_accel_mode ggml_soc_accel_get_mode(void) { return mode; }
+bool ggml_soc_accel_on_device(void) { return backend == &backend_device && device_available; }
+bool ggml_soc_accel_on_model(void) { return backend == &backend_model; }
 void ggml_soc_accel_set_backend(const struct ggml_soc_accel_backend * b) { backend = b ? b : &backend_model; }
 void ggml_soc_accel_set_strict(bool s) { strict = s; }
 void ggml_soc_accel_get_stats(struct ggml_soc_accel_stats * out) { *out = stats; }

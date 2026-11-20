@@ -37,7 +37,9 @@ static int fake_atexit(void (*callback)(void)) { (void) callback; return 0; }
 #undef atexit
 
 enum scenario { OPEN_FAIL, INFO_FAIL, BAD_ABI, SHORT_REGS, REG_MAP_FAIL, BUSY, PROBE_TIMEOUT,
-                BAD_VERSION, BAD_CAPS, ALLOC_FAIL, RES_ALLOC_FAIL, BAD_DMA, IO_MAP_FAIL, SUCCESS };
+                BAD_VERSION, BAD_CAPS, ALLOC_FAIL, RES_ALLOC_FAIL, BAD_DMA, IO_MAP_FAIL,
+                V3_UNKNOWN_DESIGN, V3_NO_ENGINE, V3_ENGINE, SUCCESS };
+static bool v3(enum scenario s) { return s >= V3_UNKNOWN_DESIGN && s <= V3_ENGINE; }
 static enum scenario scenario;
 static uint32_t * mapped_regs;
 static unsigned ticks, live_maps, closes;
@@ -93,9 +95,14 @@ static void * fake_mmap(void * address, size_t size, int prot, int flags, int va
         mapped_regs = p;
         mapped_regs[SOC_ACCEL_AP_CTRL / 4] = scenario == BUSY ? 0 : SOC_ACCEL_AP_IDLE;
         mapped_regs[SOC_ACCEL_GIE / 4] = mapped_regs[SOC_ACCEL_IER / 4] = UINT32_MAX;
-        mapped_regs[SOC_ACCEL_HW_VERSION / 4] = scenario == BAD_VERSION ? 0 : SOC_ACCEL_VERSION;
+        mapped_regs[SOC_ACCEL_HW_VERSION / 4] = scenario == BAD_VERSION ? 0 : v3(scenario) ? SOC_V3_VERSION : SOC_ACCEL_VERSION;
         mapped_regs[SOC_ACCEL_HW_CAPS / 4] = SOC_ACCEL_MAKE_CAPS(0, SOC_ACCEL_NACC_LOG2,
                 scenario == BAD_CAPS ? 0 : SOC_ACCEL_MAX_VECS, SOC_ACCEL_MAX_BLOCKS);
+        if (v3(scenario)) {
+            // v3 (INTERFACE.md 11.1): bit 1 is ENGINE, bits 7:5 the design; 5 is no design
+            mapped_regs[SOC_ACCEL_HW_CAPS / 4] = SOC_V3_MAKE_CAPS(scenario == V3_UNKNOWN_DESIGN ? 5u : SOC_V3_DESIGN_A16Q4, 1, SOC_V3_MAX_BLOCKS) |
+                                                 (scenario == V3_ENGINE ? SOC_V3_CAP_ENGINE : 0u);
+        }
     }
     return p;
 }
@@ -123,12 +130,21 @@ int main(void) {
         ticks = closes = n_allocs = 0;
         failed = false;
         int result = soc_accel_dev_init();
-        if (scenario == SUCCESS) {
+        if (scenario == V3_NO_ENGINE || scenario == V3_ENGINE) {
+            // the design is found from the identity; the token job needs the ENGINE bit; no v2 GEMV jobs on v3
+            assert(result == 0 && v3_design == SOC_V3_DESIGN_A16Q4);
+            assert(soc_accel_dev_v3_design() == (scenario == V3_ENGINE ? SOC_V3_DESIGN_A16Q4 : 0u));
+            assert(soc_accel_dev_prepare(&result, 34, 1, 32) == -1);
+            cleanup();
+            // cleanup() is the exit handler and leaves its state; the next scenario needs a fresh one
+            v3_design = 0, v3_engine = false, n_buffers = 0, reg_mapping = NULL, regs = NULL, fd = -1;
+        } else if (scenario == SUCCESS) {
             assert(result == 0 && n_buffers == 2 && n_allocs == 2);
             // activations uncached, results read through the cache (#77)
             assert(alloc_flags[0] == 0 && alloc_flags[1] == SOC_ACCEL_ALLOC_CACHEABLE);
             assert(rd(SOC_ACCEL_ROWS) == 0 && rd(SOC_ACCEL_COLS) == 32 && rd(SOC_ACCEL_VECS) == 1);
             assert(rd(SOC_ACCEL_GIE) == 0 && rd(SOC_ACCEL_IER) == 0);
+            assert(v3_design == 0 && soc_accel_dev_v3_design() == 0);
             cleanup();
         } else {
             assert(result == -1 && fd == -1 && soc_accel_dev_error()[0]);
@@ -137,5 +153,6 @@ int main(void) {
         assert(closes == (scenario == OPEN_FAIL ? 0u : 1u));
     }
     puts("driver initialization: missing device, ABI, mappings, busy/probe timeout, identity, allocation, DMA range, cleanup PASS");
+    puts("v3 identity: design from HW_CAPS, ENGINE bit, unknown design refused, no v2 jobs on v3 PASS");
     return 0;
 }
