@@ -4904,7 +4904,11 @@ private:
             llama_token id;
             {
                 scoped_timer timer(t_sampl, n_sampl);
-                id = common_sampler_sample(slot.smpl.get(), slot.ctx_tgt, tok_idx);
+                // #31: greedy requests skip the sampler chain (nothing below reads the candidates without n_probs)
+                id = common_sampler_sample_greedy(slot.smpl.get(), slot.ctx_tgt, tok_idx);
+                if (id == LLAMA_TOKEN_NULL) {
+                    id = common_sampler_sample(slot.smpl.get(), slot.ctx_tgt, tok_idx);
+                }
             }
 
             slot.i_batch = -1;

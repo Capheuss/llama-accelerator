@@ -647,32 +647,59 @@ bool common_sampler_greedy_ok(const common_params_sampling & p) {
     return true;
 }
 
-size_t common_sampler_greedy_select(llama_token_data_array & cur_p, const std::vector<llama_logit_bias> & bias,
-                                    const llama_token * suppress, int32_t n_suppress) {
-    const auto add = [&](llama_token token, float b) {
-        if (token >= 0 && (size_t) token < cur_p.size && cur_p.data[token].id == token) {
-            cur_p.data[token].logit += b;
-            return;
-        }
-        for (size_t i = 0; i < cur_p.size; i++) {
-            if (cur_p.data[i].id == token) {
-                cur_p.data[i].logit += b;
-            }
-        }
-    };
+llama_token common_sampler_greedy_select(const float * logits, int32_t n_vocab, const std::vector<llama_logit_bias> & bias,
+                                         const llama_token * suppress, int32_t n_suppress, float * logit) {
+    // the few biased tokens in token order, walked alongside the logits; tokens outside the vocabulary are ignored
+    std::vector<llama_logit_bias> add;
     for (const auto & b : bias) {
-        add(b.token, b.bias);
+        if (b.token >= 0 && b.token < n_vocab) {
+            add.push_back(b);
+        }
     }
     for (int32_t i = 0; i < n_suppress; i++) {
-        add(suppress[i], -INFINITY);
-    }
-    size_t best = 0;
-    for (size_t i = 1; i < cur_p.size; i++) {
-        if (cur_p.data[i].logit > cur_p.data[best].logit) {
-            best = i;
+        if (suppress[i] >= 0 && suppress[i] < n_vocab) {
+            add.push_back({ suppress[i], -INFINITY });
         }
     }
+    std::sort(add.begin(), add.end(), [](const llama_logit_bias & a, const llama_logit_bias & b) { return a.token < b.token; });
+    llama_token best   = 0;
+    float       best_l = -INFINITY;
+    size_t      k      = 0;
+    for (llama_token i = 0; i < n_vocab; i++) {
+        float l = logits[i];
+        for (; k < add.size() && add[k].token == i; k++) {
+            l += add[k].bias;
+        }
+        if (i == 0 || l > best_l) {
+            best   = i;
+            best_l = l;
+        }
+    }
+    *logit = best_l;
     return best;
+}
+
+llama_token common_sampler_sample_greedy(struct common_sampler * gsmpl, struct llama_context * ctx, int idx) {
+    if (gsmpl->grmr || gsmpl->rbudget || !common_sampler_greedy_ok(gsmpl->params)) {
+        return LLAMA_TOKEN_NULL;
+    }
+    llama_synchronize(ctx);
+    if (llama_get_sampled_token_ith(ctx, idx) != LLAMA_TOKEN_NULL || llama_get_sampled_probs_ith(ctx, idx) ||
+        llama_get_sampled_logits_ith(ctx, idx)) {
+        return LLAMA_TOKEN_NULL; // a backend sampler ran
+    }
+    const auto tm = gsmpl->tm();
+    const llama_vocab * vocab = llama_model_get_vocab(llama_get_model(ctx));
+    int32_t n_suppress = 0;
+    const llama_token * suppress = llama_vocab_get_suppress_tokens(vocab, &n_suppress);
+    const float * logits = llama_get_logits_ith(ctx, idx);
+    GGML_ASSERT(logits != nullptr);
+    float logit = 0.0f;
+    const llama_token id = common_sampler_greedy_select(logits, llama_vocab_n_tokens(vocab), gsmpl->params.logit_bias, suppress, n_suppress, &logit);
+    // the candidates hold only the chosen token: the caller must not read them for probabilities
+    gsmpl->cur.assign(1, llama_token_data{ id, logit, 0.0f });
+    gsmpl->cur_p = { gsmpl->cur.data(), 1, 0, true };
+    return id;
 }
 
 llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_context * ctx, int idx, bool grammar_first) {
@@ -710,13 +737,6 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
 
             return id;
         }
-    }
-
-    if (!grmr && !rbudget && common_sampler_greedy_ok(gsmpl->params)) {
-        int32_t n_suppress = 0;
-        const llama_token * suppress = llama_vocab_get_suppress_tokens(llama_model_get_vocab(llama_get_model(ctx)), &n_suppress);
-        cur_p.selected = (int64_t) common_sampler_greedy_select(cur_p, gsmpl->params.logit_bias, suppress, n_suppress);
-        return cur_p.data[cur_p.selected].id;
     }
 
     // apply reasoning budget first

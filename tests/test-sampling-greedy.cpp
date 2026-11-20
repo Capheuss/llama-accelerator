@@ -68,15 +68,14 @@ int main() {
         llama_token_data_array cur_a = { a.data(), a.size(), -1, false };
         llama_sampler_apply(chain, &cur_a);
         const llama_token want = cur_a.data[cur_a.selected].id;
-        llama_sampler_free(chain);
 
-        auto b = candidates(logits);
-        llama_token_data_array cur_b = { b.data(), b.size(), -1, false };
-        const llama_token got = cur_b.data[common_sampler_greedy_select(cur_b, bias, suppress, n_suppress)].id;
-        if (got != want) {
-            fprintf(stderr, "trial %d: fast path %d, chain %d\n", trial, got, want);
+        float got_logit = 0.0f;
+        const llama_token got = common_sampler_greedy_select(logits.data(), n_vocab, bias, suppress, n_suppress, &got_logit);
+        if (got != want || got_logit != cur_a.data[cur_a.selected].logit) {
+            fprintf(stderr, "trial %d: fast path %d (%g), chain %d (%g)\n", trial, got, got_logit, want, cur_a.data[cur_a.selected].logit);
             return 1;
         }
+        llama_sampler_free(chain);
         changed_by_bias += got != suppress[0];
     }
     assert(changed_by_bias > 0); // the bias and suppress cases moved the answer at least once
