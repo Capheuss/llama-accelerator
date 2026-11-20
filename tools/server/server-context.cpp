@@ -4712,12 +4712,20 @@ private:
         // yield to the queue, so we can still handle metrics tasks while decoding
         // note: the sync is done here too, so that the wait is also covered by the yield
         int ret = 0;
-        queue_tasks.yield_to_queue([&]() {
+        const auto work = [&]() {
             ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
             if (ret == 0 && has_output) {
                 llama_synchronize(ctx_tgt);
             }
-        });
+        };
+        // #31: not for a single token. Handing the queue to the worker thread and back costs thread switches on every
+        // generated token (about 0.26 ms on one A53 at 300 MHz, against the accelerator's ~1 ms token), and the loop
+        // handles new tasks before the next step anyway.
+        if (batch.view.size() == 1) {
+            work();
+        } else {
+            queue_tasks.yield_to_queue(work);
+        }
 
         if (ret != 0) {
             {
