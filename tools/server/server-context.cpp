@@ -5589,6 +5589,10 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                         dynamic_cast<server_task_result_cmpl_partial*>(result.get()) != nullptr
                         || dynamic_cast<server_task_result_cmpl_final*>(result.get()) != nullptr
                     );
+                    const auto * partial = dynamic_cast<server_task_result_cmpl_partial*>(result.get());
+                    if (partial && partial->to_sse_oaicompat_chat_text(output)) {
+                        return true; // #31: a text-only chat chunk, without its JSON tree
+                    }
                     json res_json = result->to_json();
                     if (res_type == TASK_RESPONSE_TYPE_ANTHROPIC) {
                         output = format_anthropic_sse(res_json);
