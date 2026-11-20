@@ -36,6 +36,33 @@ static size_t n_rejected;
 static size_t weight_bytes;
 static size_t weight_limit = SIZE_MAX;
 static uint64_t repack_ns, jobs, timeouts, errors, packed_tensors, skipped_tensors;
+// SOC_ACCEL_TIMERS=1: per-phase time of soc_accel_dev_batch, summed over the run and printed at exit (#25).
+enum { T_NAN, T_LOOKUP, T_PACK, T_REGS, T_POLL, T_CIVAC, T_COPY, T_TOTAL, T_COUNT };
+static const char * const t_names[T_COUNT] = { "nan_scan", "lookup", "act_pack", "reg_writes", "poll", "civac", "copy_out", "total" };
+static uint64_t t_ticks[T_COUNT], t_calls;
+static bool timing;
+// Not clock_gettime: the host test replaces it to drive the poll loop.
+static uint64_t counter(void) {
+#if defined(__aarch64__)
+    uint64_t t;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t));
+    return t;
+#else
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (uint64_t) ts.tv_sec * 1000000000ull + ts.tv_nsec;
+#endif
+}
+static uint64_t counter_hz(void) {
+#if defined(__aarch64__)
+    uint64_t f;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+    return f;
+#else
+    return 1000000000ull;
+#endif
+}
+#define T_MARK(phase, since) do { if (timing) { uint64_t t_ = counter(); t_ticks[phase] += t_ - (since); (since) = t_; } } while (0)
 static void invalidate(const void * data, size_t size) {
     uintptr_t start = (uintptr_t) data;
     bool overlaps = false;
@@ -61,6 +88,14 @@ static void cleanup(void) {
             weight_bytes, (unsigned long long) packed_tensors, (unsigned long long) skipped_tensors,
             (unsigned long long) repack_ns, (unsigned long long) jobs,
             (unsigned long long) timeouts, (unsigned long long) errors, usage.ru_maxrss);
+    if (timing) {
+        const double ns = 1e9 / (double) counter_hz();
+        fprintf(stderr, "soc_accel: timers calls=%llu device_jobs=%llu\n", (unsigned long long) t_calls, (unsigned long long) jobs);
+        for (int i = 0; i < T_COUNT; i++) {
+            fprintf(stderr, "soc_accel: timer %s total_ns=%.0f per_job_ns=%.0f\n", t_names[i], t_ticks[i] * ns,
+                    jobs ? t_ticks[i] * ns / (double) jobs : 0.0);
+        }
+    }
     while (pieces) { struct piece * next = pieces->next; free(pieces); pieces = next; }
     for (unsigned i = 0; i < n_buffers; i++) { munmap(buffers[i].cpu, buffers[i].size); }
     if (reg_mapping) { munmap(reg_mapping, SOC_ACCEL_MAP_SIZE); }
@@ -95,11 +130,13 @@ static struct buffer * alloc_buffer(size_t size, uint32_t flags) {
 }
 static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs) {
     if (failed) { return -1; }
+    uint64_t since = timing ? counter() : 0;
     wr(SOC_ACCEL_ROWS, rows); wr(SOC_ACCEL_COLS, cols); wr(SOC_ACCEL_VECS, vecs);
     wr(SOC_ACCEL_W_ADDR, w); wr(SOC_ACCEL_ACT_ADDR, a); wr(SOC_ACCEL_RES_ADDR, r);
     wr(SOC_ACCEL_FLAGS, 0); wr(SOC_ACCEL_CT_ADDR, 0); wr(SOC_ACCEL_CT_LEN, 0);
     barrier();
     wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
+    T_MARK(T_REGS, since);
     const uint64_t deadline = now_ns() + soc_accel_timeout_ns(rows, cols, vecs);
     for (;;) {
         // The clock before the status: a timeout then always rests on a status read after the deadline.
@@ -121,6 +158,7 @@ static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, 
         failed = true;
         return -1;
     }
+    T_MARK(T_POLL, since);
     if (rows) { jobs++; }
     return 0;
 }
@@ -129,6 +167,8 @@ static int submit(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t
 }
 int soc_accel_dev_init(void) {
     init_error[0] = '\0';
+    const char * timers = getenv("SOC_ACCEL_TIMERS");
+    timing = timers && !strcmp(timers, "1");
     const char * limit = getenv("SOC_ACCEL_ARENA_MB");
     if (limit) {
         char * end;
@@ -264,12 +304,16 @@ fail:
 int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, size_t act_stride,
                         float * out, size_t out_stride, uint32_t vecs) {
     if (fd < 0 || failed || !vecs || cols <= 0 || cols > SOC_ACCEL_MAX_COLS || cols % 32 || rows <= 0 || rows > SOC_ACCEL_MAX_ROWS) { return -1; }
+    const uint64_t start = timing ? counter() : 0;
+    uint64_t since = start;
+    t_calls++;
     for (uint32_t v = 0; v < vecs; v++) {
         const soc_q8_0_block * blocks = (const soc_q8_0_block *) ((const char *) act + v * act_stride);
         for (int64_t b = 0; b < cols / 32; b++) {
             if ((blocks[b].d & 0x7c00u) == 0x7c00u) { return 1; }
         }
     }
+    T_MARK(T_NAN, since);
     struct buffer * io = &buffers[0], * res = &buffers[1];
     size_t rb = SOC_ACCEL_RECORD_BYTES(cols);
     unsigned char record[SOC_ACCEL_MAX_RECORD_BYTES];
@@ -278,6 +322,7 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
         for (p = pieces; p; p = p->next) {
             if (p->source == (const char *) w + row * stride && p->stride == stride && p->cols == cols) { break; }
         }
+        T_MARK(T_LOOKUP, since);
         if (!p) { return 1; }
         int64_t piece_rows = p->rows < rows - row ? p->rows : rows - row;
         uint32_t batch = vecs < max_vecs ? vecs : max_vecs;
@@ -290,23 +335,28 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
             }
             uint32_t split_rows = (uint32_t) piece_rows;
             while (!soc_accel_job_fits(split_rows, cols, nv)) { split_rows = (split_rows + 1) / 2; }
+            T_MARK(T_PACK, since);
             for (int64_t first = 0; first < piece_rows;) {
                 uint32_t count = (uint32_t) (piece_rows - first);
                 if (count > split_rows) { count = split_rows; }
                 if (submit_vectors(count, cols, p->buffer->bus + p->offset + first * rb, io->bus, res->bus, nv)) { return -1; }
+                if (timing) { since = counter(); } // submit_vectors timed itself
                 // The CPU never writes the result buffer, so it holds no dirty line to clean before the job;
                 // drop the clean lines it fetched before or during the job (INTERFACE.md 6.3).
                 soc_accel_civac(res->cpu, SOC_ACCEL_RESULTS_BYTES(count, nv));
+                T_MARK(T_CIVAC, since);
                 for (uint32_t i = 0; i < nv; i++) {
                     memcpy((char *) out + (v + i) * out_stride + (row + first) * sizeof(float),
                            res->cpu + i * SOC_ACCEL_RESULT_BYTES(count), count * sizeof(float));
                 }
+                T_MARK(T_COPY, since);
                 first += count;
             }
             v += nv;
         }
         row += piece_rows;
     }
+    if (timing) { t_ticks[T_TOTAL] += counter() - start; }
     return 0;
 }
 int soc_accel_dev_gemv(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, float * out) {
