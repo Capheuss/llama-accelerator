@@ -34,6 +34,16 @@
 
 struct common_sampler;
 
+// Greedy fast path (#31): true when the chain the params build ends in greedy and every sampler before it keeps the
+// top token (top-k, top-p, min-p, top-n-sigma, temperature) or is off (penalties, DRY, typical-p, XTC at their off
+// values). The chain's answer is then the largest logit after the logit biases, which
+// common_sampler_greedy_select finds in one pass instead of running the chain over the vocabulary.
+bool common_sampler_greedy_ok(const common_params_sampling & params);
+// Adds the biases to cur_p's logits (suppress: -INFINITY), as the chain's logit-bias sampler does, and returns the
+// index of the largest logit, the first of equal ones (the chain may break an exact tie differently).
+size_t common_sampler_greedy_select(llama_token_data_array & cur_p, const std::vector<llama_logit_bias> & bias,
+                                    const llama_token * suppress, int32_t n_suppress);
+
 // llama_sampler API overloads
 
 // note: can mutate params in some cases

@@ -603,6 +603,78 @@ struct llama_sampler * common_sampler_get(const struct common_sampler * gsmpl) {
     return gsmpl->chain;
 }
 
+bool common_sampler_greedy_ok(const common_params_sampling & p) {
+    if (p.mirostat != 0 || p.n_probs != 0 || p.samplers.empty()) {
+        return false;
+    }
+    const auto last = p.samplers.back();
+    if (!((last == COMMON_SAMPLER_TYPE_TEMPERATURE && p.temp == 0.0f && p.dynatemp_range == 0.0f) ||
+          (last == COMMON_SAMPLER_TYPE_TOP_K && p.top_k == 1))) {
+        return false; // the chain ends in dist, not greedy
+    }
+    for (const auto type : p.samplers) {
+        switch (type) {
+            case COMMON_SAMPLER_TYPE_TOP_K:
+            case COMMON_SAMPLER_TYPE_TOP_P:
+            case COMMON_SAMPLER_TYPE_MIN_P:
+            case COMMON_SAMPLER_TYPE_TOP_N_SIGMA:
+            case COMMON_SAMPLER_TYPE_TEMPERATURE:
+                break; // they keep the top token
+            case COMMON_SAMPLER_TYPE_PENALTIES:
+                if (p.penalty_last_n != 0 && (p.penalty_repeat != 1.0f || p.penalty_freq != 0.0f || p.penalty_present != 0.0f)) {
+                    return false;
+                }
+                break;
+            case COMMON_SAMPLER_TYPE_DRY:
+                if (p.dry_multiplier != 0.0f && p.dry_base >= 1.0f && p.dry_penalty_last_n != 0) {
+                    return false;
+                }
+                break;
+            case COMMON_SAMPLER_TYPE_TYPICAL_P:
+                if (p.typ_p < 1.0f) {
+                    return false;
+                }
+                break;
+            case COMMON_SAMPLER_TYPE_XTC:
+                if (p.xtc_probability > 0.0f && p.xtc_threshold <= 0.5f) {
+                    return false;
+                }
+                break;
+            default:
+                return false; // infill, adaptive-p
+        }
+    }
+    return true;
+}
+
+size_t common_sampler_greedy_select(llama_token_data_array & cur_p, const std::vector<llama_logit_bias> & bias,
+                                    const llama_token * suppress, int32_t n_suppress) {
+    const auto add = [&](llama_token token, float b) {
+        if (token >= 0 && (size_t) token < cur_p.size && cur_p.data[token].id == token) {
+            cur_p.data[token].logit += b;
+            return;
+        }
+        for (size_t i = 0; i < cur_p.size; i++) {
+            if (cur_p.data[i].id == token) {
+                cur_p.data[i].logit += b;
+            }
+        }
+    };
+    for (const auto & b : bias) {
+        add(b.token, b.bias);
+    }
+    for (int32_t i = 0; i < n_suppress; i++) {
+        add(suppress[i], -INFINITY);
+    }
+    size_t best = 0;
+    for (size_t i = 1; i < cur_p.size; i++) {
+        if (cur_p.data[i].logit > cur_p.data[best].logit) {
+            best = i;
+        }
+    }
+    return best;
+}
+
 llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_context * ctx, int idx, bool grammar_first) {
     llama_synchronize(ctx);
 
@@ -638,6 +710,13 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
 
             return id;
         }
+    }
+
+    if (!grmr && !rbudget && common_sampler_greedy_ok(gsmpl->params)) {
+        int32_t n_suppress = 0;
+        const llama_token * suppress = llama_vocab_get_suppress_tokens(llama_model_get_vocab(llama_get_model(ctx)), &n_suppress);
+        cur_p.selected = (int64_t) common_sampler_greedy_select(cur_p, gsmpl->params.logit_bias, suppress, n_suppress);
+        return cur_p.data[cur_p.selected].id;
     }
 
     // apply reasoning budget first
