@@ -38,7 +38,7 @@ NG_LIB=NangateOpenCellLibrary_typical.lib
 
 if [ "${2:-}" != --fg ]; then
     mkdir -p "$repo/logs"
-    log=$repo/logs/asic-$design-$(date +%Y%m%d-%H%M%S).log
+    log=$repo/logs/$(basename "$OUT")-$(date +%Y%m%d-%H%M%S).log  # named by its run directory: runs never share a log
     nohup "$0" "$design" --fg > "$log" 2>&1 &
     echo "run_asic: $design in the background; follow with:  tail -f $log"
     exit 0
