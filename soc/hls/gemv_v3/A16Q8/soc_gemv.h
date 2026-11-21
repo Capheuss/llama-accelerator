@@ -17,6 +17,13 @@ typedef ap_uint<128> soc_beat_t;
 #define SOC_GEMV_DESIGN SOC_V3_DESIGN_A16Q8
 #define SOC_GEMV_FMT    SOC_FMT_Q8_0
 
+/* AXI reads in flight. The m_axi adapter's read-data buffer holds this many max-length (256-beat) bursts: 266 Kbit
+ * at 8, block RAM on the FPGA and the largest block of the ASIC estimate (#27). The FPGA build uses 8; the #27
+ * study builds 2 and 4: run_hls.tcl with HLS_CFLAGS=-DSOC_GEMV_RD_OUTSTANDING=<n>. */
+#ifndef SOC_GEMV_RD_OUTSTANDING
+#    define SOC_GEMV_RD_OUTSTANDING 8
+#endif
+
 /* m_axi depth for co-simulation only (beats): the testbench memory is at least this big. */
 #ifndef SOC_GEMV_COSIM_BEATS
 #    define SOC_GEMV_COSIM_BEATS 65536
