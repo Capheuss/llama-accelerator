@@ -13,7 +13,7 @@ of the Ultra96's ZU3EG. Measured on the board in MRD mode (one A53 at 300 MHz) [
 | Design | What runs in the PL | Utilization | On the board |
 | --- | --- | --- | --- |
 | **v2** ([hls/gemv_v2/](hls/gemv_v2/), #75) | Q8_0 x Q8_0 GEMV, FP32 sums, up to 8 vectors a job | 22,515 LUTs, 239 DSPs | 3.81 GB/s; graded iteration 5 (tiny-lm-8M fine-tuned Q8_0): **61.36 tok/s, score 32.4** |
-| **v3 A16Q4** ([hls/gemv_v3/A16Q4/](hls/gemv_v3/A16Q4/), #81) | Q4_0 x A16 GEMV, exact fixed point, **and the whole model** (one token a job) | 35,765 LUTs, 129 DSPs, 52.5 BRAM tiles | accel-lm-5M QAT Q4_0: **852 us + 1.0 us x position a token**, about 1,150 tok/s from the engine alone, bit exact |
+| **v3 A16Q4** ([hls/gemv_v3/A16Q4/](hls/gemv_v3/A16Q4/), #81) | Q4_0 x A16 GEMV, exact fixed point, **and the whole model** (one token a job) | 35,889 LUTs, 129 DSPs, 47 BRAM tiles | accel-lm-5M QAT Q4_0: **852 us + 1.0 us x position a token**, about 1,150 tok/s from the engine alone, bit exact |
 | **v3 A16Q8** ([hls/gemv_v3/A16Q8/](hls/gemv_v3/A16Q8/), #81) | Q8_0 x A16 GEMV, exact fixed point, and the whole model | 34,591 LUTs, 143 DSPs, 52.5 BRAM tiles | accel-lm-5M Q8_0: **1,396 us + 1.0 us x position**, about 690 tok/s; tiny-lm-8M fine-tuned Q8_0 (6 layers): 2.39 ms, bit exact |
 
 The v3 designs share the whole-model engine ([hls/gemv_v3/engine/](hls/gemv_v3/engine/)): embedding, every

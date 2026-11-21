@@ -13,7 +13,8 @@ Each figure:
 - right: the key, every block with its number, area and share, so no block depends on colour alone.
 
 45 nm is the synthesized and CACTI areas. 28 nm is scaled at summarize.py's ideal factors ((28/45)² for logic,
-(28/32)² on CACTI's 32 nm memories); the subtitle gives the total at a real node's gain too. It is a floorplan
+(28/32)² on CACTI's 32 nm memories). Titles: "<design> Accelerator (FreePDK45; 45 nm | 28 nm scaled): <area>";
+subtitles: the dimensions, the technology, and (28 nm) the scaling ranges. It is a floorplan
 of areas, not a placement: block positions mean nothing. Needs matplotlib (soc/asic/requirements.txt).
 
 summary.json: {design, library, rom_model, limit_mm2, scaling: {logic: [lo, hi], memory: [lo, hi]},
@@ -154,7 +155,7 @@ def figure(s, node, out):
     plan.add_patch(Rectangle((0, 0), side, side, fill=False, edgecolor=INK, linewidth=1.2))
     plan.add_patch(Rectangle((0, 0), lim_side, lim_side, fill=False, edgecolor=LIMIT, linewidth=1.2,
                              linestyle=(0, (4, 3)), zorder=5))
-    dim = f'{side:.3f} mm'
+    dim = f'{side:.2f} mm'
     ytop = L + m * 0.45  # above whichever square is taller, so the line clears the limit's outline
     plan.annotate('', xy=(0, ytop), xytext=(side, ytop),
                   arrowprops=dict(arrowstyle='<->', color=INK2, linewidth=0.8, shrinkA=0, shrinkB=0))
@@ -185,16 +186,15 @@ def figure(s, node, out):
     key.text(0.045, y - step * 0.24, f'MRD limit, {limit} mm²: a {lim_side:.3f} mm square on the same scale',
              fontsize=7.5, color=INK, va='center')
 
-    over = 'within' if total <= limit else 'over'
+    dims = f'{side:.2f} mm x {side:.2f} mm'
+    tech = 'FreePDK45 (NanGate45)'
     if node == 45:
-        title = f"{s['design']} accelerator, 45 nm: {total:.3f} mm²"
-        sub = (f"{side:.3f} mm x {side:.3f} mm: {over} the {limit} mm² limit.  Logic: {s['library']} (Genus); "
-               f"memories: CACTI; ROMs {s['rom_model']}.  Areas to scale; block positions are not a placement.")
+        title = f"{s['design']} Accelerator (FreePDK45; 45 nm): {total:.3f} mm²"
+        sub = f'{dims}   ·   {tech}'
     else:
         lg, mm = s['scaling']['logic'], s['scaling']['memory']
-        title = f"{s['design']} accelerator, 28 nm (ideal scaling): {total:.3f} mm²"
-        sub = (f"{side:.3f} mm x {side:.3f} mm: {over} the {limit} mm² limit.  Logic: 45 nm x {lg[0]:.2f}; memories: CACTI "
-               f"32 nm x {mm[0]:.2f}; ROMs {s['rom_model']}.  At a real node's gain (x {lg[1]:.2f}, x {mm[1]:.2f}): {total_hi:.3f} mm².")
+        title = f"{s['design']} Accelerator (FreePDK45; 28 nm scaled): {total:.3f} mm²"
+        sub = f'{dims}   ·   {tech}   ·   28 nm scaling: logic x {lg[0]:.2f}–{lg[1]:.2f}, memories x {mm[0]:.2f}–{mm[1]:.2f}'
     fig.text(0.75 / W * 0.4, 1 - 0.22 / H, title, fontsize=12, color=INK, weight='bold', va='top')
     fig.text(0.75 / W * 0.4, 1 - 0.55 / H, sub, fontsize=8, color=INK2, va='top')
     fig.savefig(out, facecolor=SURFACE)
