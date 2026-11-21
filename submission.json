@@ -7,8 +7,8 @@
     "hwh_sha256": "6826773f1e4801f9861f9c93405bcfb13dcdc02383af7b1c95e42946dce7b79b"
   },
   "model": {
-    "url": "https://huggingface.co/Tractorman/accel-lm-5M-GGUF/resolve/38c6516275b172e590e665e9f44d53620a8126e8/accel-lm-5M-QAT-Q4_0.gguf",
-    "sha256": "9b2651c3749a68b75a7eaf576335e068fb9003cac18938fc4082fd55df870ee1"
+    "url": "https://huggingface.co/PLACEHOLDER-issue-112/resolve/pinned-commit/tiny-lm-8M-ft-Q4_0.gguf",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",

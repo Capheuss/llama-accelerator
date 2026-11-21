@@ -4,9 +4,10 @@ The record #37, #27/#33/#34 and the presentation (#40) work from. The final desi
 whole-model engine**, 2 AXI reads in flight, running accel-lm-5M quantization-aware Q4_0 through #31's HAL. It is
 board-tested; it has **not yet been submitted** (the graded best point is still iteration 5, `5fc07754`: v2 with
 tiny-lm-8M fine-tuned Q8_0, 61.36 tok/s, 32.4). Its expected graded result is the board result below, in MRD mode,
-as the grader runs it. `submission.json` names it (this bitstream, the driver, the model at its pinned commit), and
-needs #31's HAL (PR #111) merged with it: without that HAL a v3 bitstream is absent to llama.cpp and every token runs
-on the CPU.
+as the grader runs it. **The submission will run tiny-lm-8M in pure Q4_0** (a team decision, #112), not
+accel-lm-5M: `submission.json` names this bitstream and the driver, and its model is a placeholder until #112 publishes
+that model (`scripts/check_submission.py` fails on it until then, by design). It also needs #31's HAL (PR #111) merged
+with it: without that HAL a v3 bitstream is absent to llama.cpp and every token runs on the CPU.
 
 ## Files
 
