@@ -23,26 +23,24 @@ not yet submitted), `benchmark.py` in MRD mode measured accel-lm-5M QAT Q4_0 on 
 100.0), and tiny-lm-8M fine-tuned Q8_0 on A16Q8 at 240 tok/s (score 32.4, iteration 5's model at 3.9 times its
 graded speed).
 
-### Area by block (ASIC estimate, #27)
+### The final design's layout (ASIC estimate, #27, #33)
 
-[asic/](asic/)'s `run_asic.sh` synthesizes each design's logic with Genus in NanGate45, models its memories
-with CACTI, and scales to 28 nm; it draws each design as a square to scale with every block a rectangle of its area inside it, and the MRD limit (0.5 mm² for the accelerator) as a bar and as a dashed square on the same scale.
+The frozen final design is **A16Q4** (`soc/model/final_design.md`). [asic/](asic/)'s `run_asic.sh` synthesizes its logic
+with Genus in NanGate45 (FreePDK45), models its memories with CACTI, measures power over real token jobs, and scales to
+28 nm. The diagram draws the design as a square to scale, each IP block's parts as rectangles of their area, and the
+MRD's 0.5 mm² as a bar and a dashed square on the same scale.
 
-Genus (NanGate45, 4 ns) and CACTI, 2026-11-20, [M] for the synthesis and the memory models, [E] for the 28 nm
-scaling (ideal: logic x (28/45)², memories from CACTI's 32 nm x (28/32)²); details in `asic/README.md`:
-
-| Design | Area, 45 nm | **Area, 28 nm (ideal)** | Power, 45 nm (real tokens) | Energy per token, 45 nm | Timing at 250 MHz |
+| | Area, 45 nm | **Area, 28 nm (ideal)** | Power, 45 nm (real tokens) | Energy per token, 45 nm | Timing at 250 MHz |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | **A16Q4** | 0.943 mm² | **0.368 mm²** | **72.6 mW** | 58.1 uJ | met, +0.27 ns |
-| **A16Q8** | 0.946 mm² | **0.369 mm²** | **75.7 mW** | 100.1 uJ | met, +0.27 ns |
 
-Both are within the MRD's 0.5 mm² and 100 mW. Power is Genus with the switching activity of real token jobs (#33),
-with clock gating; at 28 nm, scaled, about 42 and 44 mW. The engine (its logic and scratchpad) is about half of each design's area.
+Within the MRD's 0.5 mm² and 100 mW. [M] for the synthesis, the memory models and the power (Genus with the switching
+activity of real tokens, clock gating); [E] for the 28 nm scaling (logic x (28/45)², memories from CACTI's 32 nm x
+(28/32)²; power, dynamic x 0.41: about 42 mW). Method in `asic/README.md`.
 
-| | 45 nm | 28 nm (ideal scaling) |
-| --- | --- | --- |
-| **A16Q4** | ![A16Q4 area by block, 45 nm](asic/area_breakdown_A16Q4_45nm.png) | ![A16Q4 area by block, 28 nm](asic/area_breakdown_A16Q4_28nm.png) |
-| **A16Q8** | ![A16Q8 area by block, 45 nm](asic/area_breakdown_A16Q8_45nm.png) | ![A16Q8 area by block, 28 nm](asic/area_breakdown_A16Q8_28nm.png) |
+![A16Q4 area by block, 28 nm](asic/area_breakdown_A16Q4_28nm.png)
+
+The same at 45 nm: [asic/area_breakdown_A16Q4_45nm.png](asic/area_breakdown_A16Q4_45nm.png).
 
 ## Directories
 
