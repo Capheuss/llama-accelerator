@@ -52,8 +52,8 @@ run is safe.
 | A16Q8 (this tree's HLS, 2 reads in flight; its committed bitstream has 8) | 0.946 mm² | **0.369 mm²** | **75.7 mW** | 43.5 mW | 100.1 / 57.6 uJ | +270 ps |
 
 Both fit the MRD's 0.5 mm² (at 28 nm) and 100 mW (at 45 nm already). Clock gating gates 76% of the flip-flops (594
-gates in A16Q4) and took its logic power from 123 to 52.5 mW and its area at 45 nm from 0.996 to 0.943 mm². Scratchpad
-RAM is about 39% of the area; the AXI burst buffers, at 2 reads in flight, 66 Kbit of read buffer.
+gates in A16Q4) and took its logic power from 123 to 52.5 mW and its area at 45 nm from 0.996 to 0.943 mm². By IP block (A16Q4, 28 nm): the engine 51%, the AXI interface 18% (its burst buffers, 66 Kbit of read buffer at 2 reads
+in flight), the GEMV core 16%, the ROM tables 16%.
 
 **What the numbers are.** Logic area is Genus's cell area (no placement; add a utilization factor for a placed
 area). Power is a rough number: Genus's default toggle rates for the logic, CACTI's leakage, and an upper
