@@ -1,0 +1,3 @@
+[submodule "soc/asic/cacti"]
+	path = soc/asic/cacti
+	url = https://github.com/HewlettPackard/cacti.git

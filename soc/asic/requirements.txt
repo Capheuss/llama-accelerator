@@ -1,0 +1,2 @@
+# soc/asic/area_breakdown.py only (the flow itself needs Genus and a C++ compiler, not Python packages)
+matplotlib==3.11.2

@@ -1,5 +1,77 @@
 # soc/asic/
 
-Design Compiler scripts for synthesizing the accelerator RTL with FreePDK45 (#27), and the
-area, power and timing reports used for the MRD compliance table (#33, #34). Keep run
-directories outside the repository; commit the scripts and the final reports.
+The ASIC estimate of a v3 design (#27): area, timing and power at 45 nm, and at 28 nm by scaling, for the
+MRD's limits (accelerator area at most 0.5 mm², added power under 100 mW). One command per design:
+
+```sh
+git submodule update --init soc/asic/cacti         # once
+soc/asic/run_asic.sh A16Q4                         # or A16Q8; prints the tail -f line for its log
+```
+
+It reads the design's exported HLS project (`/misc/scratch/$USER/soc-design/hls-gemv-v3-<design>`, or
+`HLS_PROJ`; it runs `soc/hls/gemv_v3/<design>/run_hls.tcl` if there is none), writes everything under
+`/misc/scratch/$USER/soc-design/asic-<design>` (`ASIC_OUT`), and ends with `summary.md`, `summary.json` and
+the area-by-block diagrams `area_breakdown_<design>_45nm.png` and `_28nm.png` here.
+
+## Method
+
+| Part | Tool | What |
+| --- | --- | --- |
+| Logic | Cadence Genus 21.18 (`syn.tcl`) | the HLS Verilog with every `*_RAM_*` / `*_ROM_*` module left out (black boxes), mapped to **NanGate45** at 4 ns (250 MHz): cell area, the worst path, and power at Genus's default switching activity |
+| RAMs | CACTI (`mem_cacti.py`, the `cacti` submodule) | every memory instance from the HLS reports as a scratchpad SRAM at 45 and 32 nm, ITRS low-power cells and periphery, area-optimized; under 1 Kbit as flip-flops |
+| AXI burst buffers | `axi_mem.py`, then CACTI | the AXI master's read-data, write-data and write-request FIFOs (block RAM and LUT RAM on the FPGA; 2.4 mm² of flip-flops if synthesized) as two-port SRAMs, sized from the adapter's parameters in `soc_gemv.v`; their RAM array is a black box in a copy of `soc_gemv_gmem_m_axi.v`, so every FIFO's pointers and flags stay logic |
+| ROMs | CACTI, and Genus (`rom2case.py`, `rom.tcl`) | three ways: as SRAM (upper bound); as a mask ROM (the SRAM's periphery kept, cells at 0.20 to 0.35 of an SRAM cell, with CACTI's cell-area fraction); and synthesized as logic in NanGate45 |
+| 28 nm | scaling | logic: 45 nm x 0.39 (ideal, (28/45)²) to 0.50 (a real node's density gain); memories: CACTI's 32 nm x 0.77 (ideal, (28/32)²) to 0.85 |
+
+**Libraries.** NanGate45 is the NanGate Open Cell Library on FreePDK45 (typical corner, 1.1 V, 25 °C), as
+the OpenROAD project distributes it (OpenROAD-flow-scripts `6c6fc7e`, `flow/platforms/nangate45/lib/`,
+SHA-256 `8d540a4d…`). Its license does not let us commit it, so `run_asic.sh` fetches it and checks the hash.
+Not used, and why:
+- **OSU `gscl45nm`** (FreePDK45's own): cells about twice NanGate's area (NAND2 1.88 against 0.80 µm², a
+  flip-flop 7.98 against 4.52). Its one result kept: the exp2 ROM as logic, 0.039 mm².
+- **SAED32 ("32/28 nm")**: Synopsys' educational cells are as large as 45 nm ones (NAND2 2.54 µm²), and its
+  SRAM macros are about 3.3 µm² a bit (ten times a real 32 nm SRAM); the low-power set lists one area for every
+  size.
+- **No 28 nm library is installed**, so 28 nm is scaled.
+
+**CACTI** (HP Labs, `github.com/HewlettPackard/cacti` at `1ffd8df`) is a submodule. It builds inside its source
+tree, so `run_asic.sh` builds a copy in scratch. `mem_cacti.py` starts from CACTI's own `cache.cfg`: CACTI
+reads its DRAM keys even for an SRAM, and crashes with a floating-point exception when they are missing.
+
+## Results (2026-11-20, `summary_A16Q4.md`, `summary_A16Q8.md`)
+
+| Design | 45 nm | 28 nm, ideal scaling | 28 nm, a real node's gain | Timing, 4 ns |
+| --- | ---: | ---: | ---: | ---: |
+| A16Q4 (`f8491a311`'s HLS project) | 1.135 mm² | **0.443 mm²** | 0.533 mm² | +519 ps |
+| A16Q8 (`2f5c47fee`'s) | 1.140 mm² | **0.445 mm²** | 0.536 mm² | +429 ps |
+
+Both fit the 0.5 mm² limit at ideal scaling. Scratchpad RAM is 44% of each, and the AXI read-data buffer (8
+outstanding reads x 256 beats, 266 Kbit) is the largest block. Power (rough, Genus's default activity): about
+200 mW of logic at 45 nm plus about 55 mW of ROMs and memories, an upper bound for #33 to replace.
+
+**What the numbers are.** Logic area is Genus's cell area (no placement; add a utilization factor for a placed
+area). Power is a rough number: Genus's default toggle rates for the logic, CACTI's leakage, and an upper
+bound on memory read power (every memory read every cycle). #33 replaces it with switching activity from a
+real job's simulation. HLS's FIFOs and register-partitioned arrays are logic (flip-flops), not memories.
+
+## Files
+
+| File | |
+| --- | --- |
+| `run_asic.sh` | the whole flow, one design |
+| `axi_mem.py` | the AXI master's burst buffers as memories: the patched Verilog, `axi_memories.json` |
+| `syn.tcl` | Genus, logic: area (flat and per block), timing, power, netlist |
+| `rom2case.py`, `rom.tcl` | one HLS ROM as a case table, and its Genus run |
+| `mem_cacti.py` | every memory through CACTI; `memories.json` |
+| `summarize.py` | the totals, per node, against the MRD; `summary.md`, `summary.json` |
+| `area_breakdown.py` | `summary.json` to the area-by-block diagrams at 45 and 28 nm: the design as a square to scale, every block a rectangle of its area inside it, the MRD limit as a bar and as a dashed square (matplotlib: `requirements.txt`) |
+| `cacti/` | CACTI, a submodule |
+| `summary_<design>.md` | each design's results, copied from its run |
+| `area_breakdown_<design>_45nm.png`, `_28nm.png` | each design's area-by-block diagrams |
+
+The PNG needs matplotlib. LRC's Pythons have none, so make a venv once:
+
+```sh
+python3.11 -m venv /misc/scratch/$USER/soc-design/venv-asic
+/misc/scratch/$USER/soc-design/venv-asic/bin/pip install -r soc/asic/requirements.txt
+```
