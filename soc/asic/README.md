@@ -21,7 +21,8 @@ the area-by-block diagrams `area_breakdown_<design>_45nm.png` and `_28nm.png` he
 | RAMs | CACTI (`mem_cacti.py`, the `cacti` submodule) | every memory instance from the HLS reports as a scratchpad SRAM at 45 and 32 nm, ITRS low-power cells and periphery, area-optimized; under 1 Kbit as flip-flops |
 | AXI burst buffers | `axi_mem.py`, then CACTI | the AXI master's read-data, write-data and write-request FIFOs (block RAM and LUT RAM on the FPGA; 2.4 mm² of flip-flops if synthesized) as two-port SRAMs, sized from the adapter's parameters in `soc_gemv.v`; their RAM array is a black box in a copy of `soc_gemv_gmem_m_axi.v`, so every FIFO's pointers and flags stay logic |
 | ROMs | CACTI, and Genus (`rom2case.py`, `rom.tcl`) | three ways: as SRAM (upper bound); as a mask ROM (the SRAM's periphery kept, cells at 0.20 to 0.35 of an SRAM cell, with CACTI's cell-area fraction); and synthesized as logic in NanGate45 |
-| 28 nm | scaling | logic: 45 nm x 0.39 (ideal, (28/45)²) to 0.50 (a real node's density gain); memories: CACTI's 32 nm x 0.77 (ideal, (28/32)²) to 0.85 |
+| Power (#33) | Vivado's simulator, Genus, CACTI (`saif.tcl`, `syn.tcl`, `mem_power.py`) | whole tokens through the RTL (the engine's co-simulation, `ASIC_TOKENS` of `ASIC_RUN` with `ASIC_MODEL`), every signal's switching activity as a SAIF; Genus reads it onto the elaborated design (99.98% of A16Q4's flip-flops annotated; 44% when read onto the synthesized netlist instead) and reports the logic's power over the tokens, with clock gating (NanGate45's `CLKGATE` cells); the memories' power is CACTI's read and write energies x the SAIF's access counts, plus leakage (a ROM built as logic: Genus's leakage) |
+| 28 nm | scaling | logic: 45 nm x 0.39 (ideal, (28/45)²) to 0.50 (a real node's density gain); memories: CACTI's 32 nm x 0.77 (ideal, (28/32)²) to 0.85; power: dynamic x 0.41 (capacitance 28/45 x (0.9 V / 1.1 V)²), leakage as 45 nm's [E] |
 
 **Libraries.** NanGate45 is the NanGate Open Cell Library on FreePDK45 (typical corner, 1.1 V, 25 °C), as
 the OpenROAD project distributes it (OpenROAD-flow-scripts `6c6fc7e`, `flow/platforms/nangate45/lib/`,
@@ -37,6 +38,9 @@ Not used, and why:
 **CACTI** (HP Labs, `github.com/HewlettPackard/cacti` at `1ffd8df`) is a submodule. It builds inside its source
 tree, so `run_asic.sh` builds a copy in scratch. `mem_cacti.py` starts from CACTI's own `cache.cfg`: CACTI
 reads its DRAM keys even for an SRAM, and crashes with a floating-point exception when they are missing.
+
+`run_asic.sh` runs a copy of itself from the run directory (bash reads a script as it runs it), so editing it during a
+run is safe.
 
 ## Results (2026-11-20, `summary_A16Q4.md`, `summary_A16Q8.md`)
 
@@ -60,7 +64,9 @@ real job's simulation. HLS's FIFOs and register-partitioned arrays are logic (fl
 | --- | --- |
 | `run_asic.sh` | the whole flow, one design |
 | `axi_mem.py` | the AXI master's burst buffers as memories: the patched Verilog, `axi_memories.json` |
-| `syn.tcl` | Genus, logic: area (flat and per block), timing, power, netlist |
+| `syn.tcl` | Genus, logic: clock gating, area (flat and per block), timing, and with a SAIF the power over real tokens (by category and per block), netlist |
+| `saif.tcl` | the simulator script that records the SAIF over the co-simulation's tokens |
+| `mem_power.py` | the memories' power: the SAIF's access counts x CACTI's energies, and leakage; `memories/power.json` |
 | `rom2case.py`, `rom.tcl` | one HLS ROM as a case table, and its Genus run |
 | `mem_cacti.py` | every memory through CACTI; `memories.json` |
 | `summarize.py` | the totals, per node, against the MRD; `summary.md`, `summary.json` |

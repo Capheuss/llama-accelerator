@@ -11,17 +11,24 @@
 #   2. NanGate45 (the NanGate Open Cell Library on FreePDK45, typical corner), fetched from OpenROAD-flow-scripts
 #      at a pinned commit and checked by SHA-256 (its license does not let us commit it)
 #   3. CACTI, built from the soc/asic/cacti submodule in a scratch copy (it builds inside its source tree)
-#   4. Genus, logic only (syn.tcl), memories as black boxes (the HLS memory tables', and the AXI master's burst
-#      buffers: axi_mem.py); and each ROM synthesized as logic (rom2case.py, rom.tcl), in parallel
-#   5. CACTI on every memory (mem_cacti.py), at 45 and 32 nm
-#   6. summarize.py: the table (summary.md) and summary.json; area_breakdown.py: the block breakdown PNGs at
+#   4. activity (#33, in the background, ASIC_POWER=1): ASIC_TOKENS (2) whole tokens of ASIC_RUN through the RTL
+#      with ASIC_MODEL (soc/hls/gemv_v3/engine/run_cosim.tcl, from this tree's source: keep it the HLS project's),
+#      then every signal's switching activity as a SAIF (saif.tcl, on a snapshot elaborated with -debug typical)
+#   5. Genus: each ROM synthesized as logic (rom2case.py, rom.tcl), in the background
+#   6. CACTI on every memory (mem_cacti.py), at 45 and 32 nm, the AXI master's burst buffers included (axi_mem.py)
+#   7. Genus: the logic (syn.tcl), memories as black boxes, with clock gating; with the SAIF read onto the
+#      elaborated design, its power over the tokens; then the memories' power (mem_power.py: CACTI's energies x the
+#      SAIF's access counts, and leakage)
+#   8. summarize.py: the table (summary.md) and summary.json; area_breakdown.py: the area-by-block diagrams at
 #      45 nm and 28 nm (scaled), area_breakdown_<design>_45nm.png and _28nm.png here, if matplotlib is there
 #      (ASIC_PYTHON, default the venv in /misc/scratch/$USER/soc-design/venv-asic)
-# Environment: GENUS, VITIS_HLS, ASIC_CLOCK_NS (4), ASIC_OUT, HLS_PROJ, ASIC_PYTHON, ASIC_PNG (the PNGs' prefix).
+# Environment: GENUS, VITIS_HLS, XSIM, ASIC_CLOCK_NS (4), ASIC_OUT, HLS_PROJ, ASIC_PYTHON, ASIC_PNG (the PNGs'
+# prefix), ASIC_POWER (1; 0 skips the activity and the power), ASIC_MODEL, ASIC_RUN (one of #104's <model>/<prompt> directories),
+# ASIC_TOKENS. The model and run default to accel-lm-5M (QAT Q4_0 for A16Q4, Q8_0 for A16Q8) and HellaSwag.
 set -euo pipefail
 design=${1:-}
 case "$design" in A16Q4|A16Q8) ;; *) echo "usage: $0 A16Q4|A16Q8 [--fg]" >&2; exit 2 ;; esac
-here=$(cd "$(dirname "$0")" && pwd)
+here=${ASIC_HERE:-$(cd "$(dirname "$0")" && pwd)}  # soc/asic (set when running from the snapshot below)
 repo=$(cd "$here/../.." && pwd)
 scratch=/misc/scratch/${USER:-$(id -un)}/soc-design
 GENUS=${GENUS:-/usr/local/packages/cadence_2022/GENUS211/bin/genus}
@@ -35,11 +42,20 @@ NG_COMMIT=6c6fc7e21b2d0b5b88b1a52d0a5860ea4d88e9e5
 NG_SHA=8d540a4d4cf6d09d27c87ad067857a9c0c2eeb023ab7a56e058cd3113db4e9b1
 NG_DIR=$scratch/tools/nangate45
 NG_LIB=NangateOpenCellLibrary_typical.lib
+XSIM=${XSIM:-/usr/local/packages/Xilinx_2022.2/Vivado/2022.2/bin/xsim}
+POWER=${ASIC_POWER:-1}
+case "$design" in A16Q4) m=accel-lm-5M-QAT-Q4_0 ;; A16Q8) m=accel-lm-5M-Q8_0 ;; esac
+MODEL=${ASIC_MODEL:-/misc/scratch/${USER:-$(id -un)}/models-ro/$m.gguf}
+RUNDIR=${ASIC_RUN:-/misc/scratch/${USER:-$(id -un)}/golden-vectors-dl/$m/hellaswag}
+TOKENS=${ASIC_TOKENS:-2}
 
 if [ "${2:-}" != --fg ]; then
     mkdir -p "$repo/logs"
     log=$repo/logs/$(basename "$OUT")-$(date +%Y%m%d-%H%M%S).log  # named by its run directory: runs never share a log
-    nohup "$0" "$design" --fg > "$log" 2>&1 &
+    # bash reads a script as it runs it, so an edit to this file during a run would change the run: run a copy
+    mkdir -p "$OUT"
+    cp "$0" "$OUT/run_asic.sh"
+    ASIC_HERE=$here nohup bash "$OUT/run_asic.sh" "$design" --fg > "$log" 2>&1 &
     echo "run_asic: $design in the background; follow with:  tail -f $log"
     exit 0
 fi
@@ -73,14 +89,35 @@ if [ ! -x "$CB/cacti" ]; then
     (cd "$CB" && if command -v scl > /dev/null; then scl enable gcc-toolset-13 -- make -s -j8; else make -s -j8; fi)
 fi
 
-step "4. Genus: logic, and each ROM as logic"
+# 4. activity (#33), first: logic synthesis reads its SAIF onto the elaborated design
+activity() {
+    local C=$OUT/cosim S x
+    ENG_DESIGN=$design ENG_MODEL=$MODEL ENG_RUN=$RUNDIR ENG_N=$TOKENS HLS_OUT=$C \
+        "$VITIS_HLS" -f "$repo/soc/hls/gemv_v3/engine/run_cosim.tcl" > "$OUT/cosim.log" 2>&1 || return 1
+    grep -q 'co-simulation finished: PASS' "$OUT/cosim.log" || return 1
+    S=$C/engine_cosim/solution1/sim/verilog
+    # the co-simulation's own snapshot has no trace information, which a SAIF needs: elaborate another one
+    x=$(grep -E 'bin/xelab ' "$S/run_xsim.sh" | head -1 | sed 's/ -s soc_gemv\s*$/ -s soc_gemv_dbg -debug typical/')
+    case "$x" in *"-s soc_gemv_dbg -debug typical") ;; *) echo "run_asic: cannot rewrite $S/run_xsim.sh's xelab line"; return 1 ;; esac
+    (cd "$S" && eval "$x" && "$XSIM" --noieeewarnings soc_gemv_dbg -tclbatch "$here/saif.tcl") > "$OUT/saif.log" 2>&1 || return 1
+    [ -s "$S/power.saif" ] && ln -sf "$S/power.saif" "$OUT/power.saif"
+}
+apid=
+SAIF=
+if [ "$POWER" = 1 ]; then
+    if [ -f "$MODEL" ] && [ -f "$RUNDIR/run.txt" ]; then
+        step "4. activity: $TOKENS tokens of $RUNDIR through the RTL with $(basename "$MODEL"), then a SAIF (in the background)"
+        activity &
+        apid=$!
+        SAIF=$OUT/power.saif
+    else
+        step "4. activity: skipped, no $MODEL or $RUNDIR/run.txt (ASIC_MODEL, ASIC_RUN): no power"
+    fi
+fi
+
+step "5. Genus: each ROM as logic (in the background)"
 mkdir -p "$OUT/logic" "$OUT/roms"
-python3 "$here/mem_cacti.py" --modules "$HLS_PROJ" > "$OUT/logic/memory_modules.txt"
-echo "$(wc -l < "$OUT/logic/memory_modules.txt") memory modules left as black boxes (the HLS memory tables')"
-python3 "$here/axi_mem.py" "$V" "$OUT/logic"   # the AXI burst buffers as black boxes too: $OUT/logic/verilog
-(cd "$OUT/logic" && G_VERILOG=$OUT/logic/verilog G_MEMS=$OUT/logic/memory_modules.txt G_OUT=$OUT/logic G_LIBDIR=$NG_DIR G_LIB=$NG_LIB G_CLOCK_NS=$CLOCK \
-    "$GENUS" -no_gui -batch -files "$here/syn.tcl" > "$OUT/logic/run.log" 2>&1) &
-pids=$!
+pids=
 for rom in "$V"/*_ROM_*.v; do
     m=$(basename "$rom" .v)
     [ "$(grep -c . "${rom%.v}.dat" 2>/dev/null || echo 0)" -ge 1024 ] || continue  # small ROMs stay in the memory model
@@ -91,15 +128,30 @@ for rom in "$V"/*_ROM_*.v; do
     pids="$pids $!"
 done
 
-step "5. CACTI on every memory"
+step "6. CACTI on every memory"
+python3 "$here/mem_cacti.py" --modules "$HLS_PROJ" > "$OUT/logic/memory_modules.txt"
+echo "$(wc -l < "$OUT/logic/memory_modules.txt") memory modules left as black boxes (the HLS memory tables')"
+python3 "$here/axi_mem.py" "$V" "$OUT/logic"   # the AXI burst buffers as black boxes too: $OUT/logic/verilog
 AXI_MEMS=$OUT/logic/axi_memories.json python3 "$here/mem_cacti.py" "$HLS_PROJ" "$CB" "$OUT/memories" 0.045 0.032
 
+if [ -n "$apid" ]; then
+    wait "$apid" || { echo "run_asic: the activity step failed (see $OUT/cosim.log, $OUT/saif.log)"; exit 1; }
+    echo "SAIF: $(readlink "$SAIF"), $(du -h "$SAIF" | cut -f1)"
+fi
+
+step "7. Genus: logic, with clock gating$( [ -n "$SAIF" ] && echo ' and the SAIF (power)')"
+(cd "$OUT/logic" && G_VERILOG=$OUT/logic/verilog G_MEMS=$OUT/logic/memory_modules.txt G_OUT=$OUT/logic G_LIBDIR=$NG_DIR G_LIB=$NG_LIB \
+    G_CLOCK_NS=$CLOCK G_SAIF=$SAIF "$GENUS" -no_gui -batch -files "$here/syn.tcl" > "$OUT/logic/run.log" 2>&1) || true
+grep -q 'asic: done' "$OUT/logic/run.log" || { echo "run_asic: logic synthesis did not finish (see $OUT/logic/run.log)"; exit 1; }
 rc=0
 for p in $pids; do wait "$p" || rc=1; done
-[ $rc -eq 0 ] || { echo "run_asic: a Genus run failed (see $OUT/*/run.log)"; exit 1; }
-grep -q 'asic: done' "$OUT/logic/run.log" || { echo "run_asic: logic synthesis did not finish"; exit 1; }
+[ $rc -eq 0 ] || { echo "run_asic: a ROM's Genus run failed (see $OUT/roms/*/run.log)"; exit 1; }
+if [ -n "$SAIF" ]; then
+    echo "flip-flops annotated by the SAIF: $(awk '/^ *Flop/ {print $NF; exit}' "$OUT/logic/annotation.rpt")"
+    python3 "$here/mem_power.py" "$OUT/memories" "$SAIF" "$OUT/memories/power.json" "$CLOCK"
+fi
 
-step "6. summary and block breakdowns (45 nm, 28 nm scaled)"
+step "8. summary and area-by-block diagrams (45 nm, 28 nm scaled)"
 python3 "$here/summarize.py" "$design" "$OUT" "$HLS_PROJ" "$CLOCK"
 if "$PY" -c 'import matplotlib' 2> /dev/null; then
     "$PY" "$here/area_breakdown.py" "$OUT/summary.json" "$PNG"

@@ -18,6 +18,11 @@ midpoint.
 import glob, json, os, re, sys
 
 LIMIT_MM2 = 0.5
+LIMIT_MW = 100.0
+# 28 nm power, scaled [E]: dynamic power goes with switched capacitance x supply voltage squared: about 0.62x the
+# capacitance (28/45, linear dimensions) x (0.9 V / 1.1 V)^2 = 0.41; leakage held at 45 nm's (it does not fall with
+# the node, and there is no 28 nm library to say by how much it rises)
+DYN_28 = 0.41
 LOGIC_28 = (0.39, 0.50)          # (28/45)^2, and a real 45 -> 28 nm density gain
 MEMORY_28_FROM_32 = (0.77, 0.85)  # (28/32)^2, and a half-node's real gain
 
@@ -97,6 +102,42 @@ def logic_blocks(rows):
     return out
 
 
+def parse_power_hier(path):
+    """Genus report_power -by_hierarchy rows: (level, instance path, total W), in order."""
+    rows = []
+    for line in open(path):
+        m = re.match(r'^\s*\d+\s+[\d.]+%\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+(\d+)\s+(\S+)', line)
+        if m:
+            rows.append((int(m.group(5)), m.group(6), float(m.group(4))))
+    return rows
+
+
+def power_blocks(rows):
+    """Each listed instance's own power (its total less its listed children's) to its block, by BLOCKS on its path."""
+    out = {}
+    for i, (lvl, path, w) in enumerate(rows):
+        kids = 0.0
+        for lvl2, _, w2 in rows[i + 1:]:
+            if lvl2 <= lvl:
+                break
+            if lvl2 == lvl + 1:
+                kids += w2
+        sub = path.split('/', 2)[-1] if path.count('/') > 1 else ''
+        block = ROOT_BLOCK
+        for pat, b, g in BLOCKS:
+            if sub and re.search(pat, sub):
+                block = (b, g)
+                break
+        out[block] = out.get(block, 0.0) + (w - kids)
+    return out
+
+
+def subtotal(path):
+    """(leakage, internal, switching, total) in W from a report_power Subtotal line, or None."""
+    m = rpt_total(path, r'^\s*Subtotal\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)')
+    return tuple(float(m.group(k)) for k in (1, 2, 3, 4)) if m else None
+
+
 def rpt_total(path, pattern):
     m = re.search(pattern, open(path).read(), re.M) if os.path.exists(path) else None
     return m
@@ -149,13 +190,46 @@ def main():
         mem_leak += e['leak_mw']
         mem_dyn += e['dyn_mw']
 
+    # power (#33): with the SAIF when the run has one (logic/power_category.rpt, memories/power.json)
+    pw_rows = os.path.join(run, 'logic/power_hier.rpt')
+    have_saif = os.path.exists(os.path.join(run, 'logic/power_category.rpt'))
+    power = None
+    if have_saif:
+        cat = subtotal(os.path.join(run, 'logic/power_category.rpt'))
+        mp = json.load(open(os.path.join(run, 'memories/power.json')))
+        for (name, group), w in power_blocks(parse_power_hier(pw_rows)).items():
+            b = blocks.setdefault(name, dict(name=name, group=group, area_45_mm2=0.0, area_28_mm2=[0.0, 0.0]))
+            b['power_mw'] = b.get('power_mw', 0.0) + w * 1e3
+        mem_dyn = mem_leak = rom_leak_logic = 0.0
+        for r in mp['instances']:
+            name, group = memory_group(dict(r, kind=r['kind']))
+            mod = 'soc_gemv_' + r['module']
+            if r['kind'] == 'ROM' and mod in roms:
+                p = subtotal(os.path.join(run, 'roms', mod, 'power.rpt'))
+                leak = p[0] * 1e3 if p else r['leak_mw']  # a ROM built as logic leaks as its gates do
+                rom_leak_logic += leak
+            else:
+                leak = r['leak_mw']
+            b = blocks.setdefault(name, dict(name=name, group=group, area_45_mm2=0.0, area_28_mm2=[0.0, 0.0]))
+            b['power_mw'] = b.get('power_mw', 0.0) + r['dyn_mw'] + leak
+            mem_dyn += r['dyn_mw']
+            mem_leak += leak
+        logic_mw = cat[3] * 1e3
+        logic_leak, logic_dyn = cat[0] * 1e3, (cat[1] + cat[2]) * 1e3
+        total45 = logic_mw + mem_dyn + mem_leak
+        total28 = (logic_dyn + mem_dyn) * DYN_28 + logic_leak + mem_leak
+        power = dict(source='SAIF of real token jobs', simulated_us=mp['simulated_s'] * 1e6, cycles=mp['cycles'],
+                     logic_mw=logic_mw, logic_leak_mw=logic_leak, logic_internal_mw=cat[1] * 1e3,
+                     logic_switching_mw=cat[2] * 1e3, memory_dyn_mw=mem_dyn, memory_leak_mw=mem_leak,
+                     total_45_mw=total45, total_28_mw=total28, dyn_28_factor=DYN_28)
+
     bl = sorted(blocks.values(), key=lambda b: -b['area_45_mm2'])
     t45 = sum(b['area_45_mm2'] for b in bl)
     t28 = [sum(b['area_28_mm2'][k] for b in bl) for k in (0, 1)]
     s = dict(design=design, library='NanGate45', rom_model=rom_model, limit_mm2=LIMIT_MM2, clock_ns=float(clock),
              scaling=dict(logic=list(LOGIC_28), memory=list(MEMORY_28_FROM_32)), blocks=bl,
              totals=dict(total_45_mm2=t45, total_28_mm2=t28, logic_45_mm2=logic_um2 / 1e6),
-             timing=dict(slack_ps=int(slack.group(1)) if slack else None),
+             timing=dict(slack_ps=int(slack.group(1)) if slack else None), power=power,
              power_45=dict(logic_w=float(pw.group(4)) if pw else None, logic_leak_w=float(pw.group(1)) if pw else None,
                            rom_logic_w=rom_power, memory_leak_mw=mem_leak, memory_dyn_upper_mw=mem_dyn))
     json.dump(s, open(os.path.join(run, 'summary.json'), 'w'), indent=1)
@@ -166,13 +240,17 @@ def main():
          '| | 45 nm | 28 nm (ideal scaling) | 28 nm (a real node\'s gain) | MRD |', '| --- | ---: | ---: | ---: | ---: |',
          f'| Area | {t45:.3f} mm² | **{t28[0]:.3f} mm²** | {t28[1]:.3f} mm² | ≤ {LIMIT_MM2} mm² |',
          f"| Timing at {clock} ns | slack {s['timing']['slack_ps']} ps | | | |",
+         (f"| Power (SAIF of {power['cycles']:.0f} cycles of real token jobs) | {power['total_45_mw']:.1f} mW: logic "
+          f"{power['logic_mw']:.1f} (leakage {power['logic_leak_mw']:.1f}, internal {power['logic_internal_mw']:.1f}, switching "
+          f"{power['logic_switching_mw']:.1f}), memories {power['memory_dyn_mw']:.1f} dynamic + {power['memory_leak_mw']:.1f} leakage | "
+          f"**{power['total_28_mw']:.1f} mW** (dynamic x {DYN_28}, leakage as 45 nm) | | < {LIMIT_MW:.0f} mW |") if power else
          f"| Power (rough: default activity; memory reads as an upper bound) | logic {s['power_45']['logic_w'] * 1e3 if pw else float('nan'):.0f} mW"
          f" + ROMs {rom_power * 1e3:.0f} mW + memory leakage {mem_leak:.1f} mW + memory reads ≤ {mem_dyn:.0f} mW | | | < 100 mW |",
-         '', '| Block | Group | 45 nm (mm²) | 28 nm, ideal (mm²) | 28 nm, real gain (mm²) | Share |',
-         '| --- | --- | ---: | ---: | ---: | ---: |']
+         '', '| Block | Group | 45 nm (mm²) | 28 nm, ideal (mm²) | 28 nm, real gain (mm²) | Share | Power, 45 nm (mW) |',
+         '| --- | --- | ---: | ---: | ---: | ---: | ---: |']
     for b in bl:
         L.append(f"| {b['name']} | {b['group']} | {b['area_45_mm2']:.4f} | {b['area_28_mm2'][0]:.4f} | {b['area_28_mm2'][1]:.4f} | "
-                 f"{b['area_45_mm2'] / t45:.1%} |")
+                 f"{b['area_45_mm2'] / t45:.1%} | {b['power_mw']:.2f} |" if 'power_mw' in b else f"{b['area_45_mm2'] / t45:.1%} | |")
     open(os.path.join(run, 'summary.md'), 'w').write('\n'.join(L) + '\n')
     print(f'summarize: {design} {t45:.3f} mm2 at 45 nm, {t28[0]:.3f} at 28 nm (ideal; {t28[1]:.3f} at a real gain) -> {run}/summary.md')
 
