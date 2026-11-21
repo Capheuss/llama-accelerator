@@ -218,7 +218,13 @@ def main():
         logic_leak, logic_dyn = cat[0] * 1e3, (cat[1] + cat[2]) * 1e3
         total45 = logic_mw + mem_dyn + mem_leak
         total28 = (logic_dyn + mem_dyn) * DYN_28 + logic_leak + mem_leak
+        # energy per token: the window's energy over its tokens (the window also holds the co-simulation's header
+        # checks, about 3%, so this is slightly high); at 28 nm the same scaling as the power
+        ntok = int(os.environ.get('ASIC_TOKENS', '2'))
+        e45 = total45 * 1e-3 * mp['simulated_s'] / ntok * 1e6  # uJ
+        e28 = total28 * 1e-3 * mp['simulated_s'] / ntok * 1e6
         power = dict(source='SAIF of real token jobs', simulated_us=mp['simulated_s'] * 1e6, cycles=mp['cycles'],
+                     tokens=ntok, energy_45_uj_per_token=e45, energy_28_uj_per_token=e28,
                      logic_mw=logic_mw, logic_leak_mw=logic_leak, logic_internal_mw=cat[1] * 1e3,
                      logic_switching_mw=cat[2] * 1e3, memory_dyn_mw=mem_dyn, memory_leak_mw=mem_leak,
                      total_45_mw=total45, total_28_mw=total28, dyn_28_factor=DYN_28)
@@ -243,7 +249,9 @@ def main():
          (f"| Power (SAIF of {power['cycles']:.0f} cycles of real token jobs) | {power['total_45_mw']:.1f} mW: logic "
           f"{power['logic_mw']:.1f} (leakage {power['logic_leak_mw']:.1f}, internal {power['logic_internal_mw']:.1f}, switching "
           f"{power['logic_switching_mw']:.1f}), memories {power['memory_dyn_mw']:.1f} dynamic + {power['memory_leak_mw']:.1f} leakage | "
-          f"**{power['total_28_mw']:.1f} mW** (dynamic x {DYN_28}, leakage as 45 nm) | | < {LIMIT_MW:.0f} mW |") if power else
+          f"**{power['total_28_mw']:.1f} mW** (dynamic x {DYN_28}, leakage as 45 nm) | | < {LIMIT_MW:.0f} mW |\n"
+          f"| Energy per token ({power['tokens']} tokens, {power['simulated_us']:.0f} us at {clock} ns) | "
+          f"{power['energy_45_uj_per_token']:.1f} uJ | **{power['energy_28_uj_per_token']:.1f} uJ** | | |") if power else
          f"| Power (rough: default activity; memory reads as an upper bound) | logic {s['power_45']['logic_w'] * 1e3 if pw else float('nan'):.0f} mW"
          f" + ROMs {rom_power * 1e3:.0f} mW + memory leakage {mem_leak:.1f} mW + memory reads ≤ {mem_dyn:.0f} mW | | | < 100 mW |",
          '', '| Block | Group | 45 nm (mm²) | 28 nm, ideal (mm²) | 28 nm, real gain (mm²) | Share | Power, 45 nm (mW) |',

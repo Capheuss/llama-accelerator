@@ -152,7 +152,7 @@ if [ -n "$SAIF" ]; then
 fi
 
 step "8. summary and area-by-block diagrams (45 nm, 28 nm scaled)"
-python3 "$here/summarize.py" "$design" "$OUT" "$HLS_PROJ" "$CLOCK"
+ASIC_TOKENS=$TOKENS python3 "$here/summarize.py" "$design" "$OUT" "$HLS_PROJ" "$CLOCK"
 if "$PY" -c 'import matplotlib' 2> /dev/null; then
     "$PY" "$here/area_breakdown.py" "$OUT/summary.json" "$PNG"
 else
