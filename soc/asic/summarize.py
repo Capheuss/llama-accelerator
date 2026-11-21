@@ -29,28 +29,29 @@ MEMORY_28_FROM_32 = (0.77, 0.85)  # (28/32)^2, and a half-node's real gain
 # (pattern on the instance's path below the top, block, group), first match wins; searched, not anchored:
 # HLS's instance names differ between designs only in their numbering
 BLOCKS = [
+    # groups are IP blocks: the GEMV core, the engine (its logic and its scratchpad), the ROM tables, the AXI interface
     (r'run_rows.*(mac_U0|expand_scales_U0|finish_U0)', 'GEMV datapath (MAC, scales, rounding)', 'GEMV core'),
     (r'run_rows', 'GEMV reader, writer and FIFOs', 'GEMV core'),
-    (r'attention', 'Attention', 'Engine logic'),
-    (r'rmsnorm', 'RMSNorm', 'Engine logic'),
-    (r'rope2', 'RoPE rotation', 'Engine logic'),
-    (r'SWIGLU', 'SwiGLU', 'Engine logic'),
-    (r'a16_from', 'A16 conversions', 'Engine logic'),
-    (r'write_record|read_record', 'KV cache records', 'Engine logic'),
-    (r'read_header', 'Model header checks', 'Engine logic'),
-    (r'soc_engine_job', 'Engine control, vectors and residuals', 'Engine logic'),
-    (r'gmem_m_axi', 'AXI master and top-level logic', 'Interfaces'),
-    (r'control_s_axi', 'Control registers (AXI-Lite)', 'Interfaces'),
+    (r'attention', 'Attention', 'Engine'),
+    (r'rmsnorm', 'RMSNorm', 'Engine'),
+    (r'rope2', 'RoPE rotation', 'Engine'),
+    (r'SWIGLU', 'SwiGLU', 'Engine'),
+    (r'a16_from', 'A16 conversions', 'Engine'),
+    (r'write_record|read_record', 'KV cache records', 'Engine'),
+    (r'read_header', 'Model header checks', 'Engine'),
+    (r'soc_engine_job', 'Engine control, vectors and residuals', 'Engine'),
+    (r'gmem_m_axi', 'AXI master and top-level logic', 'AXI interface'),
+    (r'control_s_axi', 'Control registers (AXI-Lite)', 'AXI interface'),
 ]
 # Genus flattens most of the AXI master's control into the top level once its RAM arrays are black boxes, so the
 # two are one block
-ROOT_BLOCK = ('AXI master and top-level logic', 'Interfaces')
+ROOT_BLOCK = ('AXI master and top-level logic', 'AXI interface')
 ROM_NAMES = {'ENG_ROPE': 'RoPE sine/cosine ROM', 'ENG_SIG': 'SwiGLU sigmoid ROM', 'ENG_EXP2': 'Attention exp2 ROM'}
 
 
 def memory_group(e):
     if e['owner'] == 'gmem_m_axi':
-        return 'AXI burst buffers', 'Scratchpad RAM'
+        return 'AXI burst buffers', 'AXI interface'
     if e['kind'] == 'ROM':
         for k, n in ROM_NAMES.items():
             if k in e['instance']:
@@ -58,10 +59,10 @@ def memory_group(e):
         return 'Small ROMs', 'ROM tables'
     i = e['instance']
     if 'act_v' in i or 'act_e' in i or 'cbuf' in i:
-        return 'GEMV activation and result buffers', 'Scratchpad RAM'
+        return 'GEMV activation and result buffers', 'GEMV core'
     if e['owner'].startswith('attention'):
-        return 'Attention buffers', 'Scratchpad RAM'
-    return 'Engine vectors and staging', 'Scratchpad RAM'
+        return 'Attention buffers', 'Engine'
+    return 'Engine vectors and staging', 'Engine'
 
 
 def parse_hier(path):

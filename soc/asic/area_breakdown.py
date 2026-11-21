@@ -4,11 +4,11 @@
   area_breakdown.py <summary.json> <out prefix>     writes <prefix>_45nm.png and <prefix>_28nm.png
 
 Each figure:
-- top: the whole split by group (GEMV core, engine logic, scratchpad RAM, ROM tables, interfaces) in one bar,
+- top: the whole split by IP block (GEMV core, engine, ROM tables, AXI interface) in one bar,
   with the MRD's area limit marked on the same scale;
 - left: the design as a square drawn to scale (its side length on two edges), every block a rectangle inside it
-  whose area is the block's: a squarified treemap (Bruls, Huizing, van Wijk 2000), each group's blocks kept
-  together in one region. Unequal squares cannot tile a square, so blocks are as close to square as the
+  whose area is the block's: each IP block's region placed by COLUMNS (the ROM tables under the engine, the AXI
+  interface over the GEMV core), its blocks in it as a squarified treemap (Bruls, Huizing, van Wijk 2000). Unequal squares cannot tile a square, so blocks are as close to square as the
   tiling allows; areas are exact. A block too small for its name carries a number;
 - right: the key, every block with its number, area and share, so no block depends on colour alone.
 
@@ -29,12 +29,16 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib import patheffects  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
-# Categorical slots 1-5, in fixed order (validated: CVD and normal-vision separation pass; slots 3 to 5 are
-# under 3:1 against the surface, and one pair is in the CVD floor band, so every block carries a text label or
-# number in ink and a 2 px surface gap, never colour alone).
-GROUPS = [('GEMV core', '#2a78d6'), ('Engine logic', '#eb6834'), ('Scratchpad RAM', '#1baf7a'), ('ROM tables', '#eda100'),
-          ('Interfaces', '#e87ba4')]
+# Groups are IP blocks, each its logic and its memories together: the GEMV core; the engine; its ROM tables, next to it
+# but apart; the AXI interface (the master and its burst buffers). Categorical slots 1-4, in fixed order (validated:
+# CVD and normal-vision separation pass; slots 3 and 4 are under 3:1 against the surface, so every block carries a
+# text label or number in ink and a 2 px surface gap, never colour alone). The treemap lays the groups out in this
+# order, so the ROM tables sit beside the engine.
+GROUPS = [('GEMV core', '#2a78d6'), ('Engine', '#eb6834'), ('ROM tables', '#1baf7a'), ('AXI interface', '#eda100')]
 COLOR = dict(GROUPS)
+# The floorplan's columns, left to right, each a stack of groups top to bottom: the engine with its ROM tables
+# beneath it, then the AXI interface over the GEMV core. Widths and heights follow area, so it stays to scale.
+COLUMNS = [['Engine', 'ROM tables'], ['AXI interface', 'GEMV core']]
 SURFACE, INK, INK2, GRID, LIMIT = '#fcfcfb', '#0b0b0b', '#52514e', '#c9c8c3', '#0b0b0b'
 
 
@@ -71,6 +75,25 @@ def squarify(values, x, y, w, h):
                 cx += v / rh
             y, h = y + rh, h - rh
     return rects
+
+
+def group_rects(areas, side):
+    """{group: (x, y, w, h)}: COLUMNS across the square, each column's groups stacked; any group not in COLUMNS goes
+    in a last column of its own."""
+    cols = [[g for g in c if areas.get(g, 0) > 0] for c in COLUMNS]
+    rest = [g for g in areas if areas[g] > 0 and not any(g in c for c in cols)]
+    cols = [c for c in cols + ([rest] if rest else []) if c]
+    total = sum(areas[g] for c in cols for g in c)
+    out, x = {}, 0.0
+    for c in cols:
+        w = side * sum(areas[g] for g in c) / total
+        y = side
+        for g in c:
+            h = side * side * areas[g] / total / w
+            y -= h
+            out[g] = (x, y, w, h)
+        x += w
+    return out
 
 
 def fits(ax, text, rect, pad=4):
@@ -140,8 +163,9 @@ def figure(s, node, out):
     plan.set_xlim(-m, L * 1.005)
     plan.set_ylim(-0.005 * L, L + m)
     plan.set_aspect('equal')
-    for (g, bs), gr in zip(groups, squarify([sum(b['a'] for b in bs) for _, bs in groups], 0, 0, side, side)):
-        for b, r in zip(bs, squarify([b['a'] for b in bs], *gr)):
+    grects = group_rects({g: sum(b['a'] for b in bs) for g, bs in groups}, side)
+    for g, bs in groups:
+        for b, r in zip(bs, squarify([b['a'] for b in bs], *grects[g])):
             plan.add_patch(Rectangle(r[:2], r[2], r[3], facecolor=COLOR[g], edgecolor=SURFACE, linewidth=2))
             cx, cy = r[0] + r[2] / 2, r[1] + r[3] / 2
             wrapped = '\n'.join(textwrap.wrap(f"{b['n']}  {b['name']}", 16))

@@ -37,7 +37,7 @@ scaling (ideal: logic x (28/45)², memories from CACTI's 32 nm x (28/32)²); det
 | **A16Q8** | 0.946 mm² | **0.369 mm²** | **75.7 mW** | 100.1 uJ | met, +0.27 ns |
 
 Both are within the MRD's 0.5 mm² and 100 mW. Power is Genus with the switching activity of real token jobs (#33),
-with clock gating; at 28 nm, scaled, about 42 and 44 mW. Scratchpad RAM is about 39% of each design's area.
+with clock gating; at 28 nm, scaled, about 42 and 44 mW. The engine (its logic and scratchpad) is about half of each design's area.
 
 | | 45 nm | 28 nm (ideal scaling) |
 | --- | --- | --- |
