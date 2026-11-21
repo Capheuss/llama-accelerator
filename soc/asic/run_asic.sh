@@ -92,14 +92,17 @@ fi
 # 4. activity (#33), first: logic synthesis reads its SAIF onto the elaborated design
 activity() {
     local C=$OUT/cosim S x
+    # forwarded to this log too, each line marked with its step (also in its own file)
+    echo "Starting co-simulation: $TOKENS tokens through the RTL ($OUT/cosim.log)..."
     ENG_DESIGN=$design ENG_MODEL=$MODEL ENG_RUN=$RUNDIR ENG_N=$TOKENS HLS_OUT=$C \
-        "$VITIS_HLS" -f "$repo/soc/hls/gemv_v3/engine/run_cosim.tcl" > "$OUT/cosim.log" 2>&1 || return 1
-    grep -q 'co-simulation finished: PASS' "$OUT/cosim.log" || return 1
+        "$VITIS_HLS" -f "$repo/soc/hls/gemv_v3/engine/run_cosim.tcl" 2>&1 | tee "$OUT/cosim.log" | sed -u 's/^/[cosim] /' || return 1
+    grep -q 'co-simulation finished: PASS' "$OUT/cosim.log" || { echo "run_asic: the co-simulation did not pass"; return 1; }
     S=$C/engine_cosim/solution1/sim/verilog
     # the co-simulation's own snapshot has no trace information, which a SAIF needs: elaborate another one
     x=$(grep -E 'bin/xelab ' "$S/run_xsim.sh" | head -1 | sed 's/ -s soc_gemv\s*$/ -s soc_gemv_dbg -debug typical/')
     case "$x" in *"-s soc_gemv_dbg -debug typical") ;; *) echo "run_asic: cannot rewrite $S/run_xsim.sh's xelab line"; return 1 ;; esac
-    (cd "$S" && eval "$x" && "$XSIM" --noieeewarnings soc_gemv_dbg -tclbatch "$here/saif.tcl") > "$OUT/saif.log" 2>&1 || return 1
+    echo "Starting SAIF capture in the co-simulation: a traced snapshot, then the same tokens ($OUT/saif.log)..."
+    (cd "$S" && eval "$x" && "$XSIM" --noieeewarnings soc_gemv_dbg -tclbatch "$here/saif.tcl") 2>&1 | tee "$OUT/saif.log" | sed -u 's/^/[saif] /' || return 1
     [ -s "$S/power.saif" ] && ln -sf "$S/power.saif" "$OUT/power.saif"
 }
 apid=
@@ -123,6 +126,7 @@ for rom in "$V"/*_ROM_*.v; do
     [ "$(grep -c . "${rom%.v}.dat" 2>/dev/null || echo 0)" -ge 1024 ] || continue  # small ROMs stay in the memory model
     mkdir -p "$OUT/roms/$m"
     python3 "$here/rom2case.py" "$rom" "$OUT/roms/$m/$m.v"
+    echo "Starting Genus on $m as logic ($OUT/roms/$m/run.log)..."
     (cd "$OUT/roms/$m" && G_ROM=$OUT/roms/$m/$m.v G_TOP=$m G_OUT=$OUT/roms/$m G_LIBDIR=$NG_DIR G_LIB=$NG_LIB \
         G_CLOCK_NS=$CLOCK "$GENUS" -no_gui -batch -files "$here/rom.tcl" > "$OUT/roms/$m/run.log" 2>&1) &
     pids="$pids $!"
@@ -140,8 +144,9 @@ if [ -n "$apid" ]; then
 fi
 
 step "7. Genus: logic, with clock gating$( [ -n "$SAIF" ] && echo ' and the SAIF (power)')"
+echo "Starting Genus logic synthesis ($OUT/logic/run.log)..."
 (cd "$OUT/logic" && G_VERILOG=$OUT/logic/verilog G_MEMS=$OUT/logic/memory_modules.txt G_OUT=$OUT/logic G_LIBDIR=$NG_DIR G_LIB=$NG_LIB \
-    G_CLOCK_NS=$CLOCK G_SAIF=$SAIF "$GENUS" -no_gui -batch -files "$here/syn.tcl" > "$OUT/logic/run.log" 2>&1) || true
+    G_CLOCK_NS=$CLOCK G_SAIF=$SAIF "$GENUS" -no_gui -batch -files "$here/syn.tcl" 2>&1) | tee "$OUT/logic/run.log" | sed -u 's/^/[genus] /' || true
 grep -q 'asic: done' "$OUT/logic/run.log" || { echo "run_asic: logic synthesis did not finish (see $OUT/logic/run.log)"; exit 1; }
 rc=0
 for p in $pids; do wait "$p" || rc=1; done
