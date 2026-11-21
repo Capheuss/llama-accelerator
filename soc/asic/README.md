@@ -44,14 +44,16 @@ run is safe.
 
 ## Results (2026-11-20, `summary_A16Q4.md`, `summary_A16Q8.md`)
 
-| Design | 45 nm | 28 nm, ideal scaling | 28 nm, a real node's gain | Timing, 4 ns |
-| --- | ---: | ---: | ---: | ---: |
-| A16Q4 (`f8491a311`'s HLS project) | 1.135 mm² | **0.443 mm²** | 0.533 mm² | +519 ps |
-| A16Q8 (`2f5c47fee`'s) | 1.140 mm² | **0.445 mm²** | 0.536 mm² | +429 ps |
+2 AXI reads in flight, clock gating, power over 2 real tokens of accel-lm-5M (SAIF: 99.99% of flip-flops annotated):
 
-Both fit the 0.5 mm² limit at ideal scaling. Scratchpad RAM is 44% of each, and the AXI read-data buffer (8
-outstanding reads x 256 beats, 266 Kbit) is the largest block. Power (rough, Genus's default activity): about
-200 mW of logic at 45 nm plus about 55 mW of ROMs and memories, an upper bound for #33 to replace.
+| Design | Area, 45 nm | **Area, 28 nm (ideal)** | Power, 45 nm | Power, 28 nm (scaled) | Energy per token, 45 / 28 nm | Timing, 4 ns |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A16Q4 (`fcbb82f52`'s HLS project, the committed bitstream's) | 0.943 mm² | **0.368 mm²** | **72.6 mW** | 42.2 mW | 58.1 / 33.8 uJ | +270 ps |
+| A16Q8 (this tree's HLS, 2 reads in flight; its committed bitstream has 8) | 0.946 mm² | **0.369 mm²** | **75.7 mW** | 43.5 mW | 100.1 / 57.6 uJ | +270 ps |
+
+Both fit the MRD's 0.5 mm² (at 28 nm) and 100 mW (at 45 nm already). Clock gating gates 76% of the flip-flops (594
+gates in A16Q4) and took its logic power from 123 to 52.5 mW and its area at 45 nm from 0.996 to 0.943 mm². Scratchpad
+RAM is about 39% of the area; the AXI burst buffers, at 2 reads in flight, 66 Kbit of read buffer.
 
 **What the numbers are.** Logic area is Genus's cell area (no placement; add a utilization factor for a placed
 area). Power is a rough number: Genus's default toggle rates for the logic, CACTI's leakage, and an upper

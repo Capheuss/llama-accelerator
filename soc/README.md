@@ -31,14 +31,13 @@ with CACTI, and scales to 28 nm; it draws each design as a square to scale with 
 Genus (NanGate45, 4 ns) and CACTI, 2026-11-20, [M] for the synthesis and the memory models, [E] for the 28 nm
 scaling (ideal: logic x (28/45)², memories from CACTI's 32 nm x (28/32)²); details in `asic/README.md`:
 
-| Design | 45 nm | 28 nm, ideal scaling | Timing at 250 MHz |
-| --- | ---: | ---: | ---: |
-| **A16Q4** | 1.135 mm² | **0.443 mm²**, within the 0.5 mm² limit | met, +0.52 ns |
-| **A16Q8** | 1.140 mm² | **0.445 mm²**, within the limit | met, +0.43 ns |
+| Design | Area, 45 nm | **Area, 28 nm (ideal)** | Power, 45 nm (real tokens) | Energy per token, 45 nm | Timing at 250 MHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **A16Q4** | 0.943 mm² | **0.368 mm²** | **72.6 mW** | 58.1 uJ | met, +0.27 ns |
+| **A16Q8** | 0.946 mm² | **0.369 mm²** | **75.7 mW** | 100.1 uJ | met, +0.27 ns |
 
-About 44% of each is scratchpad RAM, the AXI master's burst buffers the largest part of it (340 Kbit, 24% of
-the total). At a real node's density gain instead of ideal scaling (logic x 0.50, memories x 0.85), both are about
-0.53 mm².
+Both are within the MRD's 0.5 mm² and 100 mW. Power is Genus with the switching activity of real token jobs (#33),
+with clock gating; at 28 nm, scaled, about 42 and 44 mW. Scratchpad RAM is about 39% of each design's area.
 
 | | 45 nm | 28 nm (ideal scaling) |
 | --- | --- | --- |
