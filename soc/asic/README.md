@@ -55,6 +55,8 @@ Both fit the MRD's 0.5 mm² (at 28 nm) and 100 mW (at 45 nm already). Clock gati
 gates in A16Q4) and took its logic power from 123 to 52.5 mW and its area at 45 nm from 0.996 to 0.943 mm². By IP block (A16Q4, 28 nm): the engine 51%, the AXI interface 18% (its burst buffers, 66 Kbit of read buffer at 2 reads
 in flight), the GEMV core 16%, the ROM tables 16%.
 
+**What the area and power cover.** The accelerator only: its logic (Genus) and its on-chip memories (CACTI and the ROMs as logic). Not DDR: the model's weights, the KV cache and the logits live in the board's external LPDDR4, which the A53 shares; the driver's CMA buffers are an allocation of that memory, not hardware. So the area holds no DDR, and the power holds no DDR traffic (the weight stream's and the KV cache's reads and writes are DDR and bus energy, outside the accelerator's).
+
 **What the numbers are.** Logic area is Genus's cell area (no placement; add a utilization factor for a placed
 area). Power is a rough number: Genus's default toggle rates for the logic, CACTI's leakage, and an upper
 bound on memory read power (every memory read every cycle). #33 replaces it with switching activity from a

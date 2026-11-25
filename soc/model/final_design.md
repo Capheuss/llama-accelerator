@@ -47,6 +47,10 @@ vector a job; the engine for width 288, FFN 768, 6 heads, up to 6 layers, contex
 
 Energy per token: 58.1 uJ at 45 nm, 33.8 uJ at 28 nm (scaled).
 
+The area and power are the accelerator's alone: its logic and its on-chip memories. DDR is outside them: the weights, the
+KV cache and the logits live in the board's external LPDDR4 (the driver's CMA buffers are part of it), so no DDR area,
+and no DDR or bus energy for the weight stream and the KV cache's traffic.
+
 ## Area (#34)
 
 From `soc/asic/summary_A16Q4.md` and its diagrams; method in `soc/asic/README.md`.
