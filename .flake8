@@ -23,3 +23,5 @@ exclude =
 per-file-ignores =
     # Course-provided script, kept as distributed
     scripts/make_submission.py:NP100
+    # The ASIC flow's command-line tools: printing their report is their job
+    soc/asic/*.py:NP100

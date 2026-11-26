@@ -91,7 +91,8 @@ On LRC, against the kernel in C simulation (about 20 s):
 make -C soc/tests/accel check VECTORS=/misc/scratch/$USER/soc-vectors
 make -C soc/tests/accel check CORE=A16Q4 GEMV=$PWD/soc/hls/gemv_v3/A16Q4 \
      VECTORS=$PWD/soc/golden/vectors-a16/accel-lm-5M-QAT-Q4_0/hellaswag/dec0      # the A16Q4 kernel in C simulation
-make -C soc/tests/accel check CORE=A16Q8 VECTORS=...                           # no kernel yet: golden model as the device
+make -C soc/tests/accel check CORE=A16Q8 GEMV=$PWD/soc/hls/gemv_v3/A16Q8 \
+     VECTORS=$PWD/soc/golden/vectors-a16/accel-lm-5M-Q8_0/hellaswag/dec0          # the A16Q8 kernel in C simulation
 ```
 
 Exact mode, host [M, 2026-11-18, `logs/accel-exact-mode-*.log`, `logs/accel-a16-vectors-*.log`]:

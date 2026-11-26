@@ -37,8 +37,9 @@
 /soc/sw/cma_alloc_test.py       # #64 @Capheuss one-shot CMA allocation sizes on the board (PLAN.md 5.4)
 /soc/sim/                      # #13 @vinle0 HAL test in QEMU + SystemC (Lab 3 flow, stand-in model)
 /soc/hls/gemv_v2/               # #75 @Capheuss GEMV v2: v1's core with coalesced writes, 250 MHz on HP1
-/soc/hls/gemv_v3/               # #81 @Capheuss GEMV v3 cores, one directory per design (A16Q4; A16Q8 or A8Q8 later)
+/soc/hls/gemv_v3/               # #81 @Capheuss GEMV v3 cores (A16Q4, A16Q8) and the shared whole-model engine
 /soc/driver/                    # #64 @Capheuss soc_accel.ko: CMA weight buffer and register window
+/soc/asic/                      # #27 #33 @Capheuss ASIC estimate: Genus (NanGate45), CACTI, area-by-block figures
 /soc/hls/gemv/                  # #12 @AayushMerchant GEMV accelerator in Vitis HLS and its testbench
 /soc/hls/ddr_reader/            # #16 @Capheuss DDR read bandwidth test IP and its testbench
 /soc/model/ddr_bandwidth.csv    # #16 @Capheuss measured PL and CPU read bandwidth

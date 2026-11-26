@@ -476,7 +476,7 @@ uint32_t soc_gemv(soc_beat_t * mem,
                   uint32_t w_addr, uint32_t act_addr, uint32_t res_addr,
                   uint32_t ct_addr, uint32_t ct_len, uint32_t flags, uint32_t vecs,
                   uint32_t * hw_version, uint32_t * hw_caps) {
-#pragma HLS INTERFACE mode = m_axi port = mem offset = off bundle = gmem depth = SOC_GEMV_COSIM_BEATS max_read_burst_length = 256 max_write_burst_length = 256 num_read_outstanding = 8 num_write_outstanding = 8
+#pragma HLS INTERFACE mode = m_axi port = mem offset = off bundle = gmem depth = SOC_GEMV_COSIM_BEATS max_read_burst_length = 256 max_write_burst_length = 256 num_read_outstanding = SOC_GEMV_RD_OUTSTANDING num_write_outstanding = 8
 #pragma HLS INTERFACE mode = s_axilite port = rows
 #pragma HLS INTERFACE mode = s_axilite port = cols
 #pragma HLS INTERFACE mode = s_axilite port = w_addr
