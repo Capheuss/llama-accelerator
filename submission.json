@@ -7,8 +7,8 @@
     "hwh_sha256": "6826773f1e4801f9861f9c93405bcfb13dcdc02383af7b1c95e42946dce7b79b"
   },
   "model": {
-    "url": "https://huggingface.co/PLACEHOLDER-issue-112/resolve/pinned-commit/tiny-lm-8M-ft-Q4_0.gguf",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/ecc6eaedce3178a4564840fd3a5e87ef7bbf5da6/tiny-lm-8M-ft-Q4_0.gguf",
+    "sha256": "1387254ca7a3e88608c6b0d6993c0467909ba44bfcec9ac283e29f8dc6da6155"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",
