@@ -39,8 +39,10 @@ jobs:
           key: ccache-hal-host-${{ github.sha }}
           restore-keys: ccache-hal-host-
       - name: Build
+        # GGML_NATIVE=OFF: -march=native objects restored from ccache would carry the instructions of whichever
+        # runner built them (ccache keys on the flag, not the CPU), and crash with SIGILL on a runner without them
         run: |
-          cmake -B build -DGGML_SOC_ACCEL=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
+          cmake -B build -DGGML_SOC_ACCEL=ON -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
             -DLLAMA_CURL=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --target test-soc-accel -j"$(nproc)"
       - name: Build llama-server with the default UI options (what the grader builds)
