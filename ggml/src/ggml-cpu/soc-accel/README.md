@@ -2,7 +2,7 @@
 
 `GGML_SOC_ACCEL` defaults to ON. At CPU initialization the HAL opens `/dev/soc_accel`, checks driver UAPI version 2, maps the register window, waits at most two seconds for idle, and runs the zero-row probe. The grader must load a bitstream containing the accelerator before exposing this device: a read of an unconfigured PL address can stall the AXI bus.
 
-`SOC_ACCEL=off|on|validate` selects CPU execution, acceleration, or acceleration with CPU comparison. `SOC_ACCEL_BACKEND=device|model` defaults to `device`; `model` packs accelerator records and runs the golden hardware arithmetic in software. Golden arithmetic is compiled with FP contraction disabled. Validation uses the element-magnitude error bound in INTERFACE.md section 8, including cancellation-heavy outputs, rather than a fixed relative tolerance. `SOC_ACCEL_STRICT=1` aborts on unavailable hardware or failed operations. Without strict mode, a missing device logs once and uses the CPU. A hardware error or timeout disables subsequent submissions; the HAL recomputes the affected output on the CPU.
+`SOC_ACCEL=off|on|validate` selects CPU execution, acceleration, or acceleration with CPU comparison. `SOC_ACCEL_BACKEND=device|model` defaults to `device`; `model` packs accelerator records and runs the golden hardware arithmetic in software. Golden arithmetic is compiled with FP contraction disabled. Validation uses the element-magnitude error bound in INTERFACE.md section 8, including cancellation-heavy outputs, rather than a fixed relative tolerance. `SOC_ACCEL_STRICT=1` aborts on unavailable hardware or failed operations. Without strict mode, a missing device logs once and uses the CPU. A hardware error or timeout disables subsequent submissions; the HAL recomputes the affected output on the CPU. `SOC_ACCEL_TIMERS=1` (device backend) times each phase of a device call (NaN scan, weight lookup, activation pack and copy, register writes, polling, result `DC CIVAC`, result copy) with the A53 counter and prints the totals and the mean per device job at exit; it is off by default.
 
 Before graph execution, the HAL gathers constant two-dimensional Q8_0 matmul weights, deduplicates data pointers, and sorts by accelerator record size, largest first. It packs scales, zero padding, and values once into driver DMA buffers. Allocations start at 128 MiB (256 MiB for large matrices), halve on failure down to 4 MiB, and split matrices at whole rows. The 2 MiB I/O allocation precedes weight allocations. `SOC_ACCEL_ARENA_MB` limits weight capacity for partial-offload tests; tensors that cannot fit use the CPU.
 
@@ -14,6 +14,22 @@ Exit diagnostics report successful output vectors/rows, CPU fallback counts, dev
 
 The separate `soc/sw/pinned_mem` huge-page helper always excludes CMA. It discovers the single CMA range from debugfs or the kernel log, or accepts `SOC_PM_CMA=BASE:MB`. Unknown or ambiguous ranges refuse physical huge-page allocation. Refused pages stay mapped until replacement allocation ends, then are released. This helper is a contingency tool; the normal HAL uses driver buffers, and absence of the driver selects CPU execution.
 
+## v3: the whole-model engine (#31)
+
+At start-up the probe reads `HW_VERSION` before `HW_CAPS`, whose bits mean different things on each interface. Version 1.x is v2, run as above. Version 2.0 is v3 (INTERFACE.md section 11): the design code in bits 7:5 (A16Q4, A16Q8 or A8Q8) and the ENGINE bit select the token job. Any other identity runs on the CPU and says why once. A v3 core takes no v2 GEMV jobs, so on v3 the `mul_mat` hook falls back to the CPU, counted as `not_packed`. Standalone v3 GEMV jobs are not implemented yet.
+
+On a core with the engine, a `llama_context` whose model is exactly the engine's runs in engine mode. The model must be Llama, 288 wide, FFN 768, 6 heads of 48, at most 6 layers, RMSNorm eps 1e-5 and RoPE base 10000. Every matrix must be in the design's format (Q4_0 on A16Q4, Q8_0 otherwise), with an untied `output.weight` and a vocabulary of at most 4,096. The context must be a causal LM with at most 512 positions per sequence. The log says which context took the engine, or why none did. In engine mode:
+
+- **At load:** the HAL builds the model image (INTERFACE.md 11.6) from llama.cpp's loaded tensors, with the golden `soc_eng_model_from_gguf` and `soc_eng_build_image`. It allocates the image, the KV cache and a cacheable logits buffer as driver buffers.
+- **Per token:** `llama_decode` skips the graph and runs one token job. The job writes the registers, sets `AP_START`, then spins without sleeping or I/O, checks `AP_RETURN`, runs `DC CIVAC` over the logits, and converts the X32 logits with `soc_v3_logit_to_f32` (one rounding) straight into llama.cpp's logits array. Prompt tokens with no output skip the read-back.
+- **No CPU fallback:** the context's own KV cache is never filled, so the CPU cannot take over. A failed job returns an error from `llama_decode`. This includes llama-server's context shift: when a slot fills its 512 positions, the server removes and shifts positions, the shifted tokens are unknown, and that request ends with `llama_decode` returning -3.
+- **One engine context per process:** the first context to take the engine keeps it until exit. A second `llama_context` in the same process (llama-bench's repeated runs, or an app that recreates its context) runs on the CPU and logs "the engine already serves another context".
+- **One KV cache, many slots:** the engine holds one KV cache, while llama-server has several slots. So the HAL records each sequence's tokens. When a token comes for a sequence other than the one cached, the HAL keeps the positions the two share, replays the rest (one job each, no read-back), then runs the token.
+- **Sequence edits:** `llama_memory_seq_rm`, `seq_cp`, `seq_keep`, `seq_add`, `seq_div` and `clear` update those records. A saved sequence state (llama-server's prompt cache) carries its tokens, so a restore replays them.
+- **Unknown tokens:** anything the HAL cannot know, such as a shifted sequence, a partial copy or a whole-context state load, is refused at the next token that needs it. It never yields wrong logits.
+
+`SOC_ACCEL_BACKEND=model` runs the same path with the golden `soc_eng_forward` on the same image, so the engine runs on LRC before any board time. The design comes from the model's format. `SOC_ACCEL=validate` also runs the graph and compares each output token's logits. A token counts as bad when the relative RMS between the two exceeds 0.1: against exact, ggml's logits are off by 2.8e-2 to 2.9e-2 and the engine's by 1.7e-4, and broken engines start at 0.19 (`soc/hls/gemv_v3/engine/README.md`). The engine's logits are the ones used. Each bad token gets one line with its sequence, position, relative RMS, the CPU logits' RMS, the largest difference, and each side's top token with its margin. Top-1 disagreements are counted separately: the engine is the more exact side, so they are near-ties that the CPU's error flips. `SOC_ACCEL_TIMERS=1` adds the token job's rows (register writes, poll, logit `DC CIVAC`, conversion, total), as means per token job. At exit the HAL prints the token jobs, replays and replayed tokens, and in validate mode the validated and bad tokens.
+
 ## Host verification
 
 Build `test-soc-accel`, `test-soc-driver`, `test-soc-driver-init`, `llama-cli` and `llama-server` with `GGML_SOC_ACCEL=ON`. Set `GGML_LLAMAFILE=OFF` and `GGML_CPU_TILED_MM=0` when testing the HAL on x86, so optimized host kernels do not bypass it.
@@ -22,6 +38,8 @@ Build `test-soc-accel`, `test-soc-driver`, `test-soc-driver-init`, `llama-cli` a
 SOC_ACCEL_BACKEND=model GGML_CPU_TILED_MM=0 <build>/bin/test-soc-accel
 <build>/bin/test-soc-driver <tinystories-q8.gguf> <qwen-q8.gguf>
 <build>/bin/test-soc-driver-init
+<build>/bin/test-soc-engine
+SOC_ACCEL_BACKEND=model SOC_ACCEL=validate <build>/bin/llama-cli -m <accel-lm-5M-QAT-Q4_0.gguf> -n 48 --temp 0 -st -p "..."
 make -C soc/sw check BIN=<scratch>/pinned-tests
 EXPECT_ACCEL=0 SOC_ACCEL_BACKEND=device soc/tests/hal_transcript_test.sh <build>/bin/llama-cli <tinystories-q8.gguf> 8
 ```

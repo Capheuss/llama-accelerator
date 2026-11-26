@@ -1,0 +1,14 @@
+name:        llama_accel_v3_A16Q4_ro2
+built:       2026-11-21T01:49:16Z on koopa.ece.utexas.edu, Vivado 2022.2
+commit:      fcbb82f529bf95eea178078c895dda9809deb757
+ip:          ece382m:soc:soc_gemv:3.0
+ip_repo:     /misc/scratch/crodolph/soc-design/hls-gemv-v3-A16Q4-ro2/soc_gemv/solution1/impl/ip
+hls_clock:   4 ns (clk_period in the IP's component.xml)
+pl_clk0:     requested 250 MHz, actual 250.000000 MHz
+register:    0xA0000000, 64K
+masters:     m_axi_gmem -> S_AXI_HP1_FPD (direct, no SmartConnect)
+timing:      WNS 0.058119 ns, WHS 0.009634 ns, TPWS 0.000000 ns: met
+bit sha256:  bb17ce77270ab35d6def4114f9b8e05b29788fa237053963b0a290abf64b390b
+hwh sha256:  6826773f1e4801f9861f9c93405bcfb13dcdc02383af7b1c95e42946dce7b79b
+committed:   as llama_accel_v3_A16Q4 (#27): built as llama_accel_v3_A16Q4_ro2 with HLS_CFLAGS=-DSOC_GEMV_RD_OUTSTANDING=2, the
+             same source as the later default of 2; board-tested in MRD mode, 2026-11-20 (logs/board-A16Q4-ro/)

@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "bitstream": {
-    "bitstream_path": "soc/overlay/llama_accel_v2.bit",
-    "bitstream_sha256": "4c44d31e03e6809d5205067a5d71db4dea07e566d95ce0f2fa8eea53dcabb0f8",
-    "hwh_path": "soc/overlay/llama_accel_v2.hwh",
-    "hwh_sha256": "fdcd9b27b17560fad0a157adc65d46e60a11b64a5d9184aaba037ab2ee88163b"
+    "bitstream_path": "soc/overlay/llama_accel_v3_A16Q4.bit",
+    "bitstream_sha256": "bb17ce77270ab35d6def4114f9b8e05b29788fa237053963b0a290abf64b390b",
+    "hwh_path": "soc/overlay/llama_accel_v3_A16Q4.hwh",
+    "hwh_sha256": "6826773f1e4801f9861f9c93405bcfb13dcdc02383af7b1c95e42946dce7b79b"
   },
   "model": {
-    "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/39e865036e9c46f4fd427db69d32d87e21e321e8/tiny-lm-8M-ft-Q8_0.gguf",
-    "sha256": "ac0e48a60ae9bf4a8a9f27333d140a37612411be5e0293b334e175353c38c470"
+    "url": "https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/ecc6eaedce3178a4564840fd3a5e87ef7bbf5da6/tiny-lm-8M-ft-Q4_0.gguf",
+    "sha256": "1387254ca7a3e88608c6b0d6993c0467909ba44bfcec9ac283e29f8dc6da6155"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",
