@@ -1,15 +1,14 @@
-# The final design: A16Q4 (#36, #34)
+# The final design: A16Q4 (#36, #34, #37)
 
 The record #37, #27/#33/#34 and the presentation (#40) work from. The final design is the **v3 A16Q4 core with the
 whole-model engine**, 2 AXI reads in flight, running a Q4_0 model through #31's HAL. **The report discusses this
 design**, and its speed and accuracy can be quoted with either model it has run: tiny-lm-8M or accel-lm-5M (both
 below). The area and power are the design's.
 
-It is board-tested and **not yet submitted** (the graded best point is still iteration 5, `5fc07754`: v2 with tiny-lm-8M
-fine-tuned Q8_0, 61.36 tok/s, 32.4). **The submission will run tiny-lm-8M in pure Q4_0** (a team decision, #112):
-`submission.json` names this bitstream and the driver, and its model is a placeholder until #112 publishes that model
-(`scripts/check_submission.py` fails on it until then, by design). It also needs #31's HAL (PR #111) merged with it:
-without that HAL a v3 bitstream is absent to llama.cpp and every token runs on the CPU. The graded run is #37's.
+**Graded (#37): 295.82 tok/s, score 30.3**, iteration 7, master `9e899239` (tag `final-a16q4`), with tiny-lm-8M
+fine-tuned in pure Q4_0 (#112), [`results/group-2/9e89923925ac.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/9e89923925ac.json). It is on the class Pareto front and the fastest passing run of any team;
+our iteration 5 (v2, tiny-lm-8M fine-tuned Q8_0, 32.4 at 61.36 tok/s) is the next point on it. The board run of the
+exact files beforehand (#116) gave 296.34 tok/s and 30.3: within 0.2%, the same score.
 
 ## Files
 
@@ -18,7 +17,7 @@ without that HAL a v3 bitstream is absent to llama.cpp and every token runs on t
 | Bitstream | `soc/overlay/llama_accel_v3_A16Q4.bit` (built from `fcbb82f52` with 2 reads in flight, the source of the default since; `.build.txt` says how) | `bb17ce77270ab35d6def4114f9b8e05b29788fa237053963b0a290abf64b390b` |
 | Hardware handoff | `soc/overlay/llama_accel_v3_A16Q4.hwh` | `6826773f1e4801f9861f9c93405bcfb13dcdc02383af7b1c95e42946dce7b79b` |
 | Kernel module, overlay | `soc/driver/soc_accel.ko`, `soc_accel.dtbo` | `483609d2…`, `19ffaa85…` |
-| Model, submission | tiny-lm-8M fine-tuned, pure Q4_0: #112 publishes it (until then a test file, `feffe9cf…`, below) | |
+| Model, submission | tiny-lm-8M fine-tuned, pure Q4_0, [Tractorman/tiny-lm-8M-Q8_0-GGUF @ `ecc6eaed`](https://huggingface.co/Tractorman/tiny-lm-8M-Q8_0-GGUF/resolve/ecc6eaedce3178a4564840fd3a5e87ef7bbf5da6/tiny-lm-8M-ft-Q4_0.gguf) (#112) | `1387254ca7a3e88608c6b0d6993c0467909ba44bfcec9ac283e29f8dc6da6155` |
 | Model, also run | accel-lm-5M QAT Q4_0, [Tractorman/accel-lm-5M-GGUF @ `38c65162`](https://huggingface.co/Tractorman/accel-lm-5M-GGUF/resolve/38c6516275b172e590e665e9f44d53620a8126e8/accel-lm-5M-QAT-Q4_0.gguf) (`soc/model/models.md`) | `9b2651c3749a68b75a7eaf576335e068fb9003cac18938fc4082fd55df870ee1` |
 | HAL | #31, PR #111 (`issue-31-engine`, `ed2f19607`): the engine's token job from llama.cpp | |
 
@@ -37,13 +36,14 @@ vector a job; the engine for width 288, FFN 768, 6 heads, up to 6 layers, contex
 | On-board standalone (`accel_test`, MRD) | 1,089 GEMV jobs and 234 tokens bit exact; 3.75 GB/s; 853 us for the fastest token (`logs/board-A16Q4-ro/`) |
 | HAL host tests, validate mode | PR #111: host tests pass; validate 0 bad tokens on the test Q4_0 tiny-lm-8M with this bitstream (`logs/board-A16Q4-ro/`) |
 | Benchmark, MRD (`benchmark.py`) | every model in the table below |
-| Graded run | not yet: the submission is staged |
+| Graded run | **295.82 tok/s, 30.3**, passed (`results/group-2/9e89923925ac.json`); the board run of the exact files 296.34, 30.3 (#116) |
 
 ## Every model we have run on our designs [M, board, MRD mode]
 
 | Design (bitstream) | Model | Engine, time per token (fastest) | `benchmark.py` decode tok/s | Score | Source |
 | --- | --- | ---: | ---: | ---: | --- |
-| **A16Q4**, 2 reads (`bb17ce77`, the final design) | tiny-lm-8M fine-tuned Q4_0, test file (`feffe9cf…`; #112 makes the real one) | 1,461 us | **283.0** | **30.7** | `logs/board-A16Q4-ro/` |
+| **A16Q4**, 2 reads (`bb17ce77`, the final design) | tiny-lm-8M fine-tuned Q4_0 (`1387254c…`, the submission) | 1.46 ms | **295.82 (graded)**; 296.34 on the board | **30.3** | `results/group-2/9e89923925ac.json`, #116 |
+| A16Q4, 2 reads (`bb17ce77`) | tiny-lm-8M fine-tuned Q4_0, an earlier test file (`feffe9cf…`) | 1,461 us | 283.0 | 30.7 | `logs/board-A16Q4-ro/` |
 | A16Q4, 4 / 8 reads | the same | 1,461 / 1,461 us | 289.3 / 288.5 | 30.7 | `logs/board-A16Q4-ro/` |
 | **A16Q4**, 8 reads (`e9299f5c`) | accel-lm-5M QAT Q4_0 | 852 us | **403** (405.3, 403.1, 400.0) | **100.0** | PR #111 |
 | A16Q4, 2 reads (`bb17ce77`) | accel-lm-5M QAT Q4_0 | 853 us | (same engine time as 8 reads) | | `logs/board-A16Q4-ro/` |
@@ -58,8 +58,8 @@ Every engine run above is bit exact with the golden engine in every logit and KV
 
 | Metric | Target | A16Q4 | Measurement or estimate | Method | Margin |
 | --- | --- | --- | --- | --- | --- |
-| Decode speed | ≥ 0.5 tok/s | **283 tok/s** with tiny-lm-8M Q4_0 (the submission's model; test file); 403 with accel-lm-5M | measurement (board, MRD mode; not yet graded) | `benchmark.py` in MRD mode, PR #111's HAL | over 500x |
-| Accuracy | > 20.0 | **30.7** with tiny-lm-8M Q4_0 (test file); 100.0 with accel-lm-5M | measurement (board; not yet graded) | the course benchmark's score | +10.7 |
+| Decode speed | ≥ 0.5 tok/s | **295.82 tok/s** with tiny-lm-8M Q4_0 (graded); 403 with accel-lm-5M (board) | measurement (graded) | the course autograder, MRD mode | about 590x |
+| Accuracy | > 20.0 | **30.3** with tiny-lm-8M Q4_0 (graded); 100.0 with accel-lm-5M (board) | measurement (graded) | the course benchmark's score | +10.3 |
 | Accelerator area | ≤ 0.5 mm² | **0.368 mm²** at 28 nm (0.943 mm² at 45 nm) | estimate | Genus on NanGate45 (FreePDK45), CACTI for the memories, 28 nm by ideal scaling (`soc/asic/`) | 26% under |
 | Additional power | < 100 mW | **72.6 mW** at 45 nm (42.2 mW at 28 nm, scaled) | estimate | Genus with the switching activity of real tokens (SAIF, 99.99% of flip-flops) and clock gating; CACTI energies x access counts for the memories | 27% under at 45 nm |
 
