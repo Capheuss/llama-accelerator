@@ -656,8 +656,14 @@ absent, and the v2 HAL treats every v3 bitstream as absent (its version check fa
 
 A job outside them returns the codes of section 7; software keeps such matrices on the CPU. A model
 outside the engine's shape (width 288, FFN 768, 6 heads of 48, context 512, RoPE base 10,000, Llama with
-RMSNorm, SwiGLU, no biases, every matrix one format) means rebuilding the cores; #26 lists which model
-changes are free.
+RMSNorm, RMSNorm epsilon 1e-5, SwiGLU, no biases, every matrix one format) means rebuilding the cores; #26
+lists which model changes are free.
+
+The model image carries only the engine's constants: `soc_eng_build_image` always writes epsilon 1e-5 and the
+engine always uses RoPE base 10,000, and `soc_eng_model_from_gguf` reads only the tensors. So a GGUF with the
+right shapes but another `rms_norm_eps` or RoPE base would build a valid image that `accel_test` calls bit exact
+while llama.cpp computes something else. **The HAL must check those GGUF keys at load** (#31's does:
+`soc_engine_attach` requires `f_norm_rms_eps == 1e-5` and `rope_freq_base == 10000`).
 
 ### 11.3 Records
 
@@ -711,7 +717,7 @@ The engine reads only it and the KV cache. At its base, `soc_v3_model_header` (5
 | `layers` | 1 .. 6 |
 | `dim`, `ffn`, `heads`, `head`, `ctx` | 288, 768, 6, 48, 512: must equal the core's |
 | `vocab` | 1 .. 4,096: the rows of `embd` and `wout` |
-| `eps_u38` | the RMSNorm epsilon in units of 2^-38, rounded (2,748,779 for 1e-5) |
+| `eps_u38` | the RMSNorm epsilon in units of 2^-38, rounded: **must be 2,748,779 (1e-5)**; the engine and `soc_eng_parse_image` reject any other value with `ERR_MODEL` |
 | `image_bytes` | the whole image, header included |
 | `embd`, `out_norm`, `wout` | offsets from the base: the embedding (`vocab` weight records of `dim` columns), the output norm weights, the output matrix (`vocab` records) |
 | `layer[l][k]` | per layer, offsets of: `attn_norm`, `ffn_norm` (norm weights), `wq`, `wk`, `wv`, `wo` (`dim` records of `dim`), `wgate`, `wup` (`ffn` records of `dim`), `wdown` (`dim` records of `ffn`); unused layers 0 |
