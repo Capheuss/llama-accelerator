@@ -30,8 +30,9 @@ foreach g {gemv_q8_0 gemv_exact engine model_gguf} {
 }
 exec gcc -std=c11 -O2 -ffp-contract=off -I$golden [file join $engine gen_tables.c] {*}[lrange $objs 0 2] -lm -o [file join $out gen_tables]
 exec [file join $out gen_tables] [file join $out engine_tables.h]
-# 512 K beats (8 MB): the testbench's memory holds the image, the KV cache and the logits (about 7 MB)
-set inc "-ffp-contract=off -DSOC_GEMV_COSIM_BEATS=524288 -I$core -I$engine -I$out -I$golden"
+# 1 M beats (16 MB): the testbench's memory holds the image, the KV cache and the logits (about 7 MB with
+# A16Q4, 9.5 MB with A16Q8: 512 K beats once cut the Q8 logits off, so every logit read wrong)
+set inc "-ffp-contract=off -DSOC_GEMV_COSIM_BEATS=1048576 -I$core -I$engine -I$out -I$golden"
 open_project -reset engine_cosim
 set_top soc_gemv
 add_files [file join $core soc_gemv.cpp] -cflags $inc

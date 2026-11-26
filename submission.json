@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "bitstream": {
-    "bitstream_path": "soc/overlay/llama_accel_v2.bit",
-    "bitstream_sha256": "4c44d31e03e6809d5205067a5d71db4dea07e566d95ce0f2fa8eea53dcabb0f8",
-    "hwh_path": "soc/overlay/llama_accel_v2.hwh",
-    "hwh_sha256": "fdcd9b27b17560fad0a157adc65d46e60a11b64a5d9184aaba037ab2ee88163b"
+    "bitstream_path": "soc/overlay/llama_accel_v3_A16Q4.bit",
+    "bitstream_sha256": "bb17ce77270ab35d6def4114f9b8e05b29788fa237053963b0a290abf64b390b",
+    "hwh_path": "soc/overlay/llama_accel_v3_A16Q4.hwh",
+    "hwh_sha256": "6826773f1e4801f9861f9c93405bcfb13dcdc02383af7b1c95e42946dce7b79b"
   },
   "model": {
-    "url": "https://huggingface.co/Tractorman/accel-lm-5M-GGUF/resolve/0b6c7f172654cdaa18da320b9eb85c4ce87160b9/accel-lm-5M-Q8_0.gguf",
-    "sha256": "dc51fc13441264b42d4aa1e4d921b3c2dd3c51e4c0af734df97c5fe051d9409e"
+    "url": "https://huggingface.co/PLACEHOLDER-issue-112/resolve/pinned-commit/tiny-lm-8M-ft-Q4_0.gguf",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",

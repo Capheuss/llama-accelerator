@@ -92,7 +92,10 @@ int main(int argc, char ** argv) {
     const uint32_t IMG = 0x1000, KV = (uint32_t) ((IMG + isz + 4095) & ~(size_t) 4095);
     const uint32_t LOG = (uint32_t) ((KV + SOC_V3_KV_BYTES + 4095) & ~(uint64_t) 4095);
     std::vector<uint8_t>    image(isz);
-    std::vector<soc_beat_t> mem((LOG + SOC_V3_LOGITS_BYTES) / 16 + 16);
+    /* at least the m_axi depth: co-simulation's wrapper copies SOC_GEMV_COSIM_BEATS beats in and out of it (a
+     * smaller vector, as accel-lm-5M Q4_0's 431,376 beats against 1 M, made it read past the end and crash) */
+    const size_t            need = (LOG + SOC_V3_LOGITS_BYTES) / 16 + 16;
+    std::vector<soc_beat_t> mem(need > (size_t) SOC_GEMV_COSIM_BEATS ? need : (size_t) SOC_GEMV_COSIM_BEATS);
     uint32_t                vocab = 0;
     check(soc_eng_build_image(&M, core_design(), SOC_V3_VOCAB, image.data(), isz) == isz &&
               soc_eng_parse_image(image.data(), isz, core_design(), &MI, &vocab) == SOC_ACCEL_OK,

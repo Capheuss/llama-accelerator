@@ -321,6 +321,13 @@ only summarises them, and where the two disagree the spec wins.
   231 to spare. On the board: Q4_0 weights at 3.78 GB/s on large matrices (3.31 to 3.64 on accel-lm-5M's,
   per-job start-up); a token through the engine takes 852 us + about 1.0 us x position, about 1,150
   tokens/s from the engine alone. The ASIC area estimate is #34's, for the design chosen.
+- **v3 A16Q8 (#81, `soc/hls/gemv_v3/A16Q8/`, the same engine), measured [M, 2026-11-19]:** Q8_0 x A16, exact
+  fixed point; A16, not A8, since its 16 int8 x int16 products a cycle are 16 DSPs. Committed bitstream
+  `llama_accel_v3_A16Q8` from `2f5c47fee`, 250 MHz on HP1: **34,591 LUTs (49.0%), 26,881 registers, 143 DSPs
+  (39.7%), 52.5 BRAM tiles (24.3%)**, WNS +0.026 ns, WHS +0.017 ns. **96 DSPs freed against v2's 239**; it
+  fits the ZU3EG's 360 with 217 to spare. On the board: 3.79 GB/s on 4,096 x 768; a token through the engine
+  with accel-lm-5M Q8_0 takes 1,396 us + 1.0 us x position, about 690 tokens/s (A16Q4 with the QAT Q4_0
+  model: 852 us, about 1,150).
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
   ggml's CPU path it matches within the bound of spec section 8, `2 x (nb + 6) x 2^-24 x S`.

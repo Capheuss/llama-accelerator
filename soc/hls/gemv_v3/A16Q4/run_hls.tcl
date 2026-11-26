@@ -7,6 +7,7 @@
 #   HLS_CLOCK_NS  clock period, ns               (default 4: 250 MHz, as v2)
 #   HLS_OUT       project directory              (default /misc/scratch/$USER/soc-design/hls-gemv-v3-A16Q4)
 #   HLS_STEPS     any of csim csynth cosim export (default all four)
+#   HLS_CFLAGS    extra compiler flags for the design and testbench, e.g. -DSOC_GEMV_RD_OUTSTANDING=4 (soc_gemv.h)
 #   HLS_EXPORT_FLOW  syn or impl: export also runs Vivado out-of-context synthesis (or implementation) on
 #                 the IP, for real LUT, DSP and timing numbers (report in the project's impl/ directory)
 #   HLS_VECTORS   directory searched for Q4_0 x A16 vector files for C simulation (soc/golden/vectors-a16/)
@@ -52,7 +53,7 @@ set golden_obj [join $golden_objs " "]
 # The engine's ROM tables, from the golden model (engine/gen_tables.c), into the project directory.
 exec gcc -std=c11 -O2 -ffp-contract=off -I$golden [file join $engine gen_tables.c] {*}$golden_objs -lm -o [file join $out gen_tables]
 exec [file join $out gen_tables] [file join $out engine_tables.h]
-set inc "-ffp-contract=off -I$src -I$engine -I$out -I$golden"
+set inc "-ffp-contract=off -I$src -I$engine -I$out -I$golden [env_or HLS_CFLAGS {}]"
 add_files [file join $src soc_gemv.cpp] -cflags $inc
 add_files [file join $engine engine.cpp] -cflags $inc
 add_files -tb [file join $src tb_soc_gemv.cpp] -cflags $inc
