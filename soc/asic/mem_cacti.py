@@ -21,7 +21,14 @@ area x [eta x ratio + (1 - eta)], a low and a high ratio), and as logic (rom.tcl
 Power: leakage (subthreshold plus gate) and the dynamic read energy at one access per cycle at CLOCK_MHZ
 for every instance, an upper bound on dynamic power (most of them are idle most of a token).
 """
-import glob, json, math, os, re, shutil, subprocess, sys
+import glob
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+from typing import Any
 
 SMALL_BITS = 1024
 CLOCK_MHZ = 250.0
@@ -122,6 +129,7 @@ def main():
         rows += json.load(open(extra))
     total_bits = sum(r['words'] * r['bits'] * r['banks'] for r in rows)
     print(f'{len(rows)} memory instances, {total_bits} bits; CACTI cells and periphery {CELL}')
+    result: dict[str, Any]
     result = dict(cell=CELL, clock_mhz=CLOCK_MHZ, small_bits=SMALL_BITS, dff_um2=DFF_UM2,
                   rom_cell_ratio=ROM_CELL_RATIO, total_bits=total_bits, tech={})
     for tech in techs:
@@ -130,7 +138,7 @@ def main():
         for r in sorted(rows, key=lambda r: -r['words'] * r['bits'] * r['banks']):
             bits = r['words'] * r['bits'] * r['banks']
             np_, kind = (r['ports'], r['kind']) if 'ports' in r else ports(proj, r['module'])
-            e = dict(r, total_bits=bits, ports=np_, kind=kind)
+            e: dict[str, Any] = dict(r, total_bits=bits, ports=np_, kind=kind)
             if bits < SMALL_BITS:
                 e.update(model='flip-flops', area_mm2=bits * DFF_UM2 * 1e-6, leak_mw=0.0, dyn_mw=0.0)
             else:

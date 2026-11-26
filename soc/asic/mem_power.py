@@ -10,7 +10,10 @@ time; leakage is CACTI's (subthreshold plus gate). Energies are CACTI's for its 
 (mem_cacti.py), so slightly high for an array smaller than that. ROMs synthesized as logic get CACTI's read energy
 too (an upper bound for a mask ROM) and summarize.py takes their leakage from Genus.
 """
-import json, os, re, sys
+import json
+import os
+import re
+import sys
 
 
 def tokens(path):
@@ -41,6 +44,7 @@ def parse_saif(path, want=None):
             elif key == 'TIMESCALE':
                 v = next(it)
                 m = re.match(r'([\d.]+)([a-z]*)$', v)
+                assert m, f'SAIF TIMESCALE {v!r}'
                 n, u = float(m.group(1)), m.group(2) or next(it)
                 scale = n * units[u]
                 ctx.append('x')

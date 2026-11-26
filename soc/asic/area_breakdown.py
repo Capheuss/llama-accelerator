@@ -20,14 +20,17 @@ of areas, not a placement: block positions mean nothing. Needs matplotlib (soc/a
 summary.json: {design, library, rom_model, limit_mm2, scaling: {logic: [lo, hi], memory: [lo, hi]},
                blocks: [{name, group, area_45_mm2, area_28_mm2: [lo, hi]}]}
 """
-import json, math, sys, textwrap
+import json
+import math
+import sys
+import textwrap
 
-import matplotlib
+import matplotlib  # ty: ignore[import-not-found]  (requirements.txt; not in the lint venv)
 
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib import patheffects  # noqa: E402
-from matplotlib.patches import Rectangle  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402  # ty: ignore[import-not-found]
+from matplotlib import patheffects  # noqa: E402  # ty: ignore[import-not-found]
+from matplotlib.patches import Rectangle  # noqa: E402  # ty: ignore[import-not-found]
 
 # Groups are IP blocks, each its logic and its memories together: the GEMV core; the engine; its ROM tables, next to it
 # but apart; the AXI interface (the master and its burst buffers). Categorical slots 1-4, in fixed order (validated:
@@ -116,7 +119,7 @@ def figure(s, node, out):
     rows.sort(key=lambda b: (order.index(b['group']), -b['a']))
     for i, b in enumerate(rows, 1):
         b['n'] = i
-    total, total_hi = sum(b['a'] for b in rows), sum(b['hi'] for b in rows)
+    total = sum(b['a'] for b in rows)
     limit = s['limit_mm2']
     groups = [(g, [b for b in rows if b['group'] == g]) for g in order]
     groups = [(g, bs) for g, bs in groups if bs]

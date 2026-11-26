@@ -15,7 +15,12 @@ midpoint.
 28 nm, scaled: logic (and the ROMs as logic, and the flip-flop memories) x LOGIC_28; CACTI memories from their
 32 nm result x MEMORY_28_FROM_32. The low end is ideal scaling, the high end a real node's.
 """
-import glob, json, os, re, sys
+import glob
+import json
+import os
+import re
+import sys
+from typing import Any
 
 LIMIT_MM2 = 0.5
 LIMIT_MW = 100.0
@@ -233,6 +238,7 @@ def main():
     bl = sorted(blocks.values(), key=lambda b: -b['area_45_mm2'])
     t45 = sum(b['area_45_mm2'] for b in bl)
     t28 = [sum(b['area_28_mm2'][k] for b in bl) for k in (0, 1)]
+    s: dict[str, Any]
     s = dict(design=design, library='NanGate45', rom_model=rom_model, limit_mm2=LIMIT_MM2, clock_ns=float(clock),
              scaling=dict(logic=list(LOGIC_28), memory=list(MEMORY_28_FROM_32)), blocks=bl,
              totals=dict(total_45_mm2=t45, total_28_mm2=t28, logic_45_mm2=logic_um2 / 1e6),

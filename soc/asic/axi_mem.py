@@ -15,7 +15,11 @@ burst). The FPGA builds them in block RAM and LUT RAM; Genus would build them fr
 2. writes <out>/axi_memories.json: the three arrays, words x bits from the adapter's parameters in soc_gemv.v,
    for mem_cacti.py (two ports each: a FIFO is written and read in the same cycle).
 """
-import json, os, re, sys
+import json
+import os
+import re
+import sys
+from typing import Any
 
 vdir, out = sys.argv[1:3]
 top = open(os.path.join(vdir, 'soc_gemv.v')).read()
@@ -36,7 +40,7 @@ def val(name):
 nro, mrb, mwb = val('NUM_READ_OUTSTANDING'), val('MAX_READ_BURST_LENGTH'), val('MAX_WRITE_BURST_LENGTH')
 bus, udw = val('C_M_AXI_DATA_WIDTH'), val('USER_DW')
 # soc_gemv_gmem_m_axi_mem stores DEPTH - 1 words (mem[0:DEPTH-2])
-mems = [
+mems: list[dict[str, Any]] = [
     dict(instance='AXI read-data buffer', words=nro * mrb - 1, bits=bus + 2),
     dict(instance='AXI write-data buffer', words=max(mwb * bus // udw, 1) - 1, bits=udw + udw // 8),
     dict(instance='AXI write-request FIFO', words=mwb - 1, bits=bus + bus // 8 + 1),
