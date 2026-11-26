@@ -14,6 +14,8 @@
 #include "llama-sampler.h"
 #include "llama.h"
 
+#include "../ggml/src/ggml-cpu/soc-accel/soc_accel_engine.h"
+
 #include <algorithm>
 #include <cinttypes>
 #include <cmath>
@@ -108,6 +110,78 @@ static void llama_verify_hadamard_graph(
                 node->src[0]->name));
         }
     }
+}
+
+// #31: the SoC accelerator's whole-model engine (INTERFACE.md 11), when the CPU backend was built with it
+// (GGML_SOC_ACCEL). It runs the whole model, one job per token, in place of the graph, so it takes a context
+// only if the model is exactly the engine's.
+static const ggml_soc_accel_engine_api * soc_engine;
+
+static bool soc_engine_attach(const llama_model & model, const llama_cparams & cparams, const void * mem) {
+    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CPU");
+    const auto * api = reg ? (const ggml_soc_accel_engine_api *) ggml_backend_reg_get_proc_address(reg, "ggml_backend_soc_accel_engine") : nullptr;
+    if (!api) {
+        return false;
+    }
+    const auto & hp = model.hparams;
+    const char * why = nullptr;
+    if (soc_engine) {
+        why = "the engine already serves another context"; // shortcut: never released, one engine context per process
+    } else if (model.arch != LLM_ARCH_LLAMA || hp.n_layer() > 6 || hp.n_embd != 288 || hp.n_ff() != 768 || hp.n_head() != 6 ||
+               hp.n_head_kv() != 6 || hp.n_embd_head_k() != 48 || hp.n_rot() != 48 || hp.rope_type != LLAMA_ROPE_TYPE_NORM ||
+               hp.f_norm_rms_eps != 1e-5f || hp.n_swa != 0 || hp.use_alibi || hp.f_attention_scale != 0.0f ||
+               cparams.rope_freq_base != 10000.0f || cparams.rope_freq_scale != 1.0f) {
+        why = "the model is not the engine's (Llama, 288 wide, FFN 768, 6 heads of 48, RMSNorm eps 1e-5, RoPE base 10000)";
+    } else if (cparams.embeddings || !cparams.causal_attn || cparams.ctx_type != LLAMA_CONTEXT_TYPE_DEFAULT || cparams.n_ctx_seq > 512) {
+        why = "the context is not a causal LM with at most 512 positions per sequence";
+    } else {
+        std::vector<ggml_soc_accel_engine_tensor> ts;
+        for (const auto & [name, t] : model.tensors_by_name) {
+            if (!t->buffer || !ggml_backend_buffer_is_host(t->buffer) || !ggml_is_contiguous(t)) {
+                why = "a weight is not in contiguous host memory";
+                break;
+            }
+            ts.push_back({ name.c_str(), (int) t->type, { t->ne[0], t->ne[1], t->ne[2], t->ne[3] }, t->data });
+        }
+        if (!why && api->load(mem, ts.data(), (int) ts.size(), (uint32_t) model.vocab.n_tokens(), &why) == 0) {
+            LLAMA_LOG_INFO("%s: soc_accel engine: the whole model runs on the accelerator, one job per token\n", __func__);
+            soc_engine = api;
+            return true;
+        }
+    }
+    LLAMA_LOG_INFO("%s: soc_accel engine not used: %s\n", __func__, why);
+    return false;
+}
+
+// The ubatch's tokens through the engine, in order. Logits of the output tokens go to logits_out, in ubatch order
+// as the graph writes them; with compare (validate mode), the graph's logits there are checked, then replaced.
+bool llama_context::soc_engine_run(const llama_ubatch & ubatch, float * logits_out, bool compare) {
+    const uint32_t n_vocab = (uint32_t) model.vocab.n_tokens();
+    std::vector<float> tmp(compare ? n_vocab : 0);
+    const char * why = nullptr;
+    if (!ubatch.token || !sampling.samplers.empty()) {
+        why = "only token input with CPU sampling";
+    }
+    for (uint32_t i = 0, k = 0; !why && i < ubatch.n_tokens; i++) {
+        if (ubatch.n_seq_id[i] != 1) {
+            why = "a token in more than one sequence";
+            break;
+        }
+        float * out = ubatch.output[i] && logits_out ? (compare ? tmp.data() : logits_out + (size_t) k * n_vocab) : nullptr;
+        if (soc_engine->token(ubatch.seq_id[i][0], ubatch.pos[i], ubatch.token[i], out, &why) != 0) {
+            break;
+        }
+        if (out && compare) {
+            // the engine's logits are used, so the transcript is the accelerated one
+            soc_engine->compare(tmp.data(), logits_out + (size_t) k * n_vocab, n_vocab);
+            std::copy(tmp.begin(), tmp.end(), logits_out + (size_t) k * n_vocab);
+        }
+        k += ubatch.output[i] ? 1 : 0;
+    }
+    if (why) {
+        LLAMA_LOG_ERROR("%s: soc_accel engine cannot run this batch: %s\n", __func__, why);
+    }
+    return why == nullptr;
 }
 
 static llm_graph_type ctx_type_to_graph_type(llama_context_type ctx_type) {
@@ -636,6 +710,8 @@ llama_context::llama_context(
             sampling.token_ids_full_vocab[i] = i;
         }
     }
+
+    soc_engine_on = soc_engine_attach(model, cparams, memory.get());
 }
 
 llama_context::~llama_context() {
@@ -2386,6 +2462,16 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
 
         ggml_status status;
 
+        // #31: the engine runs these tokens in place of the graph; validate mode runs the graph too, below
+        if (soc_engine_on && !soc_engine->validate()) {
+            if (!mctx->apply() || !soc_engine_run(ubatch, logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr, false)) {
+                return -3; // the context's own KV cache was never filled, so the CPU cannot take over
+            }
+            n_outputs_prev += n_outputs;
+            n_tokens_prev  += ubatch.n_tokens;
+            continue;
+        }
+
         const auto * res = process_ubatch(ubatch, ctx_type_to_graph_type(cparams.ctx_type), mctx.get(), status);
 
         if (!res) {
@@ -2444,6 +2530,13 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                 GGML_ASSERT( n_outputs_prev + n_outputs <= n_outputs_all);
                 GGML_ASSERT((n_outputs_prev + n_outputs)*n_vocab <= (int64_t) logits.size);
                 ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));
+            }
+        }
+
+        if (soc_engine_on) {
+            ggml_backend_sched_synchronize(sched.get());
+            if (!soc_engine_run(ubatch, logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr, true)) {
+                return -3;
             }
         }
 
@@ -4116,6 +4209,9 @@ size_t llama_context::state_read_data(llama_io_read_i & io) {
         LLAMA_LOG_DEBUG("%s: - reading memory module\n", __func__);
 
         memory->state_read(io);
+        if (soc_engine_on) {
+            soc_engine->seq_forget(memory.get(), -1); // a whole state's sequences are not the engine's
+        }
     }
 
     return io.n_bytes();
@@ -4126,12 +4222,31 @@ size_t llama_context::state_seq_write_data(llama_io_write_i & io, llama_seq_id s
         memory->state_write(io, seq_id, flags);
     }
 
+    if (soc_engine_on) {
+        // the sequence's tokens, so a restore can rebuild the engine's KV cache
+        const int32_t * tokens = nullptr;
+        const uint32_t  n      = soc_engine->history(seq_id, &tokens);
+        io.write(&n, sizeof(n));
+        io.write(tokens, n*sizeof(*tokens));
+    }
+
     return io.n_bytes();
 }
 
 size_t llama_context::state_seq_read_data(llama_io_read_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) {
     if (memory) {
         memory->state_read(io, seq_id, flags);
+    }
+
+    if (soc_engine_on) {
+        uint32_t n = 0;
+        io.read(&n, sizeof(n));
+        if (n > 512) {
+            throw std::runtime_error("soc_accel engine: saved sequence longer than the engine's 512 positions");
+        }
+        std::vector<int32_t> tokens(n);
+        io.read(tokens.data(), n*sizeof(int32_t));
+        soc_engine->set_history(seq_id, tokens.data(), n);
     }
 
     return io.n_bytes();
@@ -4922,6 +5037,9 @@ void llama_memory_clear(llama_memory_t mem, bool data) {
     }
 
     mem->clear(data);
+    if (soc_engine) {
+        soc_engine->seq_rm(mem, -1, -1, -1);
+    }
 }
 
 bool llama_memory_seq_rm(
@@ -4933,7 +5051,11 @@ bool llama_memory_seq_rm(
         return true;
     }
 
-    return mem->seq_rm(seq_id, p0, p1);
+    const bool ok = mem->seq_rm(seq_id, p0, p1);
+    if (ok && soc_engine) {
+        soc_engine->seq_rm(mem, seq_id, p0, p1);
+    }
+    return ok;
 }
 
 void llama_memory_seq_cp(
@@ -4947,6 +5069,9 @@ void llama_memory_seq_cp(
     }
 
     mem->seq_cp(seq_id_src, seq_id_dst, p0, p1);
+    if (soc_engine) {
+        soc_engine->seq_cp(mem, seq_id_src, seq_id_dst, p0, p1);
+    }
 }
 
 void llama_memory_seq_keep(
@@ -4957,6 +5082,9 @@ void llama_memory_seq_keep(
     }
 
     mem->seq_keep(seq_id);
+    if (soc_engine) {
+        soc_engine->seq_keep(mem, seq_id);
+    }
 }
 
 void llama_memory_seq_add(
@@ -4970,6 +5098,9 @@ void llama_memory_seq_add(
     }
 
     mem->seq_add(seq_id, p0, p1, delta);
+    if (soc_engine && delta != 0) {
+        soc_engine->seq_forget(mem, seq_id);
+    }
 }
 
 void llama_memory_seq_div(
@@ -4983,6 +5114,9 @@ void llama_memory_seq_div(
     }
 
     mem->seq_div(seq_id, p0, p1, d);
+    if (soc_engine && d != 1) {
+        soc_engine->seq_forget(mem, seq_id);
+    }
 }
 
 llama_pos llama_memory_seq_pos_min(

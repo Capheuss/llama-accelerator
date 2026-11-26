@@ -538,6 +538,10 @@ struct server_task_result_cmpl_partial : server_task_result {
     json to_json_oaicompat_asr();
 
     json to_json_anthropic();
+
+    // #31: the SSE text of a streamed chat chunk that only adds text, written without building its JSON tree (about
+    // 0.35 ms per token on one A53 at 300 MHz). Byte-identical to format_oai_sse(to_json()); false for any other chunk.
+    bool to_sse_oaicompat_chat_text(std::string & out) const;
 };
 
 struct server_task_result_embd : server_task_result {

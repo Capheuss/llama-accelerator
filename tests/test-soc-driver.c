@@ -23,6 +23,10 @@ static void * address(uint32_t bus) {
     assert(0);
     return NULL;
 }
+/* A token job's logits (X32, INTERFACE.md 11.8): 34.0000019 and -2.5 first, then values well past 2^24. */
+static int32_t fake_logit(uint32_t i) {
+    return i == 0 ? 17825793 : i == 1 ? -1310720 : (int32_t) (i * 2654435761u);
+}
 static int fake_clock(clockid_t id, struct timespec * ts) {
     (void) id;
     ts->tv_sec = 0;
@@ -34,7 +38,10 @@ static int fake_clock(clockid_t id, struct timespec * ts) {
         return 0;
     }
     if (complete && calls > 1) {
-        if (emulate && rd(SOC_ACCEL_AP_CTRL) == SOC_ACCEL_AP_START) {
+        if (emulate && rd(SOC_ACCEL_AP_CTRL) == SOC_ACCEL_AP_START && rd(SOC_ACCEL_FLAGS) == SOC_V3_FLAG_TOKEN) {
+            int32_t * v = address(rd(SOC_ACCEL_RES_ADDR));
+            for (uint32_t i = 0; i < SOC_V3_VOCAB; i++) { v[i] = fake_logit(i); }
+        } else if (emulate && rd(SOC_ACCEL_AP_CTRL) == SOC_ACCEL_AP_START) {
             soc_gemv_hw_job(rd(SOC_ACCEL_ROWS), rd(SOC_ACCEL_COLS), rd(SOC_ACCEL_VECS), address(rd(SOC_ACCEL_W_ADDR)),
                             address(rd(SOC_ACCEL_ACT_ADDR)), address(rd(SOC_ACCEL_RES_ADDR)));
         }
@@ -203,7 +210,35 @@ int main(int argc, char ** argv) {
     invalidate(large_weights, large_rows * sizeof(*large_weights));
     free(large_weights); free(large_output);
     free(buffers[0].cpu); free(buffers[1].cpu); free(buffers[2].cpu);
+    /* v3 token job (INTERFACE.md 11.5): its registers, the logits to F32 with one rounding, an engine error. */
+    n_buffers = 3;
+    buffers[0] = (struct buffer) { calloc(1, 4096), 0x100000, 4096, 0 };
+    buffers[1] = (struct buffer) { calloc(1, SOC_V3_KV_BYTES), 0x200000, SOC_V3_KV_BYTES, 0 };
+    buffers[2] = (struct buffer) { calloc(1, SOC_V3_LOGITS_BYTES), 0x800000, SOC_V3_LOGITS_BYTES, 0 };
+    eng_image = &buffers[0], eng_kv = &buffers[1], eng_logits = &buffers[2];
+    eng_bytes = 4096, eng_layers = 3, eng_vocab = SOC_V3_VOCAB;
+    static float logits[SOC_V3_VOCAB];
+    failed = false;
+    memory[SOC_ACCEL_AP_RETURN / 4] = SOC_ACCEL_OK;
+    calls = 0;
+    assert(soc_accel_dev_engine_token(17, 5, logits) == 0 && eng_jobs == 1);
+    assert(rd(SOC_ACCEL_ROWS) == 17 && rd(SOC_ACCEL_COLS) == 5 && rd(SOC_ACCEL_VECS) == 1 && rd(SOC_ACCEL_FLAGS) == SOC_V3_FLAG_TOKEN);
+    assert(rd(SOC_ACCEL_W_ADDR) == 0x100000 && rd(SOC_ACCEL_ACT_ADDR) == 0x200000 && rd(SOC_ACCEL_RES_ADDR) == 0x800000);
+    assert(logits[0] == 34.0f && logits[1] == -2.5f);
+    for (uint32_t i = 0; i < SOC_V3_VOCAB; i++) {
+        const float want = soc_v3_logit_to_f32(fake_logit(i));
+        assert(memcmp(&logits[i], &want, sizeof(want)) == 0);
+    }
+    logits[0] = -1;
+    calls = 0;
+    assert(soc_accel_dev_engine_token(18, 6, NULL) == 0 && eng_jobs == 2 && logits[0] == -1); /* no output: no conversion */
+    memory[SOC_ACCEL_AP_RETURN / 4] = SOC_ACCEL_ERR_MODEL;
+    calls = 0;
+    assert(soc_accel_dev_engine_token(1, 0, logits) == -1 && failed && eng_jobs == 2);
+    assert(soc_accel_dev_engine_token(1, 0, logits) == -1); /* the device stays disabled */
+    for (unsigned i = 0; i < 3; i++) { free(buffers[i].cpu); }
     puts("driver polling: success, hardware error, timeout, finished while descheduled PASS");
+    puts("v3 token job: registers, X32 logits to F32 (one rounding), no-output job, engine error disables PASS");
     puts("arena round trip, reuse, split buffers, vector batches, row splits, partial offload, buffer lifetime invalidation PASS");
     for (int i = 1; i < argc; i++) { round_trip_file(argv[i]); }
     return 0;

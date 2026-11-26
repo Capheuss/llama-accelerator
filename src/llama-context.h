@@ -345,6 +345,10 @@ private:
     llama_cross cross; // TODO: tmp for handling cross-attention - need something better probably
 
     llama_memory_ptr memory;
+
+    // #31: the SoC accelerator's whole-model engine runs this context's model in place of the graph
+    bool soc_engine_on = false;
+    bool soc_engine_run(const llama_ubatch & ubatch, float * logits_out, bool compare);
     llama_moe_cache_ptr moe_cache;
 
     // decode output (2-dimensional array: [n_outputs][n_vocab])

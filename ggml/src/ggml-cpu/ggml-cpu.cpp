@@ -5,6 +5,7 @@
 #include "traits.h"
 #ifdef GGML_SOC_ACCEL
 #include "soc-accel/soc_accel.h"
+#include "soc-accel/soc_accel_engine.h"
 #endif
 #include "ggml-impl.h"
 #include "amx/amx.h"
@@ -686,6 +687,9 @@ static void * ggml_backend_cpu_get_proc_address(ggml_backend_reg_t reg, const ch
 #ifdef GGML_SOC_ACCEL
     if (strcmp(name, "ggml_backend_soc_accel_api") == 0) {
         return (void *) (uintptr_t) ggml_soc_accel_get_api();
+    }
+    if (strcmp(name, "ggml_backend_soc_accel_engine") == 0) {
+        return (void *) (uintptr_t) ggml_soc_accel_get_engine_api();
     }
 #endif
 

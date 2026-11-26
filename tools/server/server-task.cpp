@@ -1166,6 +1166,25 @@ json server_task_result_cmpl_partial::to_json_oaicompat_chat() {
     return deltas;
 }
 
+bool server_task_result_cmpl_partial::to_sse_oaicompat_chat_text(std::string & out) const {
+    // the cases to_json_oaicompat_chat() adds to: the first chunk's role, progress, more than one delta, logprobs, timings
+    if (!is_updated || is_begin || res_type != TASK_RESPONSE_TYPE_OAI_CHAT || n_decoded == 1 || is_progress ||
+        oaicompat_msg_diffs.size() != 1 || !prob_output.probs.empty() || stats.is_set()) {
+        return false;
+    }
+    const auto & diff = oaicompat_msg_diffs[0];
+    if (diff.content_delta.empty() || !diff.reasoning_content_delta.empty() || diff.tool_call_index != std::string::npos) {
+        return false;
+    }
+    // the same keys in the same order, and strings escaped by the same dump
+    out = "data: {\"choices\":[{\"finish_reason\":null,\"index\":" + std::to_string(index) +
+          ",\"delta\":{\"content\":" + json(diff.content_delta).dump_safe() + "}}],\"created\":" + std::to_string(std::time(0)) +
+          ",\"id\":" + json(oaicompat_cmpl_id).dump_safe() + ",\"model\":" + json(oaicompat_model).dump_safe() +
+          ",\"system_fingerprint\":" + json(std::string(llama_build_info())).dump_safe() +
+          ",\"object\":\"chat.completion.chunk\"}\n\n";
+    return true;
+}
+
 json server_task_result_cmpl_partial::to_json_oaicompat_resp() {
     std::vector<json> events;
 

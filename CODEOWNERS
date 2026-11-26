@@ -20,6 +20,7 @@
 /soc/
 /soc/sw/test_cma_exclusion.c    # #15 @vinle0 CMA rejection regression test
 /tests/test-soc-driver-init.c   # #19 @vinle0 driver initialization fault tests
+/tests/test-soc-engine.c        # #31 @vinle0 engine sequence bookkeeping
 /soc/sw/*_pinned_mem*           # #11 @AayushMerchant huge-page helper test and board scripts
 /soc/sw/.gitignore              # #11 @AayushMerchant
 /soc/sw/BRINGUP.md              # #11 @AayushMerchant board bring-up findings
