@@ -125,6 +125,10 @@ def main():
     json.dump(res, open(out, 'w'), indent=1)
     print(f'mem_power: {len(rows)} memories over {t_s * 1e6:.1f} us ({res["cycles"]:.0f} cycles): dynamic {tot_dyn:.2f} mW, '
           f'leakage {tot_leak:.2f} mW; not found in the SAIF: {missing or "none"}')
+    if missing:
+        # a memory the SAIF does not hold would count 0 dynamic power and quietly lower the total (an HLS rebuild that
+        # renames an instance, say): stop the run instead, naming them
+        sys.exit(f'mem_power: {len(missing)} memories not in the SAIF, so their power is unknown: {", ".join(missing)}')
 
 
 if __name__ == '__main__':

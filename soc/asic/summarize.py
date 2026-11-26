@@ -258,8 +258,10 @@ def main():
          '', '| Block | Group | 45 nm (mm²) | 28 nm, ideal (mm²) | 28 nm, real gain (mm²) | Share | Power, 45 nm (mW) |',
          '| --- | --- | ---: | ---: | ---: | ---: | ---: |']
     for b in bl:
+        # the power cell alone is empty when the run has no power (ASIC_POWER=0); the rest of the row always prints
+        power_cell = f" {b['power_mw']:.2f} |" if 'power_mw' in b else " |"
         L.append(f"| {b['name']} | {b['group']} | {b['area_45_mm2']:.4f} | {b['area_28_mm2'][0]:.4f} | {b['area_28_mm2'][1]:.4f} | "
-                 f"{b['area_45_mm2'] / t45:.1%} | {b['power_mw']:.2f} |" if 'power_mw' in b else f"{b['area_45_mm2'] / t45:.1%} | |")
+                 f"{b['area_45_mm2'] / t45:.1%} |" + power_cell)
     open(os.path.join(run, 'summary.md'), 'w').write('\n'.join(L) + '\n')
     print(f'summarize: {design} {t45:.3f} mm2 at 45 nm, {t28[0]:.3f} at 28 nm (ideal; {t28[1]:.3f} at a real gain) -> {run}/summary.md')
 
