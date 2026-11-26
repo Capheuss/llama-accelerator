@@ -836,15 +836,16 @@ static void engine_test(const char * model_path, const char * run_dir, uint32_t 
         double rt[64];
         uint32_t nr = g_tok_repeat < 64 ? g_tok_repeat : 64, rbad = 0;
         for (uint32_t r = 0; r < nr; r++) {
+            /* the guard bytes again before each repeat, outside its timed window, so a repeat that writes no
+             * logits fails instead of passing on the previous job's (the first run's logits are already checked) */
+            memset(lg.cpu, GUARD, SOC_V3_LOGITS_BYTES);
+            soc_accel_civac(lg.cpu, SOC_V3_LOGITS_BYTES);
             g_timeout_ns = soc_v3_token_timeout_ns((uint32_t) isz, MI.layers, pos);
             const int64_t rr = start_and_wait(tok[pos], pos, 1, img.bus, kv.bus, lg.bus, SOC_V3_FLAG_TOKEN, &rt[r]);
             g_timeout_ns     = 0;
             finish_or_die(rr);
-            rbad += rr != SOC_ACCEL_OK;
-        }
-        if (nr) {
             soc_accel_civac(lg.cpu, SOC_V3_LOGITS_BYTES);
-            rbad += memcmp(lg.cpu, want, sizeof(want)) != 0;
+            rbad += rr != SOC_ACCEL_OK || memcmp(lg.cpu, want, sizeof(want)) != 0;
         }
         const int ok = rc == SOC_ACCEL_OK && bad == 0 && kvbad == 0 && rbad == 0;
         g_jobs++;
