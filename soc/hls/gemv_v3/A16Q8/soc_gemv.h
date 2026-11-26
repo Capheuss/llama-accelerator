@@ -17,6 +17,14 @@ typedef ap_uint<128> soc_beat_t;
 #define SOC_GEMV_DESIGN SOC_V3_DESIGN_A16Q8
 #define SOC_GEMV_FMT    SOC_FMT_Q8_0
 
+/* AXI reads in flight. The m_axi adapter's read-data buffer holds this many max-length (256-beat) bursts: 66 Kbit at
+ * 2. On the board 2, 4 and 8 stream at the same rate (3.75 GB/s on 4,096 x 768) and give the same engine time per
+ * token [M, 2026-11-20, #27], while 8 made the buffer the ASIC estimate's largest block (266 Kbit). Override with
+ * run_hls.tcl's HLS_CFLAGS=-DSOC_GEMV_RD_OUTSTANDING=<n>. */
+#ifndef SOC_GEMV_RD_OUTSTANDING
+#    define SOC_GEMV_RD_OUTSTANDING 2
+#endif
+
 /* m_axi depth for co-simulation only (beats): the testbench memory is at least this big. */
 #ifndef SOC_GEMV_COSIM_BEATS
 #    define SOC_GEMV_COSIM_BEATS 65536

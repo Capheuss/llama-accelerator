@@ -69,8 +69,13 @@ Rebuild with the command in `soc/hls/gemv_v2/README.md`.
 `llama_accel_v3_A16Q4.bit`, `.hwh` and `.build.txt` are v3's A16Q4 design (#81, `soc/hls/gemv_v3/A16Q4/`)
 **with the whole-model engine** (`soc/hls/gemv_v3/engine/`): Q4_0 x A16 GEMV, exact fixed point, the
 standalone GEMV job and the token job (INTERFACE.md 11.5) on one GEMV datapath, purpose-built for
-accel-lm-5M and tiny-lm-8M, 250 MHz with its master straight on HP1. Built from `f8491a311` (clean tree):
-WNS +0.003 ns; 35,765 LUTs (50.7%), 129 DSPs (35.8%), 52.5 BRAM tiles (24.3%). On the board in MRD mode
+accel-lm-5M and tiny-lm-8M, 250 MHz with its master straight on HP1, **2 AXI reads in flight** (#27). Built from
+`fcbb82f52` (clean tree) with `HLS_CFLAGS=-DSOC_GEMV_RD_OUTSTANDING=2`, the source of the default since: WNS +0.058
+ns; 35,889 LUTs (50.9%), 129 DSPs (35.8%), 47 BRAM tiles (21.8%). Against the previous build (`f8491a311`, 8 reads
+in flight, WNS +0.003 ns, 52.5 BRAM tiles), the same bandwidth and engine time on the board, in MRD mode on
+2026-11-20 (`logs/board-A16Q4-ro/`): 3.75 GB/s on 4,096 x 768 for 2, 4 and 8; accel-lm-5M 853.0, 852.7 and 851.7
+us for the fastest token; tiny-lm-8M (the test Q4_0 file) through PR #111's HAL, `benchmark.py` 283.0, 289.3 and
+288.5 tok/s, score 30.7. The earlier figures below are `f8491a311`'s. On the board in MRD mode
 (2026-11-19, `logs/board-A16Q4-pipe/`): `accel_test --core A16Q4`, 1,089 GEMV jobs bit exact, and `--engine`
 on every token of #104's three prompts (234) bit exact with the golden model in every logit and KV record.
 The engine's element loops and attention run at one element or beat per cycle: a token takes **852 us +
@@ -81,7 +86,8 @@ about 1.0 us per cached position, about 1,150 tokens/s from the engine alone** (
 `llama_accel_v3_A16Q8.bit`, `.hwh` and `.build.txt` are v3's A16Q8 design (#81, `soc/hls/gemv_v3/A16Q8/`)
 with the same engine: Q8_0 x A16 GEMV, exact fixed point, 250 MHz with its master straight on HP1. Built
 from `2f5c47fee` (clean tree): WNS +0.026 ns, WHS +0.017 ns; 34,591 LUTs (49.0%), 143 DSPs (39.7%), 52.5 BRAM
-tiles (24.3%). On the board in MRD mode (2026-11-19, `logs/board-A16Q8/`): `accel_test --core A16Q8`, 1,089
+tiles (24.3%), with 8 AXI reads in flight (the default was 8 then; it is 2 since #27, so a rebuild of A16Q8 will
+differ). On the board in MRD mode (2026-11-19, `logs/board-A16Q8/`): `accel_test --core A16Q8`, 1,089
 GEMV jobs bit exact (the 132 Q8_0 x A16 vector files included; 3.79 GB/s on 4,096 x 768), and `--engine`
 with accel-lm-5M Q8_0 on every token of #104's three prompts (234) bit exact in every logit and KV record:
 a token takes **1,396 us + 1.0 us per cached position, about 690 tokens/s from the engine alone**
