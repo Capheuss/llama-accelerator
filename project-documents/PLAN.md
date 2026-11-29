@@ -521,7 +521,7 @@ ggml/src/ggml-cpu/soc-accel/   the HAL
 ```
 
 Vivado and HLS run from Tcl, not the GUI, so any of us can rebuild from a clean clone. Tool
-projects go under `/misc/scratch`, logs under the project `logs/` directory, both git-ignored.
+projects go under the clone's `soc/work/`, logs under its `logs/` directory, both git-ignored.
 
 ### 7.2 Steps
 

@@ -17,7 +17,7 @@ the module after the run.
 Build, from the repository root (after `soc/sw/build_fpga_drv.sh` has prepared the kernel tree once):
 
 ```sh
-soc/driver/build.sh               # outputs in /misc/scratch/$USER/soc-design/soc_accel/
+soc/driver/build.sh               # outputs in soc/work/soc_accel/
 soc/driver/build.sh --install     # also copies soc_accel.ko and soc_accel.dtbo here
 ```
 

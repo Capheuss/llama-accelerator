@@ -23,7 +23,7 @@ make -C soc/sim/part3/dot_product check
 
 For a host-side platform build, provide the Xilinx demo source path with
 `COSIM_ROOT=/path/to/systemctlm-cosim-demo`; artifacts default to
-`/misc/scratch/$USER/llama-cosim-build`. Run
+`soc/work/llama-cosim-build`. Run
 `make -C soc/sim/part3/dot_product_dma clean-platform` to remove those artifacts.
 
 ## QEMU/SystemC co-simulation
@@ -33,13 +33,13 @@ Run this on an x86_64 Linux host with Podman and the course QEMU installation.
 Build the ARM `llama-cli` and DMA driver with the course AArch64 compiler and
 matching guest kernel. By default, `run_cosim.sh` uses the image directory at
 `/home/projects/gerstl/ece382m/images/linux` and stores writable files under
-`/misc/scratch/$USER`.
+`soc/work/soc-sim/`.
 
 Start QEMU in terminal 1. Set `LLAMA_CLI` if your ARM binary is not in the
 default build directory:
 
 ```sh
-LLAMA_CLI=/misc/scratch/$USER/llama-arm/bin/llama-cli soc/sim/run_cosim.sh start
+LLAMA_CLI=soc/work/llama-arm/bin/llama-cli soc/sim/run_cosim.sh start
 ```
 
 In terminal 2, connect the custom SystemC DMA model:

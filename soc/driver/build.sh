@@ -9,11 +9,11 @@
 # one we submit. Sources are copied to $SOC_BUILD/soc_accel and built there, so no build output
 # lands in the repository. --install copies soc_accel.ko and soc_accel.dtbo into soc/driver/ for
 # committing; then run scripts/make_submission.py --ko soc/driver/soc_accel.ko --dtbo soc/driver/soc_accel.dtbo.
-# Environment: SOC_BUILD (default /misc/scratch/$USER/soc-design), KERNEL_RELEASE (default
+# Environment: SOC_BUILD (default soc/work), KERNEL_RELEASE (default
 # 5.15.19-xilinx-v2022.1). Nothing on the board is touched.
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
-build=${SOC_BUILD:-/misc/scratch/$USER/soc-design}
+build=${SOC_BUILD:-$(cd "$src/.." && pwd)/work}
 release=${KERNEL_RELEASE:-5.15.19-xilinx-v2022.1}
 kdir=$build/kbuild-$release
 xgnu=/usr/local/packages/Xilinx_2022.2/Vitis/2022.2/gnu/aarch64/lin/aarch64-linux/bin

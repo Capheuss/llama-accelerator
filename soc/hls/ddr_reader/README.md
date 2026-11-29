@@ -24,7 +24,7 @@ make -C soc/hls/ddr_reader hls                # Vitis HLS: csim, synthesis, co-s
 HLS_CLOCK_NS=6.667 DDR_BURST=256 HLS_STEPS="csynth export" HLS_OUT=$S/hls-ddr-b256-150 \
 SOC_HLS_TCL=soc/hls/ddr_reader/run_hls.tcl SOC_IP_REPO=$S/hls-ddr-b256-150/ddr_reader/solution1/impl/ip \
 SOC_HP1=1 SOC_PL_MHZ=150 SOC_NAME=ddr_b256_150 SOC_BUILD=$S/build-ddr-b256-150 SOC_OVERLAY=$S/ddr-bits \
-soc/vivado/build.sh                           # S=/misc/scratch/$USER/soc-design
+soc/vivado/build.sh                           # S=$PWD/soc/work
 ```
 
 Build variants: `DDR_BURST` (`max_read_burst_length`, beats, default 256) and `DDR_OUTSTANDING`

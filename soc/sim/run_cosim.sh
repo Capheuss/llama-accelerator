@@ -6,8 +6,8 @@ user_name=${USER:-$(id -un)}
 course_images=${COURSE_IMAGES:-/home/projects/gerstl/ece382m/images/linux}
 qemu_boot=${QEMU_BOOT:-/home/projects/gerstl/ece382m/qemu-boot}
 qemu_sysroot=${QEMU_SYSROOT:-/misc/linuxws/packages/Xilinx_2022.2/petalinux/2022.2/components/yocto/buildtools/sysroots/x86_64-petalinux-linux}
-sim_work=${SIM_WORK:-/misc/scratch/$user_name/soc-sim/podman-cosim}
-llama_cli=${LLAMA_CLI:-/misc/scratch/$user_name/llama-accelerator/build/bin/llama-cli}
+sim_work=${SIM_WORK:-$repo_root/soc/work/soc-sim/podman-cosim}
+llama_cli=${LLAMA_CLI:-$repo_root/soc/work/llama-arm/bin/llama-cli}
 driver=${DMA_DRIVER:-$repo_root/soc/sim/part3/dot_product_dma/driver/dp_accel_dma.ko}
 quantum=${SYNC_QUANTUM:-1000000}
 image=${COSIM_IMAGE:-llama-soc-cosim:2020.2-course-qemu}
@@ -28,9 +28,9 @@ Usage: $(basename "$0") [start|systemc|stop]
 
 Environment overrides:
   COURSE_IMAGES  Course QEMU images (default: /home/projects/gerstl/ece382m/images/linux)
-  LLAMA_CLI      ARM llama-cli (default: /misc/scratch/$user_name/llama-arm/bin/llama-cli)
+  LLAMA_CLI      ARM llama-cli (default: soc/work/llama-arm/bin/llama-cli)
   DMA_DRIVER     Guest driver (default: repository driver)
-  SIM_WORK       Scratch run directory (default: /misc/scratch/$user_name/soc-sim/podman-cosim)
+  SIM_WORK       Run directory (default: soc/work/soc-sim/podman-cosim)
   SIM_HTTP_PORT  Loopback artifact-server port (default: $http_port)
   QEMU_BOOT      Course qemu-boot script
     QEMU_SYSROOT   Course QEMU 2022.2 sysroot (default: /misc/linuxws/.../x86_64-petalinux-linux)

@@ -4,8 +4,8 @@
 #   soc/asic/run_asic.sh A16Q4|A16Q8 [--fg]
 #
 # Runs in the background with a log (logs/asic-<design>-<time>.log; follow it with tail -f), or in the
-# foreground with --fg. Steps, all output under ASIC_OUT (default /misc/scratch/$USER/soc-design/asic-<design>):
-#   1. the design's HLS project (HLS_PROJ, default /misc/scratch/$USER/soc-design/hls-gemv-v3-<design>): its
+# foreground with --fg. Steps, all output under ASIC_OUT (default soc/work/asic-<design>):
+#   1. the design's HLS project (HLS_PROJ, default soc/work/hls-gemv-v3-<design>): its
 #      exported Verilog and synthesis reports; built with soc/hls/gemv_v3/<design>/run_hls.tcl (csynth, export)
 #      if it is not there
 #   2. NanGate45 (the NanGate Open Cell Library on FreePDK45, typical corner), fetched from OpenROAD-flow-scripts
@@ -21,7 +21,7 @@
 #      SAIF's access counts, and leakage)
 #   8. summarize.py: the table (summary.md) and summary.json; area_breakdown.py: the area-by-block diagrams at
 #      45 nm and 28 nm (scaled), area_breakdown_<design>_45nm.png and _28nm.png here, if matplotlib is there
-#      (ASIC_PYTHON, default the venv in /misc/scratch/$USER/soc-design/venv-asic)
+#      (ASIC_PYTHON, default the venv in soc/work/venv-asic)
 # Environment: GENUS, VITIS_HLS, XSIM, ASIC_CLOCK_NS (4), ASIC_OUT, HLS_PROJ, ASIC_PYTHON, ASIC_PNG (the PNGs'
 # prefix), ASIC_POWER (1; 0 skips the activity and the power), ASIC_MODEL, ASIC_RUN (one of #104's <model>/<prompt> directories),
 # ASIC_TOKENS. The model and run default to accel-lm-5M (QAT Q4_0 for A16Q4, Q8_0 for A16Q8) and HellaSwag.
@@ -30,7 +30,7 @@ design=${1:-}
 case "$design" in A16Q4|A16Q8) ;; *) echo "usage: $0 A16Q4|A16Q8 [--fg]" >&2; exit 2 ;; esac
 here=${ASIC_HERE:-$(cd "$(dirname "$0")" && pwd)}  # soc/asic (set when running from the snapshot below)
 repo=$(cd "$here/../.." && pwd)
-scratch=/misc/scratch/${USER:-$(id -un)}/soc-design
+scratch=$repo/soc/work  # every build tree, git-ignored
 GENUS=${GENUS:-/usr/local/packages/cadence_2022/GENUS211/bin/genus}
 VITIS_HLS=${VITIS_HLS:-/usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/bin/vitis_hls}
 CLOCK=${ASIC_CLOCK_NS:-4}

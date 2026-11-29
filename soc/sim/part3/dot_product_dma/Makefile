@@ -4,7 +4,7 @@ SYSTEMC_LIBDIR ?= $(SYSTEMC)/lib-linux64
 COSIM_ROOT ?= /home/xilinx/systemctlm-cosim-demo
 PLATFORM_MK ?= $(abspath ../../platform.mk)
 SIM_ROOT ?= $(abspath ../..)
-SIM_OUTPUT ?= /misc/scratch/$(shell id -un)/llama-cosim-build
+SIM_OUTPUT ?= $(abspath $(SIM_ROOT)/../work/llama-cosim-build)
 CXXFLAGS ?= -std=c++14 -O2 -Wall -Wextra -ffp-contract=off
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -ffp-contract=off
 CPPFLAGS += -I$(SYSTEMC)/include

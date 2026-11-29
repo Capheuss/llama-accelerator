@@ -13,7 +13,7 @@ Built from a clean clone in one command, from the repository root:
 
 ```sh
 SOC_PL_MHZ=150 SOC_HLS_TCL=soc/hls/gemv/run_hls.tcl \
-    SOC_IP_REPO=/misc/scratch/$USER/soc-design/hls-gemv/soc_gemv/solution1/impl/ip soc/vivado/build.sh --fg
+    SOC_IP_REPO=soc/work/hls-gemv/soc_gemv/solution1/impl/ip soc/vivado/build.sh --fg
 ```
 
 `run_hls.tcl` defaults to the matching 6.667 ns clock, and `build.tcl` copies the three files here

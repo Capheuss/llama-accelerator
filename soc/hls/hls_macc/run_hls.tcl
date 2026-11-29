@@ -3,14 +3,13 @@
 #
 #   vitis_hls -f soc/hls/hls_macc/run_hls.tcl
 #
-# The project goes in $SOC_BUILD (default /misc/scratch/$USER/soc-design/build), never in the
-# repository. The exported IP is $SOC_BUILD/hls_macc/solution1/impl/ip.
+# The project goes in $SOC_BUILD (default soc/work/build, git-ignored). The exported IP is $SOC_BUILD/hls_macc/solution1/impl/ip.
 
 set here [file dirname [file normalize [info script]]]
 if {[info exists ::env(SOC_BUILD)]} {
     set build $::env(SOC_BUILD)
 } else {
-    set build /misc/scratch/$::env(USER)/soc-design/build
+    set build [file normalize [file join $here ../.. work build]]
 }
 file mkdir $build
 cd $build
