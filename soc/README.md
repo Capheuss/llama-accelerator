@@ -64,8 +64,9 @@ Rules that apply here:
 - Tools run from Tcl or scripts, never only from the GUI, so anyone can rebuild from a clean clone.
 - Source, scripts and the committed outputs stay in this repository. What the tools generate
   (Vivado and HLS project directories, co-simulations, the ASIC flow, kernel builds) is never committed: it
-  all goes in **`soc/work/`**, one git-ignored directory in the clone, and every script defaults there. Logs go
-  in `logs/`. Keep the clone itself under `/misc/scratch/$USER/`, not in your home directory (its quota is small).
+  all goes in **`soc/work/`**, one git-ignored directory in the clone, and every script defaults there. Downloaded
+  inputs go there too: GGUF models in `soc/work/models/`, #104's golden vectors in `soc/work/golden-vectors/`.
+  Logs go in `logs/`. Keep the clone itself under `/misc/scratch/$USER/`, not in your home directory (its quota is small).
   `.gitignore` catches the usual Vivado and Vitis leftovers elsewhere as a safety net.
 - Shared files here are listed in [CODEOWNERS](../CODEOWNERS) and need a teammate's review.
   Add your own new directories to it as AGENTS.md section 1 describes.

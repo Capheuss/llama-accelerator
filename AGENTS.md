@@ -150,9 +150,9 @@ For everyone:
 
 - Shared board: read-only inspection is fine. Ask in the team channel before loading a
   bitstream, inserting a module, changing CPU mode, rebooting, installing or deleting.
-- Builds and tool projects (HLS, Vivado, co-simulation, the ASIC flow, kernel builds) go in
-  `soc/work/` in your clone, git-ignored; logs go in `logs/` (git-ignored). Never commit either.
-  Keep the clone, models and everything else under `/misc/scratch/<user>`, out of home directories.
+- Builds, tool projects (HLS, Vivado, co-simulation, the ASIC flow, kernel builds) and downloaded
+  models and vectors go in `soc/work/` in your clone, git-ignored; logs go in `logs/` (git-ignored).
+  Never commit either. Keep the clone itself under `/misc/scratch/<user>`, out of home directories.
 - Run long jobs (HLS, Vivado, co-simulation, DC, cross-builds) in the background with a log file.
 - Mark every number as measured or estimated, and give the source of a measurement.
 - A PR that changes the model in `submission.json` also adds it to `soc/model/models.md` in the same
