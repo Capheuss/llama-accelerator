@@ -1936,6 +1936,75 @@ common_chat_session::common_chat_session(const common_chat_templates *        tm
         // start from the prefill so it is not emitted as part of the first delta
         result = common_chat_parse(input, true, parser_params);
     }
+    init_content_only();
+}
+
+// #119: the session's parser is the pure content parser when it is empty (common_chat_peg_parse falls back to it) or
+// has the same structure as the one the autoparser builds for a template without tools, reasoning, response format or
+// generation prompt; and nothing may be prepended to the input.
+void common_chat_session::init_content_only() {
+    content_only_ = false;
+    if (!parser_params.generation_prompt.empty() || !result.content.empty() || !result.reasoning_content.empty() ||
+        !result.tool_calls.empty()) {
+        return;
+    }
+    if (parser_params.parser.empty()) {
+        content_only_ = true;
+        return;
+    }
+    static const std::string canonical[] = {
+        [] {
+            auto a = build_chat_peg_parser([](common_chat_peg_builder & p) { return p.content(p.rest()) + p.end(); });
+            return a.dump(a.root());
+        }(),
+        [] {
+            auto a = build_chat_peg_parser(
+                [](common_chat_peg_builder & p) { return p.eps() + (p.eps() + p.content(p.rest()) + p.end()); });
+            return a.dump(a.root());
+        }(),
+    };
+    const std::string mine = parser_params.parser.dump(parser_params.parser.root());
+    for (const auto & c : canonical) {
+        if (mine == c) {
+            content_only_ = true;
+        }
+    }
+}
+
+// complete and valid UTF-8 (no overlong forms, no surrogates, nothing above U+10FFFF)
+static bool is_complete_utf8(const std::string & s) {
+    const auto * p = (const unsigned char *) s.data();
+    const size_t n = s.size();
+    for (size_t i = 0; i < n;) {
+        const unsigned c = p[i];
+        size_t len;
+        unsigned cp;
+        if (c < 0x80) { i++; continue; }
+        if ((c & 0xE0) == 0xC0) { len = 2; cp = c & 0x1F; }
+        else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0F; }
+        else if ((c & 0xF8) == 0xF0) { len = 4; cp = c & 0x07; }
+        else { return false; }
+        if (i + len > n) { return false; }
+        for (size_t k = 1; k < len; k++) {
+            if ((p[i + k] & 0xC0) != 0x80) { return false; }
+            cp = (cp << 6) | (p[i + k] & 0x3F);
+        }
+        static const unsigned min_cp[] = { 0, 0, 0x80, 0x800, 0x10000 };
+        if (cp < min_cp[len] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) { return false; }
+        i += len;
+    }
+    return true;
+}
+
+bool common_chat_session::feed_content(const common_chat_input & chunk) {
+    GGML_ASSERT(!finished && "feed_content() after finish()");
+    if (!content_only_ || !is_complete_utf8(chunk.text)) {
+        content_only_ = false; // a parse (feed) follows; it decides from now on
+        return false;
+    }
+    input.append(chunk);
+    result.content += chunk.text;
+    return true;
 }
 
 void common_chat_session::apply_sampling(common_params_sampling & sampling) const {
@@ -1953,6 +2022,7 @@ void common_chat_session::apply_sampling(common_params_sampling & sampling) cons
 
 const common_chat_msg & common_chat_session::feed(const common_chat_input & chunk) {
     GGML_ASSERT(!finished && "feed() after finish()");
+    content_only_ = false; // #119: from here on the parser decides
     input.append(chunk);
     auto msg = common_chat_parse(input, true, parser_params);
     if (!msg.empty()) {

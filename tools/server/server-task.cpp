@@ -161,6 +161,23 @@ common_chat_msg task_result_state::update_chat_msg(
         bool is_partial,
         std::vector<common_chat_msg_diff> & diffs,
         bool filter_tool_calls) {
+    // #119: plain content (common_chat_session::feed_content): the chunk is the content's delta, without re-parsing the
+    // whole output and copying the message; the same diffs as below.
+    if (is_partial && chat_session.feed_content(added)) {
+        if (!chat_session.msg().empty()) {
+            if (!filter_tool_calls) {
+                diffs.clear();
+            }
+            if (!added.text.empty()) {
+                common_chat_msg_diff d;
+                d.content_delta = added.text;
+                diffs.push_back(std::move(d));
+            }
+            chat_msg.role    = chat_session.msg().role;
+            chat_msg.content += added.text;
+        }
+        return chat_msg;
+    }
     auto msg_prv_copy = chat_msg;
     auto new_msg = is_partial ? chat_session.feed(added) : chat_session.finish(added);
     if (!new_msg.empty()) {
