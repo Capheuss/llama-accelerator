@@ -60,6 +60,18 @@ finish() {
     exec >&- 2>&-
     wait "$tee_pid"
 }
+# The AMS temperatures (PS, remote/PL, ...) in degrees C, from (raw + offset) x scale / 1000; and the CPU clock.
+temps() {
+    local out="" d=/sys/bus/iio/devices/iio:device0 f
+    for f in "$d"/in_temp*_raw; do
+        [ -e "$f" ] || continue
+        local b=${f%_raw} raw off scale label
+        raw=$(cat "$f"); off=$(cat "${b}_offset" 2>/dev/null || echo 0); scale=$(cat "${b}_scale" 2>/dev/null || echo 1)
+        label=$(cat "${b}_label" 2>/dev/null || basename "$b")
+        out="$out $label $(awk -v r="$raw" -v o="$off" -v s="$scale" 'BEGIN { printf "%.1f", (r + o) * s / 1000 }') C,"
+    done
+    echo "${out# } cpu0 $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq) kHz"
+}
 idle_jiffies() { awk '$1 == "cpu" { print $5 + $6; t = 0; for (i = 2; i <= NF; i++) t += $i; print t }' /proc/stat | paste -sd' '; }
 
 # benchmark.py under a wrapper that prints the client's own CPU time at exit (getrusage of the Python process; the
@@ -69,6 +81,7 @@ bench() { # bench <server binary> <tag> [extra benchmark.py args]
     local out=$here/bench-$tag-$mname-$stamp.json
     echo; echo "== benchmark $tag: $server, $(basename "$model") (Lab 1 harness, -t 1, MRD) $(date -u +%FT%TZ)"
     sha256sum "$server"
+    echo "temperatures before: $(temps)"
     read -r i0 t0 <<< "$(idle_jiffies)"
     local w0; w0=$(date +%s)
     python3 - "$BENCH/benchmark.py" --llama-server "$server" --model "$model" --threads 1 \
@@ -85,6 +98,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
     local b=$?
     read -r i1 t1 <<< "$(idle_jiffies)"
+    echo "temperatures after: $(temps)"
     echo "benchmark exit $b, wall $(( $(date +%s) - w0 )) s; CPU idle $(( i1 - i0 )) of $(( t1 - t0 )) jiffies over the run"
     python3 -c "import json,sys; r=json.load(open(sys.argv[1])); q, p = r['quality'], r['performance']; print('score', q.get('score_100'), 'decode_tok_s', p.get('decode_tok_s'), 'generated_tokens', p.get('generated_tokens'), 'prompt_tokens', p.get('prompt_tokens'), 'prefill_tok_s', p.get('prefill_tok_s'), 'ttft_ms_median', p.get('ttft_ms_median'))" \
         "$out" 2>/dev/null || echo "(could not read the report)"
