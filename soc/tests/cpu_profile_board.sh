@@ -16,6 +16,7 @@
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
 #      "spin yield"; spin, yield, irq or pace@NS, SOC_ACCEL_POLL and SOC_ACCEL_POLL_NS), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
 #      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
+#   9. ddrload (step "ddrload"): accel_test --engine under each CPU load in LOAD_MODES (accel_test --cpu-load).
 #   8. ab (step "ab"): AB_N pairs (default 5), this build and AB_SERVER (another staged llama-server), alternating.
 #   7. repeat (step "repeat"): the default build REPEAT_N times (default 10) with --verbose, to catch the intermittent
 #      slow runs; with SAMPLE_S, proc_sampler.py every SAMPLE_S s (proc-repeat-<i>-<stamp>.csv; costs CPU, see below).
@@ -140,6 +141,17 @@ if has engine; then
     for p in hellaswag arc_easy ifeval; do
         echo; echo "######## 1. accel_test --engine: $p"
         ./accel_board_test.sh "$bit" --core A16Q4 --cached --settle-us 20000 --repeat-token 3 --engine "$model" "$here/runs/$p" || rc=1
+    done
+fi
+
+# ddrload (#119): accel_test --engine on 40 tokens of #104's hellaswag prompt once per CPU load in LOAD_MODES (default
+# "spin idle alu l1 ddr-rd ddr-rw"): what the CPU does while each job runs (accel_test --cpu-load), to see whether its
+# memory traffic slows the engine
+if has ddrload; then
+    for m in ${LOAD_MODES:-spin idle alu l1 ddr-rd ddr-rw}; do
+        echo; echo "######## ddrload: accel_test --engine, CPU load $m during each job"
+        ./accel_board_test.sh "$bit" --core A16Q4 --cached --settle-us 2000 --engine "$model" "$here/runs/hellaswag" \
+            --tokens 40 --cpu-load "$m" | grep -E "^engine:|RESULT|FAIL" || rc=1
     done
 fi
 
