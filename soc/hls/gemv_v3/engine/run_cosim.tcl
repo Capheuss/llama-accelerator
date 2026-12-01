@@ -4,7 +4,7 @@
 #   vitis_hls -f soc/hls/gemv_v3/engine/run_cosim.tcl
 #
 # Environment: ENG_DESIGN (default A16Q4), ENG_MODEL (the GGUF), ENG_RUN (one of #104's <model>/<prompt>
-# directories), ENG_N (tokens, default 2), HLS_OUT (default /misc/scratch/$USER/soc-design/cosim-engine),
+# directories), ENG_N (tokens, default 2), HLS_OUT (default soc/work/cosim-engine),
 # HLS_CLOCK_NS (4). The m_axi depth is raised to cover the model image, the KV cache and the logits.
 proc env_or {name default} {
     if {[info exists ::env($name)] && $::env($name) ne ""} { return $::env($name) }
@@ -14,7 +14,7 @@ set design [env_or ENG_DESIGN A16Q4]
 set model  [env_or ENG_MODEL ""]
 set run    [env_or ENG_RUN ""]
 set n      [env_or ENG_N 2]
-set out    [env_or HLS_OUT /misc/scratch/[env_or USER [exec id -un]]/soc-design/cosim-engine]
+set out    [env_or HLS_OUT [file normalize [file join [file dirname [info script]] ../../.. work cosim-engine]]]
 set clock  [env_or HLS_CLOCK_NS 4]
 if {$model eq "" || $run eq ""} { puts "set ENG_MODEL and ENG_RUN"; exit 2 }
 set engine [file dirname [file normalize [info script]]]

@@ -41,8 +41,10 @@ Whether hardware computes the `vecs` dot products of a row in parallel (more mul
 another (same multipliers, fewer weight reads) is the HLS kernel's choice (#12). The interface is the same.
 
 Hardware has one AXI master port (`m_axi_gmem`, 128 bits, to `S_AXI_HP0_FPD`) and one AXI-Lite slave
-(`s_axi_control`, on `M_AXI_HPM0_FPD`). The interrupt output is wired to `pl_ps_irq0` and not used by
-software (PLAN section 5.4).
+(`s_axi_control`, on `M_AXI_HPM0_FPD`). The interrupt output is wired to `pl_ps_irq0` (PLAN section 5.4). Software
+polls by default; #119's HAL can instead wait for the v3 token job's done interrupt (`SOC_ACCEL_POLL=irq`) through
+PYNQ's UIO node `fabric`, which holds that IRQ: it sets `IER` = done and `GIE` = 1 while the engine is loaded, clears
+`ISR` before each job, and sets both back to 0 at exit.
 
 ## 2. Register map
 
@@ -70,8 +72,8 @@ register window (#64) is 64 KiB at the same base. Software maps it through the d
 | Offset | Name | Width | Access (SW) | Reset | Written by | v1 | Meaning |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0x00 | `AP_CTRL` | 32 (bits 0-3, 7, 9 used) | R/W | 0 | SW: bit 0 only. HW: the rest | yes | bit 0 `ap_start` (R/W, cleared by HW when the job is accepted), bit 1 `ap_done` (R, **clear on read**), bit 2 `ap_idle` (R), bit 3 `ap_ready` (R, clear on read), bit 7 `auto_restart` (R/W, SW keeps 0), bit 9 `interrupt` (R) |
-| 0x04 | `GIE` | 1 | R/W | 0 | SW | yes | Global interrupt enable. SW keeps 0 |
-| 0x08 | `IER` | 2 | R/W | 0 | SW | yes | bit 0 done IRQ, bit 1 ready IRQ. SW keeps 0 |
+| 0x04 | `GIE` | 1 | R/W | 0 | SW | yes | Global interrupt enable. SW keeps 0, except `SOC_ACCEL_POLL=irq` (section 5) |
+| 0x08 | `IER` | 2 | R/W | 0 | SW | yes | bit 0 done IRQ, bit 1 ready IRQ. SW keeps 0, except `SOC_ACCEL_POLL=irq` (done) |
 | 0x0C | `ISR` | 2 | R / toggle on write | 0 | HW (SW toggles to clear) | yes | bit 0 done, bit 1 ready |
 | 0x10 | `AP_RETURN` | 32 | R | 0 | HW, at job end | yes | Return code (section 7). Holds its value until the next job ends |
 | 0x18 | `ROWS` | 32 | R/W | 0 | SW | yes | Rows in this job, 0 .. `SOC_ACCEL_MAX_ROWS`. 0 is a probe job (section 6.1) |

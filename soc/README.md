@@ -63,16 +63,20 @@ Rules that apply here:
 
 - Tools run from Tcl or scripts, never only from the GUI, so anyone can rebuild from a clean clone.
 - Source, scripts and the committed outputs stay in this repository. What the tools generate
-  (Vivado and HLS project directories, build trees) is never committed: put it under
-  `/misc/scratch/$USER/soc-design/`, or anywhere under `/misc/scratch/$USER/`. Logs go in `logs/`. `.gitignore` catches the usual Vivado and Vitis leftovers as a safety net.
+  (Vivado and HLS project directories, co-simulations, the ASIC flow, kernel builds) is never committed: it
+  all goes in **`soc/work/`**, one git-ignored directory in the clone, and every script defaults there. Downloaded
+  inputs go there too: GGUF models in `soc/work/models/`. #104's golden vectors are the exception: they sit with the
+  golden models, in `soc/golden/vectors/` (git-ignored, like the A16 copies in `soc/golden/vectors-a16/`).
+  Logs go in `logs/`. Keep the clone itself under `/misc/scratch/$USER/`, not in your home directory (its quota is small).
+  `.gitignore` catches the usual Vivado and Vitis leftovers elsewhere as a safety net.
 - Shared files here are listed in [CODEOWNERS](../CODEOWNERS) and need a teammate's review.
   Add your own new directories to it as AGENTS.md section 1 describes.
 
 ## Building llama-server and llama-cli for the board
 
 Cross-build static aarch64 binaries with the repo's toolchain file. On the course servers the default
-`cmake` is 3.3, which is too old: use `cmake3`. Run from a build directory outside the source tree
-(see the rules above). This exact command was run on 2026-11-13 from commit 05bcd6783 (build 12369) and produced
+`cmake` is 3.3, which is too old: use `cmake3`. Run from a build directory in `soc/work/` (for example
+`soc/work/llama-arm`, which `soc/sim/run_cosim.sh` looks in). This exact command was run on 2026-11-13 from commit 05bcd6783 (build 12369) and produced
 both binaries (they link dynamically only libstdc++, libm, libgcc_s and libc); it was run again on 2026-11-20
 from PR #111's `ed2f19607` for the v3 HAL:
 

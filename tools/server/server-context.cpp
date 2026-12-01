@@ -6,6 +6,7 @@
 #include "server-common.h"
 #include "server-decision.h"
 #include "server-http.h"
+#include "server-prof.h"
 #include "server-task.h"
 #include "server-queue.h"
 #include "server-realtime.h"
@@ -325,6 +326,13 @@ struct server_slot {
     llama_tokens generated_tokens;
     size_t n_sent_text = 0; // number of sent text character (i.e. handle partial UTF-8 on streaming)
 
+    // #119: streamed tokens counted as sent (n_sent_text) but not yet in a chunk: the last stream_pending_bytes of the
+    // sent text and their tokens. stream_flush_due: send them after the next decode starts (stream_flush_due_slots).
+    size_t       stream_pending_bytes = 0;
+    llama_tokens stream_pending_tokens;
+    int64_t      stream_last_chunk_us = 0;
+    bool         stream_flush_due     = false;
+
     std::vector<completion_token_output> generated_token_probs;
 
     bool has_next_token = true;
@@ -434,6 +442,10 @@ struct server_slot {
         stop           = STOP_TYPE_NONE;
         stopping_word  = "";
         n_sent_text    = 0;
+        stream_pending_bytes = 0;
+        stream_pending_tokens.clear();
+        stream_last_chunk_us = 0;
+        stream_flush_due     = false;
 
         if (can_speculate()) {
             spec_draft.clear();
@@ -2179,7 +2191,7 @@ private:
 
             slot.add_token(result);
             if (slot.task->params.stream) {
-                send_partial_response(slot, result, false);
+                stream_token(slot, result);
             }
         }
 
@@ -2348,7 +2360,51 @@ private:
         queue_results.send(std::move(res));
     }
 
-    void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false) {
+    // #119: streamed tokens in groups of params_base.stream_group per chunk. The first token goes out at once (time to
+    // first token), and a group also when params_base.stream_group_ms has passed since the last chunk (a slow model still
+    // streams; 0 = no timer) and before the final response. The chunk is queued after the next decode has started (the engine's
+    // token job runs asynchronously), so the HTTP thread and the client handle it while the engine works. Requests
+    // with n_probs (per-token probabilities) or timings_per_token keep a chunk per token. The concatenated content is
+    // the same bytes either way.
+    void stream_token(server_slot & slot, const completion_token_output & tkn) {
+        const auto & p = slot.task->params;
+        if (params_base.stream_group <= 1 || p.sampling.n_probs > 0 || p.timings_per_token) {
+            send_partial_response(slot, tkn, false);
+            return;
+        }
+        slot.stream_pending_bytes += tkn.text_to_send.size();
+        slot.stream_pending_tokens.push_back(tkn.tok);
+        const int64_t t_now = ggml_time_us();
+        const int64_t max_us = (int64_t) params_base.stream_group_ms * 1000;
+        if (slot.stats.n_gen <= 1 || (int32_t) slot.stream_pending_tokens.size() >= params_base.stream_group ||
+            (max_us > 0 && t_now - slot.stream_last_chunk_us >= max_us)) {
+            slot.stream_flush_due = true;
+        }
+    }
+
+    void stream_flush(server_slot & slot) {
+        slot.stream_flush_due = false;
+        if (slot.stream_pending_tokens.empty()) {
+            return;
+        }
+        send_partial_response(slot, {}, false, false, &slot.stream_pending_tokens, slot.stream_pending_bytes);
+        slot.stream_pending_tokens.clear();
+        slot.stream_pending_bytes = 0;
+        slot.stream_last_chunk_us = ggml_time_us();
+    }
+
+    // The groups that are due, once the next decode has started (or at the end of an iteration without one).
+    void stream_flush_due_slots() {
+        for (auto & slot : slots) {
+            if (slot.stream_flush_due && slot.task) {
+                stream_flush(slot);
+            }
+        }
+    }
+
+    void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false,
+                               const llama_tokens * group = nullptr, size_t group_bytes = 0) {
+        SPROF_SCOPE(SEND_PARTIAL);
         auto res = std::make_unique<server_task_result_cmpl_partial>();
 
         res->id    = slot.task->id;
@@ -2363,6 +2419,10 @@ private:
         }
         if (is_begin) {
             res->is_begin = true;
+        } else if (group) {
+            // #119: the group's text is the last group_bytes of the sent text
+            res->content = slot.generated.substr(slot.n_sent_text - group_bytes, group_bytes);
+            res->tokens  = *group;
         } else {
             res->content = slot.generated.substr(slot.n_sent_text - tkn.text_to_send.size(), tkn.text_to_send.size());
             res->tokens.assign(1, tkn.tok);
@@ -2404,6 +2464,9 @@ private:
     }
 
     void send_final_response(server_slot & slot) {
+        if (slot.task->params.stream) {
+            stream_flush(slot); // #119: the last group, before the final response (which carries no content in stream mode)
+        }
         auto res = std::make_unique<server_task_result_cmpl_final>();
 
         res->id      = slot.task->id;
@@ -3555,6 +3618,7 @@ private:
     }
 
     void update_slots() {
+        SPROF_ITER_GUARD(); // #119
 #ifdef DEBUG_TIMINGS
         static int64_t t_prev = 0;
         int64_t t_start = ggml_time_us();
@@ -3598,6 +3662,7 @@ private:
 
         try {
             scoped_timer t(t_pre_decode, n_pre_decode);
+            SPROF_SCOPE(PRE_DECODE);
             pre_decode();
         } catch (const std::exception & e) {
             SRV_ERR("pre_decode() failed: %s\n", e.what());
@@ -3653,7 +3718,12 @@ private:
                 // TODO @ngxson : maybe handle n_batch == 1 here instead of inside decode()
 
                 batch.render(off, n_tokens);
-                bool ok = decode(n_batch, off);
+                SPROF_BATCH(n_tokens);
+                bool ok;
+                {
+                    SPROF_SCOPE(DECODE);
+                    ok = decode(n_batch, off);
+                }
 #ifdef DEBUG_TIMINGS
                 llama_synchronize(ctx_tgt);
 #endif
@@ -3674,14 +3744,23 @@ private:
                 break; // stop any further processing
             }
 
+            // #119: the token job is running now; hand the due chunks to the HTTP thread meanwhile
+            stream_flush_due_slots();
+
             try {
                 scoped_timer t(t_post_decode, n_post_decode);
+                SPROF_SCOPE(POST_DECODE);
                 post_decode(n_tokens, off);
             } catch (const std::exception & e) {
                 SRV_ERR("post_decode() failed: %s\n", e.what());
                 abort_all_slots("post_decode() failed: " + std::string(e.what()));
                 break; // stop any further processing
             }
+        }
+
+        // #119: groups still due without a decode to overlap with (the next iteration has none, or it failed)
+        if (batch.size() == 0) {
+            stream_flush_due_slots();
         }
     }
 
@@ -4722,7 +4801,9 @@ private:
         // generated token (about 0.26 ms on one A53 at 300 MHz, against the accelerator's ~1 ms token), and the loop
         // handles new tasks before the next step anyway.
         if (batch.view.size() == 1) {
-            work();
+            // #119: and without the synchronize: the SoC engine's token job is asynchronous, and the sampler's logits
+            // read (llama_get_logits_ith) waits for it, after the due stream chunks have been queued meanwhile.
+            ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
         } else {
             queue_tasks.yield_to_queue(work);
         }
@@ -4904,6 +4985,8 @@ private:
             llama_token id;
             {
                 scoped_timer timer(t_sampl, n_sampl);
+                SPROF_SCOPE(SAMPLE);
+                SPROF_SAMPLED();
                 // #31: greedy requests skip the sampler chain (nothing below reads the candidates without n_probs)
                 id = common_sampler_sample_greedy(slot.smpl.get(), slot.ctx_tgt, tok_idx);
                 if (id == LLAMA_TOKEN_NULL) {
@@ -4930,14 +5013,23 @@ private:
 
             completion_token_output result;
             result.tok          = id;
-            result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
+            {
+                SPROF_SCOPE(PIECE);
+                result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
+            }
             result.prob         = 1.0f; // TODO: set it here instead of doing inside populate_token_probs
 
             if (slot.task->params.sampling.n_probs > 0) {
+                SPROF_SCOPE(PROBS);
                 populate_token_probs(slot, result, slot.task->params.post_sampling_probs, params_base.special, tok_idx);
             }
 
-            if (!process_token(result, slot)) {
+            bool more;
+            {
+                SPROF_SCOPE(PROCESS_TOKEN);
+                more = process_token(result, slot);
+            }
+            if (!more) {
                 // release slot because of stop condition
                 slot.print_timings();
                 send_final_response(slot);
@@ -5524,6 +5616,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                 return res_this->should_stop();
             };
 
+            SPROF_HCALL(res_this); // #119
             try {
                 if (effective_should_stop()) {
                     SRV_DBG("%s", "stopping streaming due to should_stop condition\n");
@@ -5559,6 +5652,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                 // receive subsequent results
                 bool timeout = false;
                 int64_t start_time = ggml_time_ms();
+#ifdef LLAMA_PROF
+                std::unique_ptr<sprof::hscope> sprof_wait_ = std::make_unique<sprof::hscope>(sprof::H_WAIT);
+#endif
                 auto result = rd.next([&timeout, &start_time, sse_ping_interval, &effective_should_stop]() {
                     if (effective_should_stop()) {
                         return true; // should_stop condition met
@@ -5568,6 +5664,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                     }
                     return false;
                 });
+#ifdef LLAMA_PROF
+                sprof_wait_.reset(); // #119: the wait ends here
+#endif
 
                 if (timeout) {
                     // some clients may time out (e.g. undici) will time out if no data is received for a while, so we need to send a ping to keep the connection alive
@@ -5581,6 +5680,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                     GGML_ASSERT(effective_should_stop());
                     return false; // should_stop condition met
                 }
+
+                SPROF_CHUNK();
+                SPROF_HSCOPE(H_FORMAT); // #119: from here to the return, the chunk's text
 
                 // send the results
                 if (result->is_error()) {

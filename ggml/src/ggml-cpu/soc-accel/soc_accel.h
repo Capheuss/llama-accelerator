@@ -61,6 +61,11 @@ int soc_accel_dev_gemv(const void * w, size_t w_stride, int64_t rows, int64_t ne
 uint32_t soc_accel_dev_v3_design(void);
 int soc_accel_dev_engine_load(const void * image, uint32_t bytes, uint32_t layers, uint32_t vocab);
 int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out);
+// #119: the same job in two halves. _start returns while the engine runs (finishing any job still outstanding
+// first); _finish waits for it and converts the logits into the out given to _start (0 if none is outstanding).
+int soc_accel_dev_engine_token_start(uint32_t token, uint32_t pos, float * out);
+int soc_accel_dev_engine_token_finish(void);
+bool soc_accel_dev_engine_pending(void);
 
 void ggml_soc_accel_init(void);
 void ggml_soc_accel_set_mode(enum ggml_soc_accel_mode mode);

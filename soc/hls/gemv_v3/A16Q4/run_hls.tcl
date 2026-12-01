@@ -5,7 +5,7 @@
 # Environment (all optional):
 #   HLS_PART      FPGA part                      (default xczu3eg-sbva484-1-e, Ultra96)
 #   HLS_CLOCK_NS  clock period, ns               (default 4: 250 MHz, as v2)
-#   HLS_OUT       project directory              (default /misc/scratch/$USER/soc-design/hls-gemv-v3-A16Q4)
+#   HLS_OUT       project directory              (default soc/work/hls-gemv-v3-A16Q4)
 #   HLS_STEPS     any of csim csynth cosim export (default all four)
 #   HLS_CFLAGS    extra compiler flags for the design and testbench, e.g. -DSOC_GEMV_RD_OUTSTANDING=4 (soc_gemv.h)
 #   HLS_EXPORT_FLOW  syn or impl: export also runs Vivado out-of-context synthesis (or implementation) on
@@ -28,7 +28,7 @@ set clock_ns [env_or HLS_CLOCK_NS 4]
 if {[info exists ::env(HLS_OUT)] && $::env(HLS_OUT) ne ""} {
     set out $::env(HLS_OUT)
 } else {
-    set out /misc/scratch/[env_or USER [exec id -un]]/soc-design/hls-gemv-v3-A16Q4
+    set out [file normalize [file join [file dirname [info script]] ../../.. work hls-gemv-v3-A16Q4]]
 }
 set steps    [env_or HLS_STEPS "csim csynth cosim export"]
 set vectors  [env_or HLS_VECTORS ""]

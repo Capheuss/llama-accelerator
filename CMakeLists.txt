@@ -222,6 +222,13 @@ if (LLAMA_USE_SYSTEM_GGML)
     add_library(ggml ALIAS ggml::ggml)
 endif()
 
+# Team 2 (ECE382M), #119: per-token profilers (tools/server/server-prof.h, llama_context::decode), printed at exit. OFF:
+# the grader builds with these defaults, and the graded binary has none of it.
+option(LLAMA_PROF "llama: profile the per-token CPU cost (#119)" OFF)
+if (LLAMA_PROF)
+    add_compile_definitions(LLAMA_PROF)
+endif()
+
 if (NOT TARGET ggml AND NOT LLAMA_USE_SYSTEM_GGML)
     set(GGML_BUILD_NUMBER ${LLAMA_BUILD_NUMBER})
     set(GGML_BUILD_COMMIT ${LLAMA_BUILD_COMMIT})

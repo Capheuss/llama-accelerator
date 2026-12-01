@@ -3594,6 +3594,30 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_SSE_PING_INTERVAL"));
     add_opt(common_arg(
+        {"--stream-group"}, "N",
+        string_format("streamed generations: send a chunk every N tokens (also on the first token, after --stream-group-ms "
+                      "without one, and at the end; 1 = a chunk per token; requests with n_probs or timings_per_token always "
+                      "get one per token) (default: %d)", params.stream_group),
+        [](common_params & params, int value) {
+            if (value < 1) {
+                throw std::invalid_argument("--stream-group must be at least 1");
+            }
+            params.stream_group = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_STREAM_GROUP"));
+    add_opt(common_arg(
+        {"--stream-group-ms"}, "MS",
+        string_format("streamed generations: also send a chunk once MS milliseconds have passed since the last one, "
+                      "however few tokens it has (0 = no timer: only every --stream-group tokens) (default: %d)",
+                      params.stream_group_ms),
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("--stream-group-ms must be 0 or more");
+            }
+            params.stream_group_ms = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_STREAM_GROUP_MS"));
+    add_opt(common_arg(
         {"--threads-http"}, "N",
         string_format("number of threads used to process HTTP requests (default: %d)", params.n_threads_http),
         [](common_params & params, int value) {

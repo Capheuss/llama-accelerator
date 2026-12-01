@@ -34,13 +34,17 @@ static uint32_t hist_n[ENG_MAX_SEQ];
 static int32_t  held_seq = -1;
 static uint32_t held_n;
 static uint64_t n_tokens, n_replays, n_replayed;
+static uint32_t n_norm_rescaled; // #119: norm vectors divided by a power of two to fit the engine's format
 static int32_t  last_seq, last_pos; // the token compare() is called for
 static uint64_t v_tokens, v_bad, v_top;
 static double   v_max_rel;
 
+static int finish(void); // #119: below
+
 static void print_stats(void) {
-    fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64 "\n",
-            on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed);
+    (void) finish();
+    fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64
+            " norm_rescaled=%u\n", on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed, n_norm_rescaled);
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_VALIDATE) {
         fprintf(stderr, "soc_accel: engine validated_tokens=%" PRIu64 " bad_tokens=%" PRIu64 " top1_differs=%" PRIu64 " max_rel_rms=%.3g\n",
                 v_tokens, v_bad, v_top, v_max_rel);
@@ -102,8 +106,9 @@ static int load(const void * mem, const struct ggml_soc_accel_engine_tensor * t,
         g[i].data = (uint8_t *) (uintptr_t) t[i].data; // read only
     }
     soc_eng_model m;
-    const int packed = soc_eng_model_from_gguf(g, n, &m);
+    const int packed = soc_eng_model_from_gguf_ex(g, n, &m, &n_norm_rescaled);
     free(g);
+    if (packed == -2) { *why = "a norm weight is negative or not finite, which the engine's norm format cannot hold"; return -1; }
     if (packed != 0) { *why = "the model is missing a tensor the engine needs (output.weight is not tied)"; return -1; }
     const size_t bytes = soc_eng_image_bytes(m.fmt, m.layers, nv);
     image              = malloc(bytes);
@@ -142,6 +147,10 @@ fail:
 
 static bool validate(void) { return ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_VALIDATE; }
 
+// #119: the device's token job is asynchronous: run_async starts it and returns; finish() waits for it. Every entry
+// point below that reads or changes the engine's state finishes an outstanding job first.
+static int finish(void) { return on_device ? soc_accel_dev_engine_token_finish() : 0; }
+
 static int run(uint32_t tok, uint32_t pos, float * out) {
     n_tokens++;
     if (on_device) { return soc_accel_dev_engine_token(tok, pos, out); }
@@ -150,7 +159,16 @@ static int run(uint32_t tok, uint32_t pos, float * out) {
     return 0;
 }
 
-static int token(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
+static int run_async(uint32_t tok, uint32_t pos, float * out) {
+    if (!on_device) { return run(tok, pos, out); }
+    n_tokens++;
+    return soc_accel_dev_engine_token_start(tok, pos, out);
+}
+
+// One token of seq at pos; with async, the last job (the token itself) is left running and finish_token() completes
+// it (its logits are in out only then). Replays of earlier tokens always run to completion first.
+static int token_impl(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why, bool async) {
+    if (finish() != 0) { *why = "token job failed"; return -1; }
     if (seq < 0 || seq >= ENG_MAX_SEQ || pos < 0 || pos >= (int32_t) SOC_V3_CTX || tok < 0 || (uint32_t) tok >= vocab) {
         *why = "sequence, position (512 at most) or token outside the engine";
         return -1;
@@ -168,11 +186,22 @@ static int token(int32_t seq, int32_t pos, int32_t tok, float * out, const char 
     for (; held_n < (uint32_t) pos; held_n++, n_replayed++) {
         if (run((uint32_t) hist[seq][held_n], held_n, NULL)) { *why = "token job failed"; return -1; }
     }
-    if (run((uint32_t) tok, (uint32_t) pos, out)) { *why = "token job failed"; return -1; }
+    if ((async ? run_async : run)((uint32_t) tok, (uint32_t) pos, out)) { *why = "token job failed"; return -1; }
     hist[seq][pos] = tok;
     hist_n[seq]    = (uint32_t) pos + 1;
     last_seq = seq, last_pos = pos;
     held_n         = (uint32_t) pos + 1;
+    return 0;
+}
+
+static int token(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
+    return token_impl(seq, pos, tok, out, why, false);
+}
+static int token_begin(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
+    return token_impl(seq, pos, tok, out, why, true);
+}
+static int finish_token(const char ** why) {
+    if (finish() != 0) { *why = "token job failed"; return -1; }
     return 0;
 }
 
@@ -211,6 +240,7 @@ static void truncate_seq(int32_t s, uint32_t n) {
 
 static void seq_rm(const void * mem, int32_t seq, int32_t p0, int32_t p1) {
     if (!mine(mem)) { return; }
+    (void) finish();
     // Tokens from p0 on are gone or no longer contiguous; a later job past p0 needs them and fails loudly.
     const uint32_t from = p0 < 0 ? 0 : (uint32_t) p0;
     (void) p1;
@@ -221,6 +251,7 @@ static void seq_rm(const void * mem, int32_t seq, int32_t p0, int32_t p1) {
 
 static void set_history(int32_t seq, const int32_t * t, uint32_t n) {
     if (!hist || seq < 0 || seq >= ENG_MAX_SEQ) { return; }
+    (void) finish();
     if (n > SOC_V3_CTX) { n = 0; } // longer than the engine runs: unknown
     if (seq == held_seq) {
         uint32_t same = 0;
@@ -233,6 +264,7 @@ static void set_history(int32_t seq, const int32_t * t, uint32_t n) {
 
 static void seq_cp(const void * mem, int32_t src, int32_t dst, int32_t p0, int32_t p1) {
     if (!mine(mem) || src < 0 || src >= ENG_MAX_SEQ || dst < 0 || dst >= ENG_MAX_SEQ || src == dst) { return; }
+    (void) finish();
     if (p0 <= 0 && p1 < 0) {
         set_history(dst, hist[src], hist_n[src]);
     } else {
@@ -242,6 +274,7 @@ static void seq_cp(const void * mem, int32_t src, int32_t dst, int32_t p0, int32
 
 static void seq_keep(const void * mem, int32_t seq) {
     if (!mine(mem)) { return; }
+    (void) finish();
     for (int32_t s = 0; s < ENG_MAX_SEQ; s++) {
         if (s != seq) { truncate_seq(s, 0); }
     }
@@ -251,11 +284,12 @@ static void seq_forget(const void * mem, int32_t seq) { seq_rm(mem, seq, 0, -1);
 
 static uint32_t history(int32_t seq, const int32_t ** t) {
     if (!hist || seq < 0 || seq >= ENG_MAX_SEQ) { *t = NULL; return 0; }
+    (void) finish();
     *t = hist[seq];
     return hist_n[seq];
 }
 
 static const struct ggml_soc_accel_engine_api api = {
-    load, validate, token, compare, seq_rm, seq_cp, seq_keep, seq_forget, history, set_history,
+    load, validate, token, compare, seq_rm, seq_cp, seq_keep, seq_forget, history, set_history, token_begin, finish_token,
 };
 const struct ggml_soc_accel_engine_api * ggml_soc_accel_get_engine_api(void) { return &api; }
