@@ -648,6 +648,7 @@ struct common_params {
     int32_t timeout_write       = timeout_read;  // http write timeout in seconds
     int32_t sse_ping_interval   = 30;            // SSE ping interval in seconds
     int32_t stream_group        = 8;             // #119: streamed tokens per chunk (1 = a chunk per token, upstream's behavior)
+    int32_t stream_group_ms     = 50;            // #119: ... or a chunk once this long has passed since the last (0 = no timer)
     int32_t n_threads_http      = -1;    // number of threads to process HTTP requests (TODO: support threadpool)
     int32_t n_cache_reuse       = 0;     // min chunk size to reuse from the cache via KV shifting
     bool    cache_prompt        = true;  // whether to enable prompt caching

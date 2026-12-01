@@ -2361,13 +2361,11 @@ private:
     }
 
     // #119: streamed tokens in groups of params_base.stream_group per chunk. The first token goes out at once (time to
-    // first token), and a group also when stream_group_max_us has passed since the last chunk (a slow model still
-    // streams) and before the final response. The chunk is queued after the next decode has started (the engine's
+    // first token), and a group also when params_base.stream_group_ms has passed since the last chunk (a slow model still
+    // streams; 0 = no timer) and before the final response. The chunk is queued after the next decode has started (the engine's
     // token job runs asynchronously), so the HTTP thread and the client handle it while the engine works. Requests
     // with n_probs (per-token probabilities) or timings_per_token keep a chunk per token. The concatenated content is
     // the same bytes either way.
-    static constexpr int64_t stream_group_max_us = 50000;
-
     void stream_token(server_slot & slot, const completion_token_output & tkn) {
         const auto & p = slot.task->params;
         if (params_base.stream_group <= 1 || p.sampling.n_probs > 0 || p.timings_per_token) {
@@ -2377,8 +2375,9 @@ private:
         slot.stream_pending_bytes += tkn.text_to_send.size();
         slot.stream_pending_tokens.push_back(tkn.tok);
         const int64_t t_now = ggml_time_us();
+        const int64_t max_us = (int64_t) params_base.stream_group_ms * 1000;
         if (slot.stats.n_gen <= 1 || (int32_t) slot.stream_pending_tokens.size() >= params_base.stream_group ||
-            t_now - slot.stream_last_chunk_us >= stream_group_max_us) {
+            (max_us > 0 && t_now - slot.stream_last_chunk_us >= max_us)) {
             slot.stream_flush_due = true;
         }
     }

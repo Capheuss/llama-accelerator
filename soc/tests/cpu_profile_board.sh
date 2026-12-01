@@ -14,7 +14,8 @@
 #      idle time over the benchmark (/proc/stat) are recorded for both 3 and 4.
 #   5. sweep (step "sweep", not in the default steps): the default build's benchmark for every streamed-chunk group
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
-#      "spin yield", SOC_ACCEL_POLL), #119's A and B; SWEEP_REPEAT passes (default 1).
+#      "spin yield", SOC_ACCEL_POLL), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "50",
+#      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
 # Staged in this script's directory (SHA256SUMS lists them): llama_accel_v3_A16Q4.bit/.hwh/.build.txt, soc_accel.ko,
 # soc_accel.dtbo, accel_test, accel_board_test.sh, load_overlay.sh, restore_overlay.sh, ps_check.py,
 # hls_macc.bit/.hwh, board_mode.sh, the model, runs/<prompt>/run.txt, llama/{llama-server,llama-cli},
@@ -149,7 +150,10 @@ if has sweep; then
     for rep in $(seq 1 "${SWEEP_REPEAT:-1}"); do
         for poll in ${SWEEP_POLLS:-spin yield}; do
             for g in ${SWEEP_GROUPS:-1 2 4 8 16}; do
-                LLAMA_ARG_STREAM_GROUP=$g SOC_ACCEL_POLL=$poll bench "$here/llama/llama-server" "sweep-g$g-$poll-r$rep"
+                for ms in ${SWEEP_GROUP_MS:-50}; do
+                    LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=$ms SOC_ACCEL_POLL=$poll \
+                        bench "$here/llama/llama-server" "sweep-g$g-ms$ms-$poll-r$rep"
+                done
             done
         done
     done
