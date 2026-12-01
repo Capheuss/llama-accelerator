@@ -37,6 +37,11 @@ struct ggml_soc_accel_engine_api {
     // A sequence's tokens, saved with and restored from llama's sequence state.
     uint32_t (*history)(int32_t seq, const int32_t ** tokens);
     void (*set_history)(int32_t seq, const int32_t * tokens, uint32_t n);
+    // #119: token() in two halves. token_begin starts the token's job and returns while the engine runs (out is not
+    // written yet); finish waits for it and writes out. Every other entry point finishes an outstanding job first.
+    // On the model backend token_begin runs to completion.
+    int  (*token_begin)(int32_t seq, int32_t pos, int32_t token, float * out, const char ** why);
+    int  (*finish)(const char ** why);
 };
 
 const struct ggml_soc_accel_engine_api * ggml_soc_accel_get_engine_api(void);
