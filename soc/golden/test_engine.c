@@ -330,8 +330,8 @@ static void stage_attention(err_t * po, err_t * pg, err_t * oo, err_t * og, cons
                 xk[i] = soc_eng_x32_from_f32(Kall[t * SOC_ENG_DIM + i]);
                 xv[i] = soc_eng_x32_from_f32(Vall[t * SOC_ENG_DIM + i]);
             }
-            soc_eng_kv_record(xk, kc + t * SOC_ENG_KV_BYTES);
-            soc_eng_kv_record(xv, vc + t * SOC_ENG_KV_BYTES);
+            soc_eng_kv_record(xk, kc + t * soc_eng_kv_record_bytes());
+            soc_eng_kv_record(xv, vc + t * soc_eng_kv_record_bytes());
         }
         uint32_t * pr = xmalloc(sizeof(uint32_t) * SOC_ENG_HEADS * SOC_ENG_CTX);
         for (long j = 0; j < nq_tok; j++) {

@@ -160,7 +160,14 @@ void soc_eng_rope(const int32_t * table, uint32_t pos, int32_t * x) {
 
 int soc_eng_kv_bits = 16;
 
-void soc_eng_kv_record(const int32_t * x, uint8_t * record) {
+size_t soc_eng_kv_record_bytes(void) {
+    return soc_eng_kv_bits <= 8 ? SOC_ENG_KV8_BYTES : SOC_ENG_KV_BYTES;
+}
+
+/* x as A16 (the record layout), its values soc_eng_kv_bits wide: 16 is soc_a16_from_exact; narrower, each
+ * 32-value block gets the smallest exponent in -32 .. 8 at which its largest value rounds to at most
+ * 2^(bits-1) - 1, and its values are rounded (nearest even) and saturated to +-(2^(bits-1) - 1). */
+static void kv_a16(const int32_t * x, uint8_t * record) {
     soc_eng_i128 v[SOC_ENG_DIM];
     for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
         v[i] = x[i];
@@ -169,7 +176,6 @@ void soc_eng_kv_record(const int32_t * x, uint8_t * record) {
         soc_a16_from_exact(SOC_ENG_DIM, v, -SOC_ENG_X32_FRAC, record);
         return;
     }
-    /* #125: values of soc_eng_kv_bits bits (sign included) per 32-value block, in the A16 layout */
     const int          unit = -SOC_ENG_X32_FRAC, top = soc_eng_kv_bits - 1;
     const soc_eng_i128 vmax = ((soc_eng_i128) 1 << top) - 1;
     const uint32_t     nb = SOC_ENG_DIM / SOC_ACCEL_BLOCK, eb = SOC_A16_EXP_BYTES(SOC_ENG_DIM);
@@ -201,6 +207,21 @@ void soc_eng_kv_record(const int32_t * x, uint8_t * record) {
     }
 }
 
+void soc_eng_kv_record(const int32_t * x, uint8_t * record) {
+    if (soc_eng_kv_bits > 8) {
+        kv_a16(x, record);
+        return;
+    }
+    /* A8 (#125): the same exponents and values, the values one byte each */
+    uint8_t        a[SOC_ENG_KV_BYTES];
+    const uint32_t eb = SOC_A16_EXP_BYTES(SOC_ENG_DIM);
+    kv_a16(x, a);
+    memcpy(record, a, eb);
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        record[eb + i] = a[eb + 2 * i];
+    }
+}
+
 void soc_eng_exp2_table(uint32_t table[1u << SOC_ENG_EXP_BITS]) {
     for (uint32_t f = 0; f < (1u << SOC_ENG_EXP_BITS); f++) {
         table[f] = (uint32_t) nearbyint(ldexp(exp2(-ldexp((double) f, -SOC_ENG_EXP_BITS)), SOC_ENG_P_FRAC));
@@ -210,6 +231,11 @@ void soc_eng_exp2_table(uint32_t table[1u << SOC_ENG_EXP_BITS]) {
 static int32_t a16_int(const uint8_t * rec, uint32_t i) {
     const uint8_t * p = rec + SOC_A16_EXP_BYTES(SOC_ENG_DIM) + 2 * i;
     return (int16_t) (uint16_t) (p[0] | (p[1] << 8));
+}
+
+/* A KV record's value i, A16 or A8 (soc_eng_kv_record_bytes) */
+static int32_t kv_int(const uint8_t * rec, uint32_t i) {
+    return soc_eng_kv_bits <= 8 ? (int8_t) rec[SOC_A16_EXP_BYTES(SOC_ENG_DIM) + i] : a16_int(rec, i);
 }
 
 static int a16_exp(const uint8_t * rec, uint32_t i) {
@@ -225,19 +251,20 @@ static int a16_exp(const uint8_t * rec, uint32_t i) {
  * out_d = round(acc_d R 2^-69), nearest even. acc_d < 2^88, so acc_d R < 2^120. */
 void soc_eng_attention(const uint32_t * exp2_table, const int32_t * q, const uint8_t * k, const uint8_t * v, uint32_t n,
                        int32_t * out, uint32_t * p, uint64_t * sum) {
-    uint8_t qa[SOC_ENG_KV_BYTES];
-    soc_eng_kv_record(q, qa);
+    uint8_t      qa[SOC_ENG_KV_BYTES];
+    const size_t rb = soc_eng_kv_record_bytes();
+    kv_a16(q, qa); /* q at the KV records' width, in the A16 layout */
     int32_t  s[SOC_ENG_CTX];
     uint32_t pr[SOC_ENG_CTX];
     for (uint32_t h = 0; h < SOC_ENG_HEADS; h++) {
         int32_t m = INT32_MIN;
         for (uint32_t t = 0; t < n; t++) {
-            const uint8_t * kt  = k + (size_t) t * SOC_ENG_KV_BYTES;
+            const uint8_t * kt  = k + (size_t) t * rb;
             soc_eng_i128    dot = 0;
             for (uint32_t d = 0; d < SOC_ENG_HEAD; d++) {
                 const uint32_t i  = SOC_ENG_HEAD * h + d;
                 const int      sh = a16_exp(qa, i) + a16_exp(kt, i) + 64;
-                const soc_eng_i128 pq = (soc_eng_i128) ((int64_t) a16_int(qa, i) * a16_int(kt, i));
+                const soc_eng_i128 pq = (soc_eng_i128) ((int64_t) a16_int(qa, i) * kv_int(kt, i));
                 dot += sh >= 0 ? pq << sh : soc_eng_rshift_even(pq, -sh);
             }
             s[t] = soc_eng_sat32(soc_eng_rshift_even(dot * (soc_eng_i128) SOC_ENG_QK_SCALE, 64 + 32 - SOC_ENG_X32_FRAC));
@@ -264,8 +291,8 @@ void soc_eng_attention(const uint32_t * exp2_table, const int32_t * q, const uin
             const uint32_t i   = SOC_ENG_HEAD * h + d;
             soc_eng_i128   acc = 0;
             for (uint32_t t = 0; t < n; t++) {
-                const uint8_t * vt = v + (size_t) t * SOC_ENG_KV_BYTES;
-                acc += ((soc_eng_i128) pr[t] * a16_int(vt, i)) << (a16_exp(vt, i) + 32);
+                const uint8_t * vt = v + (size_t) t * rb;
+                acc += ((soc_eng_i128) pr[t] * kv_int(vt, i)) << (a16_exp(vt, i) + 32);
             }
             out[i] = soc_eng_sat32(soc_eng_rshift_even(acc * R, 56 + 32 - SOC_ENG_X32_FRAC));
         }
@@ -364,10 +391,10 @@ void soc_eng_forward(const soc_eng_model * m, const soc_eng_tables * t, soc_eng_
         gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_DIM, L->wv, a, v);
         soc_eng_rope(&t->rope[0][0][0], pos, q);
         soc_eng_rope(&t->rope[0][0][0], pos, k);
-        soc_eng_kv_record(k, kv->k[l] + (size_t) pos * SOC_ENG_KV_BYTES);
-        soc_eng_kv_record(v, kv->v[l] + (size_t) pos * SOC_ENG_KV_BYTES);
+        soc_eng_kv_record(k, kv->k[l] + (size_t) pos * soc_eng_kv_record_bytes());
+        soc_eng_kv_record(v, kv->v[l] + (size_t) pos * soc_eng_kv_record_bytes());
         soc_eng_attention(t->exp2, q, kv->k[l], kv->v[l], pos + 1, o, NULL, NULL);
-        soc_eng_kv_record(o, a); /* the o projection's input: A16 of the X32 attention output */
+        kv_a16(o, a); /* the o projection's input: A16 of the X32 attention output, at the KV records' width */
         gemv_x32(m->fmt, SOC_ENG_DIM, SOC_ENG_DIM, L->wo, a, d);
         add_x32(x, d);
         soc_eng_rmsnorm_a16(SOC_ENG_DIM, x, L->ffn_norm, a);

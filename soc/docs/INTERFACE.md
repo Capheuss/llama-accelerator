@@ -40,7 +40,9 @@ all the vectors, instead of once per token.
 Whether hardware computes the `vecs` dot products of a row in parallel (more multipliers) or one after
 another (same multipliers, fewer weight reads) is the HLS kernel's choice (#12). The interface is the same.
 
-Hardware has one AXI master port (`m_axi_gmem`, 128 bits, to `S_AXI_HP0_FPD`) and one AXI-Lite slave
+Hardware has one AXI master port (`m_axi_gmem`, 128 bits, to `S_AXI_HP0_FPD`; v2 and v3 on `S_AXI_HP1_FPD`;
+#125's v4 A16Q4 (`soc/hls/gemv_v4/`) adds a second, read-only `m_axi_gmemw` for the engine's weight reader: weights on HP1, the rest
+on HP0, both into the same DDR at the same addresses) and one AXI-Lite slave
 (`s_axi_control`, on `M_AXI_HPM0_FPD`). The interrupt output is wired to `pl_ps_irq0` (PLAN section 5.4). Software
 polls by default; #119's HAL can instead wait for the v3 token job's done interrupt (`SOC_ACCEL_POLL=irq`) through
 PYNQ's UIO node `fabric`, which holds that IRQ: it sets `IER` = done and `GIE` = 1 while the engine is loaded, clears
@@ -382,7 +384,7 @@ gets about 1.75 s; model M's with one vector (60 MiB, 59 M MACs) about 0.75 s; a
 
 ### 6.3 Cache coherence
 
-The HP ports the IP uses (`S_AXI_HP0_FPD`, `S_AXI_HP1_FPD` for v2) are not cache coherent.
+The HP ports the IP uses (`S_AXI_HP0_FPD`, `S_AXI_HP1_FPD` for v2 and later) are not cache coherent.
 
 - **Weight buffers and the I/O buffer (section 4.2) need no cache maintenance.** The CPU maps them
   uncached, so its writes go to DDR. Only the barriers in 6.2 are needed. The CPU only writes them, and
@@ -643,7 +645,8 @@ the hardware matches bit for bit. Sections 1 to 10 hold for v3 except where this
 
 The probe job (section 6.1) is unchanged. `HW_VERSION` is `0x00020000` (2.0). `HW_CAPS`: bit 0 XLATE (0),
 **bit 1 ENGINE** (the token job, 11.5; v1/v2 hold log2(NACC) in bits 4:1, v3 has no accumulator count),
-bits 4:2 zero, bits 7:5 the design code, bits 15:8 max_vecs (1), bits 31:16 max_blocks (24). Software
+**bit 2 KV8** (#125: the engine's KV records are A8, 11.7; only with ENGINE), bits 4:3 zero, bits 7:5 the
+design code, bits 15:8 max_vecs (1), bits 31:16 max_blocks (24). Software
 accepts only the design it was built for; a v3 HAL treats v1/v2 bitstreams and the other design as
 absent, and the v2 HAL treats every v3 bitstream as absent (its version check fails).
 
@@ -742,6 +745,16 @@ dropping cached tokens) needs no clearing. **Software keeps the cache in step wi
 the positions the engine holds must be the tokens llama.cpp believes are cached, including when
 llama-server reuses a prompt prefix (`cache_prompt`), so a job after a reused prefix starts at the first new
 position. The HAL never reads or writes it.
+
+**A8 records (#125, `HW_CAPS.KV8`):** `[9 int8 exponents, zero pad to 16][288 int8 values]`, 304 bytes
+(`SOC_V3_KV8_RECORD_BYTES`), element `j` of block `b` = `v_j x 2^e_b` with `v_j` in -127 .. 127. They are
+packed at 304 bytes from the start of the same K and V regions (`SOC_V3_KV_KR` / `SOC_V3_KV_VR` with the
+record size): the buffer, the layer stride and the V region's offset stay as above, so the HAL allocates
+and passes the same buffer for either. Each 32-value block gets the smallest exponent in -32 .. 8 at which
+its largest value rounds to at most 127 (nearest even), its values rounded the same way and saturated to
++-127; the same 8-bit conversion applies to q inside attention and to the attention output (the o
+projection's input). The golden model is `soc_eng_kv_bits = 8` (`soc/golden/engine.h`); tests that compare
+records (`accel_test --engine`, `tb_engine`) read KV8 and compare at the record's size.
 
 ### 11.8 Logits
 

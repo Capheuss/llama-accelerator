@@ -58,6 +58,7 @@ static uint64_t  g_timeout_ns; /* nonzero: this job's timeout (the token job's) 
 static uint32_t  g_tok_repeat; /* --repeat-token R: each token job run R more times, back to back */
 static uint32_t  g_settle_us;  /* --settle-us U: sleep U us before each token's first timed job */
 static const accel_core * g_core;
+static uint32_t           g_caps; /* the probe's HW_CAPS (#125: KV8 picks the engine test's KV records) */
 static int       g_cached;
 static int       g_jobs, g_fail, g_skip, g_repeat = 1, g_quick;
 static uint64_t  g_rng = 0x9E3779B97F4A7C15ull;
@@ -712,10 +713,12 @@ static void probe(void) {
     int64_t ret = start_and_wait(0, 0, 0, 0, 0, 0, 0, &us);
     finish_or_die(ret);
     const uint32_t ver = accel_rd(SOC_ACCEL_HW_VERSION), caps = accel_rd(SOC_ACCEL_HW_CAPS);
-    if (core_exact(g_core)) { /* v3: bit 1 is ENGINE, bits 7:5 the design (INTERFACE.md 11.1) */
-        printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, engine %u, design %u, max_vecs %u, "
+    g_caps             = caps;
+    if (core_exact(g_core)) { /* v3: bit 1 is ENGINE, bit 2 KV8 (#125), bits 7:5 the design (INTERFACE.md 11.1) */
+        printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, engine %u, kv8 %u, design %u, max_vecs %u, "
                "max_blocks %u), %.1f us\n",
-               ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, (caps & SOC_V3_CAP_ENGINE) ? 1u : 0u, SOC_V3_CAP_DESIGN(caps),
+               ret, ver, caps, caps & SOC_ACCEL_CAP_XLATE, (caps & SOC_V3_CAP_ENGINE) ? 1u : 0u, (caps & SOC_V3_CAP_KV8) ? 1u : 0u,
+               SOC_V3_CAP_DESIGN(caps),
                SOC_ACCEL_CAP_MAX_VECS(caps), SOC_ACCEL_CAP_MAX_BLOCKS(caps), us);
     } else {
         printf("probe: AP_RETURN %" PRId64 ", HW_VERSION 0x%08x, HW_CAPS 0x%08x (xlate %u, nacc 2^%u, max_vecs %u, "
@@ -728,8 +731,9 @@ static void probe(void) {
     const int common = ret == SOC_ACCEL_OK && ver == core_version(g_core) && !(caps & SOC_ACCEL_CAP_XLATE) &&
                        SOC_ACCEL_CAP_MAX_VECS(caps) == core_max_vecs(g_core) &&
                        SOC_ACCEL_CAP_MAX_BLOCKS(caps) == core_max_cols(g_core) / SOC_ACCEL_BLOCK;
-    /* v3: bit 1 is ENGINE (the token job, INTERFACE.md 11.1), bits 4:2 zero */
-    const int ok = common && (core_exact(g_core) ? ((caps >> 2) & 7u) == 0 && SOC_V3_CAP_DESIGN(caps) == g_core->design
+    /* v3: bit 1 is ENGINE (the token job, INTERFACE.md 11.1), bit 2 KV8 (only with ENGINE), bits 4:3 zero */
+    const int ok = common && (core_exact(g_core) ? ((caps >> 3) & 3u) == 0 && (!(caps & SOC_V3_CAP_KV8) || (caps & SOC_V3_CAP_ENGINE)) &&
+                                                       SOC_V3_CAP_DESIGN(caps) == g_core->design
                                                  : SOC_ACCEL_CAP_NACC_LOG2(caps) == SOC_ACCEL_NACC_LOG2 &&
                                                        (caps & 0xE0u) == 0);
     job_t j = { 0, 0, 0, NULL, NULL, NULL };
@@ -801,6 +805,10 @@ static void engine_test(const char * model_path, const char * run_dir, uint32_t 
         kvg.k[l] = calloc(SOC_V3_CTX, SOC_V3_KV_RECORD_BYTES);
         kvg.v[l] = calloc(SOC_V3_CTX, SOC_V3_KV_RECORD_BYTES);
     }
+    /* #125: an engine with HW_CAPS KV8 keeps A8 records: the golden model at 8 bits, records compared at their size */
+    soc_eng_kv_bits   = (g_caps & SOC_V3_CAP_KV8) ? 8 : 16;
+    const uint32_t rb = SOC_V3_KV_RECORD_BYTES_FOR(g_caps);
+    printf("engine: KV records %s, %u bytes\n", rb == SOC_V3_KV8_RECORD_BYTES ? "A8" : "A16", rb);
     double tsum = 0, tmin = 1e30, tmax = 0, rsum = 0, rmin = 1e30, rmax = 0;
     int    f0   = g_fail;
     uint32_t rn = 0;
@@ -828,8 +836,8 @@ static void engine_test(const char * model_path, const char * run_dir, uint32_t 
             }
         }
         for (uint32_t l = 0; l < MI.layers; l++) {
-            kvbad += memcmp(kv.cpu + SOC_V3_KV_K(0, l, pos), kvg.k[l] + (size_t) pos * SOC_V3_KV_RECORD_BYTES, SOC_V3_KV_RECORD_BYTES) != 0;
-            kvbad += memcmp(kv.cpu + SOC_V3_KV_V(0, l, pos), kvg.v[l] + (size_t) pos * SOC_V3_KV_RECORD_BYTES, SOC_V3_KV_RECORD_BYTES) != 0;
+            kvbad += memcmp(kv.cpu + SOC_V3_KV_KR(0, l, pos, rb), kvg.k[l] + (size_t) pos * rb, rb) != 0;
+            kvbad += memcmp(kv.cpu + SOC_V3_KV_VR(0, l, pos, rb), kvg.v[l] + (size_t) pos * rb, rb) != 0;
         }
         /* --repeat-token: the same job again, back to back, with no CPU work between (it rewrites position
          * pos's K and V records with the same values, so the results are the same); its logits must match */

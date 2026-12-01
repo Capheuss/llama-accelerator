@@ -13,6 +13,13 @@
 
 #include "soc_gemv.h"
 
+/* #125: A16Q4's top has the weight reader's master (memw) last, the same DDR as mem. */
+#ifdef SOC_GEMV_HAS_MEMW
+#    define CALL_GEMV(m, ...) soc_gemv(m, __VA_ARGS__, m)
+#else
+#    define CALL_GEMV(m, ...) soc_gemv(m, __VA_ARGS__)
+#endif
+
 // The emulated DDR: buffers are handed out from STUB_BASE upwards. A base above 0 catches a test that
 // passes CPU offsets where bus addresses belong.
 static const uint32_t STUB_BASE  = 0x10000000u;
@@ -103,7 +110,7 @@ static void run_job(void) {
         to_beats(w, img_end);
         to_beats(act, act + SOC_V3_KV_BYTES);
         to_beats(res, res + SOC_V3_LOGITS_BYTES);
-        ret = soc_gemv(beats.data() - STUB_BASE / 16, rows, cols, w, act, res, 0, 0, flags, vecs, &hw_version, &hw_caps);
+        ret = CALL_GEMV(beats.data() - STUB_BASE / 16, rows, cols, w, act, res, 0, 0, flags, vecs, &hw_version, &hw_caps);
         from_beats(act, act + SOC_V3_KV_BYTES);
         from_beats(res, res + SOC_V3_LOGITS_BYTES);
         regs[SOC_ACCEL_AP_RETURN / 4]  = ret;
@@ -115,7 +122,7 @@ static void run_job(void) {
     if (rows == 0 || soc_gemv_check(rows, cols, vecs, w, act, res, flags) != SOC_ACCEL_OK) {
         // Probe or refused job: the kernel touches no memory, so it gets a one-beat dummy.
         std::vector<soc_beat_t> dummy(1);
-        ret = soc_gemv(dummy.data(), rows, cols, w, act, res, regs[SOC_ACCEL_CT_ADDR / 4],
+        ret = CALL_GEMV(dummy.data(), rows, cols, w, act, res, regs[SOC_ACCEL_CT_ADDR / 4],
                        regs[SOC_ACCEL_CT_LEN / 4], flags, vecs, &hw_version, &hw_caps);
     } else {
         // One beat array for the whole emulated DDR, kept across jobs. Per job only its three spans are
@@ -137,7 +144,7 @@ static void run_job(void) {
         to_beats(act, act_end);
         to_beats(res, res_end + 64);
         // The kernel indexes mem[addr / 16] with bus addresses; shift the base so STUB_BASE is beats[0].
-        ret = soc_gemv(beats.data() - STUB_BASE / 16, rows, cols, w, act, res, regs[SOC_ACCEL_CT_ADDR / 4],
+        ret = CALL_GEMV(beats.data() - STUB_BASE / 16, rows, cols, w, act, res, regs[SOC_ACCEL_CT_ADDR / 4],
                        regs[SOC_ACCEL_CT_LEN / 4], flags, vecs, &hw_version, &hw_caps);
         from_beats(res, res_end + 64);
         from_beats(act, act_end);
