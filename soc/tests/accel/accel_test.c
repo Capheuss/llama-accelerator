@@ -35,6 +35,12 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <inttypes.h>
+#if defined(__linux__)
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +63,58 @@ static accel_buf wbuf, iobuf, resbuf;
 static uint64_t  g_timeout_ns; /* nonzero: this job's timeout (the token job's) */
 static uint32_t  g_tok_repeat; /* --repeat-token R: each token job run R more times, back to back */
 static uint32_t  g_settle_us;  /* --settle-us U: sleep U us before each token's first timed job */
+/* --cpu-load MODE (#119): what the CPU does while a token job runs, until it finishes (AP_CTRL read about every 10 us):
+ * idle (only those reads), alu (arithmetic in registers), l1 (read-modify-write over 16 KB: L1, no DDR), ddr-rd
+ * (sequential reads over 16 MB: far beyond the 1 MB L2), ddr-rw (read-modify-write over 16 MB). Unset: spin on AP_CTRL. */
+enum { LOAD_SPIN, LOAD_IDLE, LOAD_ALU, LOAD_L1, LOAD_DDR_RD, LOAD_DDR_RW };
+static int       g_load = LOAD_SPIN;
+static uint64_t * g_load_buf;
+static uint64_t  g_load_work; /* bytes or iterations done under load, summed (keeps the loops observable) */
+
+/* --hp1-rdqos N (#119): S_AXI_HP1_FPD's read QoS (AFIFM3 RDQOS, 0xFD390008, 4 bits; boot value 3, which DDRC port 4 maps to
+ * the low-priority read queue; above 3 maps to the video-priority queue, as HP0's 7). Set for the run through /dev/mem,
+ * read back, restored at exit and on SIGINT/SIGTERM. */
+#define HP1_AFIFM_BASE 0xFD390000u
+#define AFIFM_RDQOS    0x08u
+static volatile uint32_t * g_hp1;
+static uint32_t            g_hp1_saved;
+static void hp1_restore(void) {
+    if (g_hp1) {
+        g_hp1[AFIFM_RDQOS / 4] = g_hp1_saved;
+        printf("hp1-rdqos: restored RDQOS to %u (reads back %u)\n", g_hp1_saved, g_hp1[AFIFM_RDQOS / 4] & 0xF);
+        fflush(stdout);
+        g_hp1 = NULL;
+    }
+}
+#if defined(__linux__)
+static void hp1_on_signal(int sig) {
+    hp1_restore();
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+#endif
+static int hp1_set(uint32_t q) {
+#if defined(__linux__)
+    const int fd = open("/dev/mem", O_RDWR | O_SYNC);
+    if (fd < 0) { perror("hp1-rdqos: open /dev/mem (root)"); return -1; }
+    void * p = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t) HP1_AFIFM_BASE);
+    close(fd);
+    if (p == MAP_FAILED) { perror("hp1-rdqos: mmap"); return -1; }
+    g_hp1       = (volatile uint32_t *) p;
+    g_hp1_saved = g_hp1[AFIFM_RDQOS / 4];
+    atexit(hp1_restore);
+    signal(SIGINT, hp1_on_signal);
+    signal(SIGTERM, hp1_on_signal);
+    g_hp1[AFIFM_RDQOS / 4] = q & 0xFu;
+    const uint32_t got = g_hp1[AFIFM_RDQOS / 4];
+    printf("hp1-rdqos: RDQOS was %u, set to %u, reads back %u\n", g_hp1_saved & 0xF, q & 0xF, got & 0xF);
+    return (got & 0xF) == (q & 0xF) ? 0 : -1;
+#else
+    (void) q;
+    fprintf(stderr, "hp1-rdqos: Linux only\n");
+    return -1;
+#endif
+}
 static const accel_core * g_core;
 static uint32_t           g_caps; /* the probe's HW_CAPS (#125: KV8 picks the engine test's KV records) */
 static int       g_cached;
@@ -220,6 +278,48 @@ static int64_t start_and_wait(uint32_t rows, uint32_t cols, uint32_t vecs, uint3
     const double   timeout = (g_timeout_ns ? g_timeout_ns : core_timeout_ns(g_core, tr, tc, tv)) / 1e3;
     const double   t0      = now_us();
     accel_wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
+    if (g_load != LOAD_SPIN && (flags & SOC_V3_FLAG_TOKEN)) {
+        /* #119: the load runs in slices of about 10 us, AP_CTRL read between slices */
+        const size_t n_l1 = 16384 / 8, n_ddr = (16u << 20) / 8;
+        size_t       k    = 0;
+        uint64_t     acc  = 1;
+        for (;;) {
+            const double ts = now_us();
+            while (now_us() - ts < 10.0) {
+                switch (g_load) {
+                    case LOAD_ALU:
+                        for (int r = 0; r < 64; r++) { acc = acc * 6364136223846793005ull + 1442695040888963407ull; }
+                        g_load_work += 64;
+                        break;
+                    case LOAD_L1:
+                        for (int r = 0; r < 64; r++, k = (k + 1) % n_l1) { g_load_buf[k] += acc; }
+                        g_load_work += 64 * 8;
+                        break;
+                    case LOAD_DDR_RD:
+                        for (int r = 0; r < 64; r++, k = (k + 8) % n_ddr) { acc += g_load_buf[k]; } /* one 64-byte line each */
+                        g_load_work += 64 * 64;
+                        break;
+                    case LOAD_DDR_RW:
+                        for (int r = 0; r < 64; r++, k = (k + 8) % n_ddr) { g_load_buf[k] += acc; }
+                        g_load_work += 64 * 64;
+                        break;
+                    default: break;
+                }
+            }
+            const uint32_t ctrl = accel_rd(SOC_ACCEL_AP_CTRL);
+            const double   t    = now_us();
+            if (SOC_ACCEL_JOB_FINISHED(ctrl)) {
+                *us = t - t0;
+                g_load_work += acc & 1;
+                accel_mb();
+                return accel_rd(SOC_ACCEL_AP_RETURN);
+            }
+            if (t - t0 > timeout) {
+                printf("FAIL timeout after %.0f us (limit %.0f us), AP_CTRL 0x%x: the IP is stuck; stopping\n", t - t0, timeout, ctrl);
+                return -1;
+            }
+        }
+    }
     for (;;) {
         const uint32_t ctrl = accel_rd(SOC_ACCEL_AP_CTRL);
         const double   t    = now_us();
@@ -874,6 +974,10 @@ static void engine_test(const char * model_path, const char * run_dir, uint32_t 
     }
     printf("engine: %u tokens, %d failed; per token %.1f us mean (%.1f .. %.1f): %.1f tokens/s from the engine alone\n", n,
            g_fail - f0, tsum / n, tmin, tmax, 1e6 * n / tsum);
+    if (g_load != LOAD_SPIN) {
+        static const char * const names[] = { "spin", "idle", "alu", "l1", "ddr-rd", "ddr-rw" };
+        printf("engine: CPU load %s during each job (AP_CTRL every ~10 us); work done %" PRIu64 "\n", names[g_load], g_load_work);
+    }
     if (rn) {
         printf("engine: %u back-to-back repeats: per token %.1f us mean (%.1f .. %.1f): %.1f tokens/s\n", rn, rsum / rn, rmin, rmax,
                1e6 * rn / rsum);
@@ -917,10 +1021,33 @@ int main(int argc, char ** argv) {
             g_tok_repeat = (uint32_t) atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--settle-us") && i + 1 < argc) {
             g_settle_us = (uint32_t) atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--hp1-rdqos") && i + 1 < argc) {
+            const unsigned long q = strtoul(argv[++i], NULL, 0);
+            if (q > 15 || hp1_set((uint32_t) q) != 0) {
+                fprintf(stderr, "cannot set --hp1-rdqos %lu (0 to 15)\n", q);
+                return 2;
+            }
+        } else if (!strcmp(argv[i], "--cpu-load") && i + 1 < argc) {
+            static const char * const names[] = { "spin", "idle", "alu", "l1", "ddr-rd", "ddr-rw" };
+            const char * m = argv[++i];
+            g_load = -1;
+            for (int k = 0; k < 6; k++) {
+                if (!strcmp(m, names[k])) { g_load = k; }
+            }
+            if (g_load < 0) {
+                fprintf(stderr, "unknown --cpu-load %s (spin, idle, alu, l1, ddr-rd, ddr-rw)\n", m);
+                return 2;
+            }
+            if (!g_load_buf) {
+                g_load_buf = calloc((16u << 20) / 8, 8);
+                for (size_t k = 0; g_load_buf && k < (16u << 20) / 8; k++) { g_load_buf[k] = k; }
+                if (!g_load_buf) { fprintf(stderr, "cannot allocate the load buffer\n"); return 2; }
+            }
         } else {
             fprintf(stderr,
                     "usage: %s [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n"
-                    "          [--engine MODEL.gguf RUN_DIR [--tokens N] [--repeat-token R] [--settle-us U]]\n"
+                    "          [--engine MODEL.gguf RUN_DIR [--tokens N] [--repeat-token R] [--settle-us U]\n"
+                    "           [--cpu-load spin|idle|alu|l1|ddr-rd|ddr-rw] [--hp1-rdqos 0..15]]\n"
                     "          the token job instead of the GEMV tests; R: each job R more times back to back (at most 64),\n"
                     "          U: sleep U us before each token's first job\n",
                     argv[0]);

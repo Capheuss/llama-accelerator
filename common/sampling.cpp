@@ -8,6 +8,9 @@
 #include "ggml.h"
 
 #include <algorithm>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include <cctype>
 #include <climits>
 #include <cmath>
@@ -662,6 +665,25 @@ llama_token common_sampler_greedy_select(const float * logits, int32_t n_vocab, 
         }
     }
     std::sort(add.begin(), add.end(), [](const llama_logit_bias & a, const llama_logit_bias & b) { return a.token < b.token; });
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    // #119: no biases: the largest logit 4 at a time, then its first index; the same token and logit as the loop below,
+    // which a NaN still goes to (vmaxq propagates it, the loop skips it)
+    if (add.empty() && n_vocab >= 4 && n_vocab % 4 == 0) {
+        float32x4_t m = vld1q_f32(logits);
+        for (int32_t i = 4; i < n_vocab; i += 4) {
+            m = vmaxq_f32(m, vld1q_f32(logits + i));
+        }
+        const float mx = vmaxvq_f32(m);
+        if (!std::isnan(mx)) {
+            llama_token i = 0;
+            while (logits[i] != mx) {
+                i++;
+            }
+            *logit = mx;
+            return i;
+        }
+    }
+#endif
     llama_token best   = 0;
     float       best_l = -INFINITY;
     size_t      k      = 0;
