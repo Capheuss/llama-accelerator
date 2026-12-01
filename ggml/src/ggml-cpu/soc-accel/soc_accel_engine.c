@@ -7,6 +7,9 @@
 #include "model_gguf.h"
 #include "soc_accel_v3.h"
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -34,17 +37,38 @@ static uint32_t hist_n[ENG_MAX_SEQ];
 static int32_t  held_seq = -1;
 static uint32_t held_n;
 static uint64_t n_tokens, n_replays, n_replayed;
+// #119: next-token prefetch. When a generated token's job finishes through finish_token (the logits are being read),
+// the greedy argmax of its logits is started at the next position, while the server samples and does its per-token
+// work. The next token_begin adopts that job if it asks for exactly that token there; anything else waits for the job
+// and drops it. It only writes the KV record at the next position, which is not valid until a token runs there, so a
+// dropped job leaves nothing wrong behind. On by default on the device; SOC_ACCEL_PREFETCH=0 turns it off, =1 also on
+// the model backend (synchronous there: a test of the bookkeeping, not a speedup).
+// A sampler that is not greedy (temperature, logit bias, grammar) mostly misses, and each miss makes the next token wait
+// out the dropped job: after PF_MISS_LIMIT misses in a row it stops prefetching, and tries one prefetch every
+// PF_REPROBE generated tokens until one hits again (greedy decoding hits, so the benchmark never backs off). Each
+// new prompt starts it over (token()).
+#define PF_MISS_LIMIT 4
+#define PF_REPROBE    64
+static bool     prefetch_on = true, prefetch_armed;
+static uint32_t pf_miss_run, pf_skipped;
+static uint64_t n_prefetch_backoff;
+static float *  cur_out; // the outstanding job's logits destination (NULL: not known yet)
+static struct { bool active; int32_t seq, pos, tok; } spec;
+static uint64_t n_prefetch, n_prefetch_hit, n_prefetch_miss;
 static uint32_t n_norm_rescaled; // #119: norm vectors divided by a power of two to fit the engine's format
 static int32_t  last_seq, last_pos; // the token compare() is called for
 static uint64_t v_tokens, v_bad, v_top;
 static double   v_max_rel;
 
 static int finish(void); // #119: below
+static bool model_unconverted;
 
 static void print_stats(void) {
     (void) finish();
     fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64
-            " norm_rescaled=%u\n", on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed, n_norm_rescaled);
+            " norm_rescaled=%u prefetch=%s prefetched=%" PRIu64 " hits=%" PRIu64 " misses=%" PRIu64 " backed_off=%" PRIu64 "\n",
+            on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed, n_norm_rescaled, prefetch_on ? "on" : "off",
+            n_prefetch, n_prefetch_hit, n_prefetch_miss, n_prefetch_backoff);
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_VALIDATE) {
         fprintf(stderr, "soc_accel: engine validated_tokens=%" PRIu64 " bad_tokens=%" PRIu64 " top1_differs=%" PRIu64 " max_rel_rms=%.3g\n",
                 v_tokens, v_bad, v_top, v_max_rel);
@@ -85,7 +109,9 @@ static const char * check_shapes(const struct ggml_soc_accel_engine_tensor * t, 
 static int load(const void * mem, const struct ggml_soc_accel_engine_tensor * t, int n, uint32_t nv, const char ** why) {
     if (owner) { *why = "the engine already serves another context"; return -1; }
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_OFF) { *why = "SOC_ACCEL=off"; return -1; }
+    const char * pf = getenv("SOC_ACCEL_PREFETCH");
     on_device = ggml_soc_accel_on_device();
+    prefetch_on = pf && *pf ? strcmp(pf, "0") != 0 : on_device;
     design    = on_device ? soc_accel_dev_v3_design() : 0;
     if (!on_device && ggml_soc_accel_on_model()) {
         // Model backend: the design whose weight format the model has.
@@ -149,25 +175,89 @@ static bool validate(void) { return ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_
 
 // #119: the device's token job is asynchronous: run_async starts it and returns; finish() waits for it. Every entry
 // point below that reads or changes the engine's state finishes an outstanding job first.
-static int finish(void) { return on_device ? soc_accel_dev_engine_token_finish() : 0; }
+// Finishes the outstanding job; a prefetched one is dropped.
+static int finish(void) {
+    const int rc = on_device ? soc_accel_dev_engine_token_finish() : 0;
+    if (spec.active) {
+        spec.active = false;
+        n_prefetch_miss++;
+        pf_miss_run++;
+    }
+    prefetch_armed = false;
+    return rc;
+}
+
+// #119: whether to prefetch after this generated token: always while the guesses hit, then (after PF_MISS_LIMIT misses
+// in a row) once every PF_REPROBE tokens.
+static bool prefetch_backoff_allows(void) {
+    if (pf_miss_run < PF_MISS_LIMIT) { return true; }
+    if (++pf_skipped >= PF_REPROBE) {
+        pf_skipped = 0;
+        return true;
+    }
+    n_prefetch_backoff++;
+    return false;
+}
+
+// The greedy choice over the converted logits, as common_sampler_greedy_select makes it without biases: the first index
+// of the largest value; a NaN anywhere: the scalar rule.
+static int32_t argmax_first(const float * v, uint32_t n) {
+    uint32_t i = 0;
+#if defined(__aarch64__)
+    if (n >= 4 && n % 4 == 0) {
+        float32x4_t m = vld1q_f32(v);
+        for (i = 4; i < n; i += 4) { m = vmaxq_f32(m, vld1q_f32(v + i)); }
+        const float mx = vmaxvq_f32(m);
+        if (!isnan(mx)) {
+            for (i = 0; i < n && v[i] != mx; i++) { }
+            return (int32_t) i;
+        }
+    }
+#endif
+    int32_t best = 0;
+    float   best_l = n ? v[0] : 0.0f;
+    for (i = 1; i < n; i++) {
+        if (v[i] > best_l) { best = (int32_t) i; best_l = v[i]; }
+    }
+    return best;
+}
 
 static int run(uint32_t tok, uint32_t pos, float * out) {
     n_tokens++;
     if (on_device) { return soc_accel_dev_engine_token(tok, pos, out); }
     soc_eng_forward(&model, tables, &kv, tok, pos, logits_x32, NULL);
     for (uint32_t i = 0; out && i < vocab; i++) { out[i] = soc_v3_logit_to_f32(logits_x32[i]); }
+    model_unconverted = out == NULL;
     return 0;
 }
 
 static int run_async(uint32_t tok, uint32_t pos, float * out) {
     if (!on_device) { return run(tok, pos, out); }
     n_tokens++;
+    cur_out = out;
     return soc_accel_dev_engine_token_start(tok, pos, out);
 }
 
 // One token of seq at pos; with async, the last job (the token itself) is left running and finish_token() completes
 // it (its logits are in out only then). Replays of earlier tokens always run to completion first.
+static void set_out(float * out);
+
 static int token_impl(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why, bool async) {
+    if (spec.active && async && seq == spec.seq && pos == spec.pos && tok == spec.tok && held_seq == seq &&
+        held_n == (uint32_t) pos && hist_n[seq] == (uint32_t) pos) {
+        // #119: the prefetched job is this token's: adopt it (its logits go to out, or to set_out's)
+        spec.active = false;
+        n_prefetch_hit++;
+        pf_miss_run = 0, pf_skipped = 0;
+        n_tokens++;
+        cur_out = out;
+        if (out) { set_out(out); }
+        hist[seq][pos] = tok;
+        hist_n[seq]    = (uint32_t) pos + 1;
+        held_n         = (uint32_t) pos + 1;
+        last_seq = seq, last_pos = pos;
+        return 0;
+    }
     if (finish() != 0) { *why = "token job failed"; return -1; }
     if (seq < 0 || seq >= ENG_MAX_SEQ || pos < 0 || pos >= (int32_t) SOC_V3_CTX || tok < 0 || (uint32_t) tok >= vocab) {
         *why = "sequence, position (512 at most) or token outside the engine";
@@ -195,15 +285,56 @@ static int token_impl(int32_t seq, int32_t pos, int32_t tok, float * out, const 
 }
 
 static int token(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
+    // #119: a prompt token (every token of a multi-token batch but its last, which token_begin starts): a new request,
+    // so the prefetch backoff starts over; a sampled request does not leave the next greedy one without prefetch
+    pf_miss_run = 0, pf_skipped = 0;
     return token_impl(seq, pos, tok, out, why, false);
 }
 static int token_begin(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
     return token_impl(seq, pos, tok, out, why, true);
 }
+// #119: the destination of the token begun with out NULL (token_begin): set while its job runs, or converted now if it
+// has finished. The model backend's run() keeps the last token's X32 logits in logits_x32.
+static void set_out(float * out) {
+    if (on_device) {
+        if (spec.active) { return; } // a prefetched job is no token's yet: nothing to give its logits to
+        cur_out = out;
+        (void) soc_accel_dev_engine_set_out(out);
+        return;
+    }
+    if (spec.active) { return; }
+    cur_out = out;
+    if (!model_unconverted || !out) { return; }
+    model_unconverted = false;
+    for (uint32_t i = 0; i < vocab; i++) { out[i] = soc_v3_logit_to_f32(logits_x32[i]); }
+}
+
 static int finish_token(const char ** why) {
+    const bool armed = prefetch_armed;
+    float * const out = cur_out;
     if (finish() != 0) { *why = "token job failed"; return -1; }
+    // #119: the next token's job, while the server samples this one
+    if (armed && prefetch_on && out && last_pos + 1 < (int32_t) SOC_V3_CTX && held_seq == last_seq &&
+        held_n == (uint32_t) last_pos + 1 && prefetch_backoff_allows()) {
+        const int32_t next = argmax_first(out, vocab);
+        int rc;
+        if (on_device) {
+            rc = soc_accel_dev_engine_token_start((uint32_t) next, (uint32_t) last_pos + 1, NULL);
+        } else {
+            rc = run((uint32_t) next, (uint32_t) last_pos + 1, NULL);
+            n_tokens--; // counted when adopted
+        }
+        if (rc == 0) {
+            spec.active = true;
+            spec.seq = last_seq, spec.pos = last_pos + 1, spec.tok = next;
+            n_prefetch++;
+        }
+    }
     return 0;
 }
+
+// #119: the token just begun is a generated one (llama_decode's single-token path): prefetch after it
+static void allow_prefetch(void) { prefetch_armed = true; }
 
 static void compare(const float * e, const float * c, uint32_t n) {
     double d2 = 0, c2 = 0, dmax = 0;
@@ -283,13 +414,14 @@ static void seq_keep(const void * mem, int32_t seq) {
 static void seq_forget(const void * mem, int32_t seq) { seq_rm(mem, seq, 0, -1); }
 
 static uint32_t history(int32_t seq, const int32_t ** t) {
+    // no finish(): hist is up to date once a job has started, and a prefetched job must survive llama_decode's read here
     if (!hist || seq < 0 || seq >= ENG_MAX_SEQ) { *t = NULL; return 0; }
-    (void) finish();
     *t = hist[seq];
     return hist_n[seq];
 }
 
 static const struct ggml_soc_accel_engine_api api = {
     load, validate, token, compare, seq_rm, seq_cp, seq_keep, seq_forget, history, set_history, token_begin, finish_token,
+    set_out, allow_prefetch,
 };
 const struct ggml_soc_accel_engine_api * ggml_soc_accel_get_engine_api(void) { return &api; }
