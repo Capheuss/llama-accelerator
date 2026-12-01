@@ -2,13 +2,17 @@
  * 0xFD0B0000: 6 slots, the DDR controller's ports; 10 32-bit counters). Counts read and write bytes on ports 0..4:
  * 0 RPU, 1 and 2 the APU through the CCI, 3 HP0 and DisplayPort, 4 HP1 (the engine) and HP2. Port 5 (HP3, FPD DMA)
  * is not counted (10 counters). It writes only the monitor's own configuration (the metric selectors MSR_0..2 and
- * the control register CR), saves them first and restores them at exit; it does not change any traffic.
+ * the control register CR), saves them first and restores them when it exits, also on SIGINT (Ctrl-C reaches the
+ * command; ddr_traffic waits for it, then restores), SIGTERM and SIGHUP (restores, passes the signal to the command,
+ * then dies of it); it does not change any traffic.
  * Register use as in UG1087's APMDDR module and the ddrtop tool (github.com/Christian-Conti/ddrtop): MSR_0..2 at
  * 0x44/0x48/0x4C (one byte a counter: slot in bits 7:5, metric in 4:0; 2 write bytes, 3 read bytes), MCR_n at
  * 0x100 + 0x10 n, CR at 0x300 (bit 0 counting, bit 16 the global clock counter).
  *   ddr_traffic [-i INTERVAL_MS] [-o OUT.csv] -- command [args]     (as root)
  * Reads the counters every INTERVAL_MS (default 200: a counter on the engine's port wraps in ~1 s at ~3.7 GB/s),
- * adds the 32-bit differences, and prints each port's read and write bytes and average rates over the command. */
+ * adds the 32-bit differences, and prints each port's read and write bytes and average rates over the command.
+ * Build: $XILINX_GNU/bin/aarch64-linux-gnu-gcc --sysroot=$XILINX_GNU/aarch64-xilinx-linux -std=c11 -O2 ddr_traffic.c -o ddr_traffic
+ * (XILINX_GNU as in soc/tests/accel/Makefile); cpu_profile_board.sh expects it staged next to it as ./ddr_traffic. */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <inttypes.h>
@@ -35,6 +39,7 @@
 
 static volatile uint32_t * apm;
 static uint32_t            saved_msr[3], saved_cr;
+static volatile pid_t      child;
 
 static uint32_t rd(uint32_t off) { return apm[off / 4]; }
 static void     wr(uint32_t off, uint32_t v) { apm[off / 4] = v; }
@@ -46,6 +51,14 @@ static void restore(void) {
     for (int i = 0; i < 3; i++) { wr(APM_MSR0 + 4u * (uint32_t) i, saved_msr[i]); }
     wr(APM_CR, saved_cr);
     apm = NULL;
+}
+
+/* SIGTERM, SIGHUP: restore the monitor (plain register writes), pass the signal on to the command, then die of it. */
+static void on_signal(int sig) {
+    restore();
+    if (child > 0) { kill(child, sig); }
+    signal(sig, SIG_DFL);
+    raise(sig);
 }
 
 static double now_s(void) {
@@ -99,10 +112,17 @@ int main(int argc, char ** argv) {
     const pid_t  pid = fork();
     if (pid < 0) { perror("ddr_traffic: fork"); return 1; }
     if (pid == 0) {
+        signal(SIGINT, SIG_DFL);
+        signal(SIGTERM, SIG_DFL);
+        signal(SIGHUP, SIG_DFL);
         execvp(argv[a + 1], &argv[a + 1]);
         perror("ddr_traffic: exec");
         _exit(127);
     }
+    child = pid;
+    signal(SIGINT, SIG_IGN); /* Ctrl-C goes to the command (same process group): wait for it, then restore */
+    signal(SIGTERM, on_signal);
+    signal(SIGHUP, on_signal);
     int status = 0;
     for (;;) {
         const struct timespec ts = { interval_ms / 1000, (long) (interval_ms % 1000) * 1000000L };
