@@ -138,7 +138,7 @@ if has engine; then
     done
 fi
 
-if has hal || has base || has prof; then
+if has hal || has base || has prof || has profsweep || has sweep || has repeat || has ab; then
     echo; echo "######## 2. the HAL: load $(basename "$bit"), insmod, overlay (grader order)"
     ./load_overlay.sh "$bit" | grep -E 'PL clocks|load_overlay:|FAIL' || true
     grep -q 'load_overlay: PASS' load_overlay.log || { echo "FAIL: bitstream load (load_overlay.log)"; exit 1; }
