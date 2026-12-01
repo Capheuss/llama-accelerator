@@ -16,6 +16,7 @@
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
 #      "spin yield"; spin, yield, irq or pace@NS, SOC_ACCEL_POLL and SOC_ACCEL_POLL_NS), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
 #      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
+#  11. ddrtraffic (step "ddrtraffic"): DDR port traffic (ddr_traffic) idle, around accel_test, and around later benchmarks.
 #  10. qosload (step "qosload"): accel_test --engine for each HP1 read QoS in QOS_VALUES and CPU load in QOS_LOADS.
 #   9. ddrload (step "ddrload"): accel_test --engine under each CPU load in LOAD_MODES (accel_test --cpu-load).
 #   8. ab (step "ab"): AB_N pairs (default 5), this build and AB_SERVER (another staged llama-server), alternating.
@@ -97,7 +98,10 @@ bench() { # bench <server binary> <tag> [extra benchmark.py args]
     # this script's tee to the terminal: streamed over SSH it costs the one MRD core (tailscaled). Its summary lines
     # (sprof, lprof, soc_accel, client_cpu, errors) are copied below.
     local blog=$here/benchlog-$tag-$mname-$stamp.txt
-    python3 - "$BENCH/benchmark.py" --llama-server "$server" --model "$model" --threads 1 \
+    # DDR_TRAFFIC=1 (set by the ddrtraffic step): the DDR controller ports' traffic over the benchmark (ddr_traffic)
+    local wrap=()
+    [ -z "${DDR_TRAFFIC:-}" ] || wrap=("$here/ddr_traffic" -i 200 -o "$here/ddr-$tag-$mname-$stamp.csv" --)
+    "${wrap[@]}" python3 - "$BENCH/benchmark.py" --llama-server "$server" --model "$model" --threads 1 \
         --team "group-2-$tag-$mname" --out "$out" --report "$@" > "$blog" 2>&1 <<'EOF'
 import atexit, os, resource, runpy, sys
 def report():
@@ -111,7 +115,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
     local b=$?
     read -r i1 t1 <<< "$(idle_jiffies)"
-    grep -aE "^(sprof|lprof|soc_accel|client_cpu):|Traceback|Error|error" "$blog" | grep -av "print_timing" | head -200
+    grep -aE "^(sprof|lprof|soc_accel|client_cpu|ddr_traffic):|Traceback|Error|error" "$blog" | grep -av "print_timing" | head -200
     python3 "$here/proc_sampler.py" --snapshot "$here/snap-$tag-$mname-$stamp-after.txt"
     echo "temperatures after: $(temps)"
     echo "benchmark exit $b, wall $(( $(date +%s) - w0 )) s; CPU idle $(( i1 - i0 )) of $(( t1 - t0 )) jiffies over the run"
@@ -154,6 +158,20 @@ if has ddrload; then
         ./accel_board_test.sh "$bit" --core A16Q4 --cached --settle-us 2000 --engine "$model" "$here/runs/hellaswag" \
             --tokens 40 --cpu-load "$m" | grep -E "^engine:|RESULT|FAIL" || rc=1
     done
+fi
+
+# ddrtraffic (#119): the DDR controller ports' read and write bytes (ddr_traffic, the PS APMDDR monitor) with the board
+# idle, around accel_test --engine with the CPU spinning and with 16 MB of CPU DDR read-modify-write load, and (it sets
+# DDR_TRAFFIC=1) around every benchmark run after it (base, prof)
+if has ddrtraffic; then
+    echo; echo "######## ddrtraffic: board idle, 5 s"
+    ./ddr_traffic -i 200 -o "$here/ddr-idle-$stamp.csv" -- sleep 5 || rc=1
+    for m in spin ddr-rw; do
+        echo; echo "######## ddrtraffic: accel_test --engine, CPU load $m (the window includes loading the bitstream and driver)"
+        ./ddr_traffic -i 200 -o "$here/ddr-accel-$m-$stamp.csv" -- ./accel_board_test.sh "$bit" --core A16Q4 --cached \
+            --settle-us 2000 --engine "$model" "$here/runs/hellaswag" --tokens 40 --cpu-load "$m" | grep -E "^engine: [0-9]|RESULT|FAIL|ddr_traffic" || rc=1
+    done
+    export DDR_TRAFFIC=1
 fi
 
 # qosload (#119): accel_test --engine for each HP1 read QoS in QOS_VALUES (default "3 7 15") and CPU load in
