@@ -52,14 +52,14 @@ void core_load_act(soc_beat_t * mem, uint32_t act_addr, uint32_t cols);
 void core_set_act(uint32_t cols, const ap_int<8> exps[SOC_V3_MAX_BLOCKS], const ap_int<16> vals[SOC_V3_MAX_COLS]);
 /* One GEMV of rows weight records of cols columns, taken from wq, against the loaded vector: results (X32,
  * the exact sum rounded once; x32 false: FP32, the standalone job's) to DDR at res_addr (to_ddr), or one
- * per row to engine_sink(sink). One instance in hardware. */
+ * per row to engine_sink(sink_mode). One instance in hardware. */
 void core_gemv(soc_beat_t * mem, hls::stream<soc_beat_t> & wq, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
-               uint32_t sink, bool x32);
+               uint32_t sink_mode, bool x32);
 /* The embedding: the weight record of SOC_V3_DIM columns at row_addr, as X32 (soc_eng_embed). */
 void core_embed(soc_beat_t * mem, uint32_t row_addr, ap_int<32> x[SOC_V3_DIM]);
 
 /* The engine's side (engine.cpp). engine_sink: rows X32 results from res_s into the sink's arrays. */
-void engine_sink(uint32_t sink, uint32_t rows, hls::stream<ap_uint<32> > & res_s);
+void engine_sink(uint32_t mode, uint32_t rows, hls::stream<ap_uint<32> > & res_s);
 /* Testbench access to t32 after a GEMV into SOC_SINK_T32. */
 uint32_t engine_t32_at(uint32_t r);
 

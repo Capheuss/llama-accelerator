@@ -120,7 +120,11 @@ static x32_t       g_o[DIM];   /* the attention output */
 static x32_t       g_g[FFN];   /* the gate */
 static ap_int<92>  g_y92[DIM]; /* RMSNorm's exact outputs */
 static ap_int<90>  g_y90[FFN]; /* SwiGLU's exact outputs */
-static ap_uint<72> g_ss;       /* sum of squares of g_x */
+/* #125: the sink (inside the GEMV core's dataflow) writes g_ss, g_vexp and g_swexp for compute to read after
+ * the GEMV. They are small memories (BIND_STORAGE in soc_engine_job), as g_t32 is, rather than registers, and
+ * compute copies the exponents into its own partitioned arrays. g_ss is element 0 of an 8-entry array so it
+ * is not partitioned into a register.  */
+static ap_uint<72> g_ss[8];    /* [0]: sum of squares of g_x */
 static ap_int<8>   g_vexp[SOC_V3_MAX_BLOCKS], g_swexp[SOC_V3_MAX_BLOCKS];
 
 uint32_t engine_t32_at(uint32_t r) {
@@ -174,7 +178,7 @@ LOAD_NORM:
  * its block maxima as it is made, then its values eight a cycle. */
 static void rmsnorm(const ap_uint<24> w[DIM], uint32_t eps_u38, ap_int<8> exps[SOC_V3_MAX_BLOCKS], ap_int<16> vals[SOC_V3_MAX_COLS]) {
     const int         unit = -(X_FRAC + 24 + 21);
-    const ap_uint<72> T    = g_ss + ap_uint<72>(DIM) * eps_u38;
+    const ap_uint<72> T    = g_ss[0] + ap_uint<72>(DIM) * eps_u38;
     const ap_uint<96> Q    = div96(ap_uint<96>(DIM) << 86, T);
     const ap_uint<48> s    = isqrt96(Q);
     const ap_uint<36> r    = ap_uint<36>(s) + ((Q - ap_uint<96>(s) * s > s) ? 1 : 0);
@@ -203,7 +207,7 @@ SUMSQ:
 #pragma HLS PIPELINE II = 1
         ss += ap_uint<72>(ap_int<64>(g_x[i]) * ap_int<64>(g_x[i]));
     }
-    g_ss = ss;
+    g_ss[0] = ss;
 }
 
 /* ---- RoPE (soc_eng_rope) on g_t32, in place, with the block exponents of the A16 / A8 conversion that
@@ -428,9 +432,12 @@ static ap_uint<25> sigmoid(x32_t g) {
     return ap_uint<25>(lo + rsh_even<64>(ap_int<64>(hi - lo) * f, fb));
 }
 
-/* ---- the GEMV results' sink (#125): the per-element work of the step after each GEMV, one result a cycle
+/* ---- the GEMV results' sink (#125): the per-element work of the step after each GEMV, one result a cycle.
+ * Its mode parameter must not be named sink: the core's dataflow process sink_out once was sink, HLS renamed
+ * this port to sink_x for the clash and tied it to 0 in RTL (every GEMV a T32 sink: co-simulation and the
+ * board wrong from V on, C simulation exact)
  * as the core produces it ---- */
-void engine_sink(uint32_t sink, uint32_t rows, hls::stream<ap_uint<32> > & res_s) {
+void engine_sink(uint32_t mode, uint32_t rows, hls::stream<ap_uint<32> > & res_s) {
     ap_uint<72> ss = 0;
     ap_uint<33> mv = 0;
     ap_uint<90> my = 0;
@@ -439,10 +446,10 @@ SINK:
 #pragma HLS PIPELINE II = 1
 #pragma HLS LOOP_TRIPCOUNT min = 288 max = 768
         const x32_t v = x32_t(res_s.read());
-        if (sink == SOC_SINK_T32 || sink == SOC_SINK_V) {
+        if (mode == SOC_SINK_T32 || mode == SOC_SINK_V) {
             g_t32[r] = v;
         }
-        if (sink == SOC_SINK_V) {
+        if (mode == SOC_SINK_V) {
             const ap_uint<33> m  = r % 32 == 0 ? ap_uint<33>(0) : mv;
             const ap_uint<33> a  = mag<33>(v);
             const ap_uint<33> nm = a > m ? a : m;
@@ -451,10 +458,10 @@ SINK:
                 g_vexp[r / 32] = blk_exp<33, KV_TOP>(nm, -X_FRAC);
             }
         }
-        if (sink == SOC_SINK_GATE) {
+        if (mode == SOC_SINK_GATE) {
             g_g[r] = v;
         }
-        if (sink == SOC_SINK_SWIGLU) {
+        if (mode == SOC_SINK_SWIGLU) {
             const x32_t       gi = g_g[r];
             const ap_int<90>  y  = ap_int<90>(gi) * ap_int<90>(sigmoid(gi)) * ap_int<90>(v);
             const ap_uint<90> m  = r % 32 == 0 ? ap_uint<90>(0) : my;
@@ -466,14 +473,14 @@ SINK:
                 g_swexp[r / 32] = blk_exp<90, 15>(nm, -(2 * X_FRAC + 24));
             }
         }
-        if (sink == SOC_SINK_RESID) {
+        if (mode == SOC_SINK_RESID) {
             const x32_t nx = sat32<34>(ap_int<34>(g_x[r]) + ap_int<34>(v));
             g_x[r]         = nx;
             ss += ap_uint<72>(ap_int<64>(nx) * ap_int<64>(nx));
         }
     }
-    if (sink == SOC_SINK_RESID) {
-        g_ss = ss;
+    if (mode == SOC_SINK_RESID) {
+        g_ss[0] = ss;
     }
 }
 
@@ -577,7 +584,12 @@ LAYERS:
         rope(pos, ke);
         write_record(mem, kbase + pos * KVB, ke);
         core_gemv(mem, wq, DIM, DIM, false, 0, SOC_SINK_V, true); /* v */
-        write_record(mem, vbase + pos * KVB, g_vexp);
+    VEXP:
+        for (uint32_t b = 0; b < DIM / 32; b++) {
+#pragma HLS PIPELINE II = 1
+            ke[b] = g_vexp[b];
+        }
+        write_record(mem, vbase + pos * KVB, ke);
         core_gemv(mem, wq, DIM, DIM, false, 0, SOC_SINK_T32, true); /* q */
         rope(pos, qe);
         attention(mem, kbase, vbase, pos + 1, qe, oe);
@@ -589,8 +601,13 @@ LAYERS:
         core_set_act(DIM, exps, vals);
         core_gemv(mem, wq, FFN, DIM, false, 0, SOC_SINK_GATE, true);
         core_gemv(mem, wq, FFN, DIM, false, 0, SOC_SINK_SWIGLU, true); /* up, and SwiGLU */
-        blk_vals<90, 15, 8, ap_int<90> >(FFN, g_y90, -(2 * X_FRAC + 24), g_swexp, vals);
-        core_set_act(FFN, g_swexp, vals);
+    SWEXP:
+        for (uint32_t b = 0; b < FFN / 32; b++) {
+#pragma HLS PIPELINE II = 1
+            exps[b] = g_swexp[b];
+        }
+        blk_vals<90, 15, 8, ap_int<90> >(FFN, g_y90, -(2 * X_FRAC + 24), exps, vals);
+        core_set_act(FFN, exps, vals);
         core_gemv(mem, wq, DIM, FFN, false, 0, SOC_SINK_RESID, true); /* down, into the residual */
     }
     load_norm(mem, norm[2 * SOC_V3_MAX_LAYERS], nw);
@@ -616,8 +633,9 @@ uint32_t soc_engine_job(soc_beat_t * mem, soc_beat_t * memw, bool token_job, uin
 #pragma HLS ARRAY_PARTITION variable = g_o cyclic factor = 8
 #pragma HLS ARRAY_PARTITION variable = g_y92 cyclic factor = 8
 #pragma HLS ARRAY_PARTITION variable = g_y90 cyclic factor = 8
-#pragma HLS ARRAY_PARTITION variable = g_vexp complete
-#pragma HLS ARRAY_PARTITION variable = g_swexp complete
+#pragma HLS BIND_STORAGE variable = g_vexp type = ram_1p impl = lutram
+#pragma HLS BIND_STORAGE variable = g_swexp type = ram_1p impl = lutram
+#pragma HLS BIND_STORAGE variable = g_ss type = ram_1p impl = lutram
     static uint32_t waddr[MAX_GEMVS], wbeats[MAX_GEMVS], norm[2 * SOC_V3_MAX_LAYERS + 1];
     uint32_t        ng = 0, layers = 0, vocab = 0, eps = 0, embd_row = 0;
     if (!token_job) {

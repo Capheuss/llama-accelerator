@@ -359,7 +359,7 @@ CHUNK:
 
 /* The last stage: v2's burst writer to DDR, or (to_sink) one result per row into the engine's sink
  * (#125: engine_sink does the next step's per-element work as the results come out). */
-static void sink(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, bool to_sink, uint32_t sink_mode,
+static void sink_out(soc_beat_t * mem, uint32_t rbase, uint32_t rows, uint32_t vecs, bool to_sink, uint32_t sink_mode,
                  hls::stream<ap_uint<32> > & res_s) {
     if (to_sink) {
         engine_sink(sink_mode, rows, res_s);
@@ -390,7 +390,7 @@ static void run_rows(soc_beat_t * mem, hls::stream<soc_beat_t> & wq, uint32_t ro
     expand_scales(rows, nb, scale_s, wsc_s);
     mac(rows, nb, value_s, wsc_s, act_v, act_e, lane_s);
     finish(rows, vecs, x32, lane_s, res_s);
-    sink(mem, rbase, rows, vecs, to_sink, sink_mode, res_s);
+    sink_out(mem, rbase, rows, vecs, to_sink, sink_mode, res_s);
 }
 
 /* The activation buffer: one A16 record, filled from DDR (standalone job) or by the engine. */
@@ -428,9 +428,9 @@ SET_ACT:
 }
 
 void core_gemv(soc_beat_t * mem, hls::stream<soc_beat_t> & wq, uint32_t rows, uint32_t cols, bool to_ddr, uint32_t res_addr,
-               uint32_t sink, bool x32) {
+               uint32_t sink_mode, bool x32) {
     run_rows(mem, wq, rows, cols / SOC_ACCEL_BLOCK, 1, res_addr / BEAT_BYTES, SOC_ACCEL_SCALE_BYTES(cols) / BEAT_BYTES, act_v, act_e,
-             x32, !to_ddr, sink);
+             x32, !to_ddr, sink_mode);
 }
 
 void core_load_act(soc_beat_t * mem, uint32_t act_addr, uint32_t cols) {

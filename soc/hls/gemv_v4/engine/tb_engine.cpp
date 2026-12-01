@@ -140,6 +140,35 @@ int main(int argc, char ** argv) {
                 kvbad += get(mem, SOC_V3_KV_VR((uint64_t) KV, l, pos, rb) + b) != kvg.v[l][(size_t) pos * rb + b];
             }
         }
+        if (getenv("TB_DIFF") && (bad || kvbad)) { /* which record goes wrong first, and how */
+            for (uint32_t l = 0; l < MI.layers; l++) {
+                for (int kv2 = 0; kv2 < 2; kv2++) {
+                    const uint64_t a  = kv2 ? SOC_V3_KV_VR((uint64_t) KV, l, pos, rb) : SOC_V3_KV_KR((uint64_t) KV, l, pos, rb);
+                    const uint8_t *g  = (kv2 ? kvg.v[l] : kvg.k[l]) + (size_t) pos * rb;
+                    uint32_t       nd = 0;
+                    for (uint32_t b = 0; b < rb; b++) {
+                        nd += get(mem, a + b) != g[b];
+                    }
+                    printf("diff layer %u %c: %u of %u bytes differ;", l, kv2 ? 'V' : 'K', nd, rb);
+                    for (uint32_t b = 0, shown = 0; b < rb && shown < 12; b++) {
+                        if (get(mem, a + b) != g[b]) {
+                            printf(" [%u] %02x/%02x", b, get(mem, a + b), g[b]);
+                            shown++;
+                        }
+                    }
+                    printf("\n");
+                }
+            }
+            printf("diff logits got/want:");
+            for (uint32_t i = 0; i < 6; i++) {
+                uint32_t got = 0;
+                for (int b = 0; b < 4; b++) {
+                    got |= (uint32_t) get(mem, LOG + 4ull * i + b) << (8 * b);
+                }
+                printf(" %08x/%08x", got, (uint32_t) want[i]);
+            }
+            printf("\n");
+        }
         char what[200];
         snprintf(what, sizeof(what), "token %u at position %u: rc %u, %u of 4096 logits differ (first %u), %u KV bytes differ",
                  tok[pos], pos, rc, bad, first, kvbad);

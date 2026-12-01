@@ -28,9 +28,11 @@ for b in $BITS; do
     echo; echo "######## $b: engine, 512 positions"
     grep -E 'commit|timing|masters|bit sha256' "${b%.bit}.build.txt"
     ./accel_board_test.sh "$here/$b" --core A16Q4 --cached --settle-us 2000 --repeat-token 2 --engine "$here/$MODEL" \
-        "$here/runs/long" --tokens 512 | grep -E '^(engine|RESULT|FAIL|accel_test exit|probe)' || rc=1
+        "$here/runs/long" --tokens 512 | grep -E '^(engine|RESULT|FAIL|accel_test exit|probe)' | grep -vE '^FAIL token'
+    [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
     echo; echo "######## $b: HAL and benchmark (cpu_profile_board.sh STEPS=\"hal base\")"
-    BIT=$b MODEL=$MODEL STEPS="hal base" ./cpu_profile_board.sh | grep -E 'decode_tok_s|score|RESULT|FAIL|validated|bad_tokens|tok/s' || rc=1
+    BIT=$b MODEL=$MODEL STEPS="hal base" ./cpu_profile_board.sh | grep -E 'decode_tok_s|score|RESULT|FAIL|validated|bad_tokens|tok/s'
+    [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
 done
 echo; echo "== done $(date -u +%FT%TZ), rc $rc; per-token lines in accel_board_test-*.log, benchmarks in cpu_profile-*.log"
 exit $rc
