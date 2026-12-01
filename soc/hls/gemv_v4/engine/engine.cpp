@@ -286,7 +286,8 @@ static void attention(const soc_beat_t * mem, uint32_t kbase, uint32_t vbase, ui
     ap_int<16> qv[DIM];
 #pragma HLS ARRAY_PARTITION variable = ke complete
 #pragma HLS ARRAY_PARTITION variable = qv cyclic factor = KV_LANES
-    blk_vals<33, KV_TOP, KV_LANES, x32_t>(DIM, g_t32, -X_FRAC, qe, qv);
+    /* q to A16/A8 at 8 a cycle (36 cycles a layer): 16 a cycle for KV8 cost about 4.4k LUTs */
+    blk_vals<33, KV_TOP, 8, x32_t>(DIM, g_t32, -X_FRAC, qe, qv);
     static x32_t       sc[HEADS][CTX];
     static ap_uint<25> pr[HEADS][CTX];
     x32_t              m[HEADS];
@@ -387,9 +388,21 @@ WEIGHTED:
             const uint32_t    i0 = KV_LANES * (qb - 1), h = i0 / HEAD, b = i0 / 32;
             const ap_uint<25> p  = pr[h][t];
             const int         sh = int(ke[b]) + 32;
+#if SOC_GEMV_KV8
+            /* A8: the beat's 16 lanes share the block's shift, so p is shifted once (p 2^sh < 2^62, sh <= 37)
+             * and each lane multiplies it by its int8 value: (p 2^sh) v = (p v) 2^sh exactly, one shifter a
+             * beat instead of 16 (about 5k LUTs). */
+            const ap_int<64> ps = ap_int<64>(p) << sh;
+            for (int k = 0; k < (int) KV_LANES; k++) {
+                const ap_int<72> pv = ps * ap_int<8>(kv_val(beat, k));
+#pragma HLS BIND_OP variable = pv op = mul impl = dsp
+                acc[i0 + k] += ap_int<80>(pv);
+            }
+#else
             for (int k = 0; k < (int) KV_LANES; k++) {
                 acc[i0 + k] += ap_int<80>(ap_int<44>(p) * ap_int<44>(kv_val(beat, k))) << sh;
             }
+#endif
         }
         if (qb + 1 == REC_BEATS) {
             qb = 0;
