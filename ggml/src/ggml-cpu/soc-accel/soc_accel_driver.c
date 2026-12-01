@@ -70,7 +70,7 @@ static const char * const t_names[T_COUNT] = { "nan_scan", "lookup", "act_pack",
 enum poll_mode { POLL_SPIN, POLL_YIELD, POLL_PACE, POLL_IRQ };
 static const char * const poll_names[] = { "spin", "yield", "pace", "irq" };
 #ifndef SOC_ACCEL_POLL_DEFAULT
-#define SOC_ACCEL_POLL_DEFAULT POLL_SPIN
+#define SOC_ACCEL_POLL_DEFAULT POLL_PACE
 #endif
 static enum poll_mode poll_mode = SOC_ACCEL_POLL_DEFAULT;
 static uint64_t poll_ns = 5000, poll_ticks;
