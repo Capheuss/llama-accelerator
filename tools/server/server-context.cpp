@@ -326,6 +326,13 @@ struct server_slot {
     llama_tokens generated_tokens;
     size_t n_sent_text = 0; // number of sent text character (i.e. handle partial UTF-8 on streaming)
 
+    // #119: streamed tokens counted as sent (n_sent_text) but not yet in a chunk: the last stream_pending_bytes of the
+    // sent text and their tokens. stream_flush_due: send them after the next decode starts (stream_flush_due_slots).
+    size_t       stream_pending_bytes = 0;
+    llama_tokens stream_pending_tokens;
+    int64_t      stream_last_chunk_us = 0;
+    bool         stream_flush_due     = false;
+
     std::vector<completion_token_output> generated_token_probs;
 
     bool has_next_token = true;
@@ -435,6 +442,10 @@ struct server_slot {
         stop           = STOP_TYPE_NONE;
         stopping_word  = "";
         n_sent_text    = 0;
+        stream_pending_bytes = 0;
+        stream_pending_tokens.clear();
+        stream_last_chunk_us = 0;
+        stream_flush_due     = false;
 
         if (can_speculate()) {
             spec_draft.clear();
@@ -2180,7 +2191,7 @@ private:
 
             slot.add_token(result);
             if (slot.task->params.stream) {
-                send_partial_response(slot, result, false);
+                stream_token(slot, result);
             }
         }
 
@@ -2349,7 +2360,51 @@ private:
         queue_results.send(std::move(res));
     }
 
-    void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false) {
+    // #119: streamed tokens in groups of params_base.stream_group per chunk. The first token goes out at once (time to
+    // first token), and a group also when stream_group_max_us has passed since the last chunk (a slow model still
+    // streams) and before the final response. The chunk is queued after the next decode has started (the engine's
+    // token job runs asynchronously), so the HTTP thread and the client handle it while the engine works. Requests
+    // with n_probs (per-token probabilities) or timings_per_token keep a chunk per token. The concatenated content is
+    // the same bytes either way.
+    static constexpr int64_t stream_group_max_us = 50000;
+
+    void stream_token(server_slot & slot, const completion_token_output & tkn) {
+        const auto & p = slot.task->params;
+        if (params_base.stream_group <= 1 || p.sampling.n_probs > 0 || p.timings_per_token) {
+            send_partial_response(slot, tkn, false);
+            return;
+        }
+        slot.stream_pending_bytes += tkn.text_to_send.size();
+        slot.stream_pending_tokens.push_back(tkn.tok);
+        const int64_t t_now = ggml_time_us();
+        if (slot.stats.n_gen <= 1 || (int32_t) slot.stream_pending_tokens.size() >= params_base.stream_group ||
+            t_now - slot.stream_last_chunk_us >= stream_group_max_us) {
+            slot.stream_flush_due = true;
+        }
+    }
+
+    void stream_flush(server_slot & slot) {
+        slot.stream_flush_due = false;
+        if (slot.stream_pending_tokens.empty()) {
+            return;
+        }
+        send_partial_response(slot, {}, false, false, &slot.stream_pending_tokens, slot.stream_pending_bytes);
+        slot.stream_pending_tokens.clear();
+        slot.stream_pending_bytes = 0;
+        slot.stream_last_chunk_us = ggml_time_us();
+    }
+
+    // The groups that are due, once the next decode has started (or at the end of an iteration without one).
+    void stream_flush_due_slots() {
+        for (auto & slot : slots) {
+            if (slot.stream_flush_due && slot.task) {
+                stream_flush(slot);
+            }
+        }
+    }
+
+    void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false,
+                               const llama_tokens * group = nullptr, size_t group_bytes = 0) {
         SPROF_SCOPE(SEND_PARTIAL);
         auto res = std::make_unique<server_task_result_cmpl_partial>();
 
@@ -2365,6 +2420,10 @@ private:
         }
         if (is_begin) {
             res->is_begin = true;
+        } else if (group) {
+            // #119: the group's text is the last group_bytes of the sent text
+            res->content = slot.generated.substr(slot.n_sent_text - group_bytes, group_bytes);
+            res->tokens  = *group;
         } else {
             res->content = slot.generated.substr(slot.n_sent_text - tkn.text_to_send.size(), tkn.text_to_send.size());
             res->tokens.assign(1, tkn.tok);
@@ -2406,6 +2465,9 @@ private:
     }
 
     void send_final_response(server_slot & slot) {
+        if (slot.task->params.stream) {
+            stream_flush(slot); // #119: the last group, before the final response (which carries no content in stream mode)
+        }
         auto res = std::make_unique<server_task_result_cmpl_final>();
 
         res->id      = slot.task->id;
@@ -3683,6 +3745,9 @@ private:
                 break; // stop any further processing
             }
 
+            // #119: the token job is running now; hand the due chunks to the HTTP thread meanwhile
+            stream_flush_due_slots();
+
             try {
                 scoped_timer t(t_post_decode, n_post_decode);
                 SPROF_SCOPE(POST_DECODE);
@@ -3692,6 +3757,11 @@ private:
                 abort_all_slots("post_decode() failed: " + std::string(e.what()));
                 break; // stop any further processing
             }
+        }
+
+        // #119: groups still due without a decode to overlap with (the next iteration has none, or it failed)
+        if (batch.size() == 0) {
+            stream_flush_due_slots();
         }
     }
 
