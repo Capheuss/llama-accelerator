@@ -35,16 +35,20 @@ MEMORY_28_FROM_32 = (0.77, 0.85)  # (28/32)^2, and a half-node's real gain
 # HLS's instance names differ between designs only in their numbering
 BLOCKS = [
     # groups are IP blocks: the GEMV core, the engine (its logic and its scratchpad), the ROM tables, the AXI interface
+    # v4 (#128): the sinks run inside the GEMV's dataflow (run_rows), so they come first
+    (r'engine_sink', 'GEMV sinks (q/k/v, residual and sum of squares, SwiGLU, V maxima)', 'Engine'),
     (r'run_rows.*(mac_U0|expand_scales_U0|finish_U0)', 'GEMV datapath (MAC, scales, rounding)', 'GEMV core'),
     (r'run_rows', 'GEMV reader, writer and FIFOs', 'GEMV core'),
+    (r'weight_reader|wq_U', "Weight reader (v4) and its FIFO's control", 'GEMV core'),
     (r'attention', 'Attention', 'Engine'),
     (r'rmsnorm', 'RMSNorm', 'Engine'),
-    (r'rope2', 'RoPE rotation', 'Engine'),
+    (r'rope', 'RoPE rotation', 'Engine'),
     (r'SWIGLU', 'SwiGLU', 'Engine'),
-    (r'a16_from', 'A16 conversions', 'Engine'),
+    (r'a16_from|blk_vals|blk_exp', 'A16 and A8 conversions', 'Engine'),
     (r'write_record|read_record', 'KV cache records', 'Engine'),
     (r'read_header', 'Model header checks', 'Engine'),
     (r'soc_engine_job', 'Engine control, vectors and residuals', 'Engine'),
+    (r'gmemw_m_axi', 'Weight reader AXI master (v4)', 'AXI interface'),
     (r'gmem_m_axi', 'AXI master and top-level logic', 'AXI interface'),
     (r'control_s_axi', 'Control registers (AXI-Lite)', 'AXI interface'),
 ]
@@ -55,8 +59,10 @@ ROM_NAMES = {'ENG_ROPE': 'RoPE sine/cosine ROM', 'ENG_SIG': 'SwiGLU sigmoid ROM'
 
 
 def memory_group(e):
-    if e['owner'] == 'gmem_m_axi':
+    if e['owner'].endswith('_m_axi'):
         return 'AXI burst buffers', 'AXI interface'
+    if e.get('fifo'):
+        return ('Weight FIFO (v4, 4,096 beats)' if e['instance'] == 'wq_U' else 'GEMV stream FIFOs'), 'GEMV core'
     if e['kind'] == 'ROM':
         for k, n in ROM_NAMES.items():
             if k in e['instance']:

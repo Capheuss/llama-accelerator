@@ -4,7 +4,8 @@
   mem_power.py <memories dir (mem_cacti.py's)> <power.saif> <out.json> [clock ns]
 
 For every memory instance in memories.json: accesses from the SAIF, as the cycles its enable is high (T1 / clock
-period) on each port: ce0 / ce1 for HLS's RAMs and ROMs, re / we for the AXI FIFO arrays; writes as the cycles
+period) on each port: ce0 / ce1 for HLS's RAMs and ROMs, re / we for every AXI master's FIFO arrays, rden / we for
+the RAM-based stream FIFOs' arrays (#128); writes as the cycles
 we0 (or we) is high. Dynamic power = (reads x CACTI's read energy + writes x its write energy) / the simulated
 time; leakage is CACTI's (subthreshold plus gate). Energies are CACTI's for its power-of-two model of each array
 (mem_cacti.py), so slightly high for an array smaller than that. ROMs synthesized as logic get CACTI's read energy
@@ -82,7 +83,7 @@ def main():
     mdir, saif, out = sys.argv[1:4]
     clock_ns = float(sys.argv[4]) if len(sys.argv) > 4 else 4.0
     mem = json.load(open(os.path.join(mdir, 'memories.json')))
-    nets, duration, scale = parse_saif(saif, want={'ce0', 'ce1', 'we0', 're', 'we'})
+    nets, duration, scale = parse_saif(saif, want={'ce0', 'ce1', 'we0', 're', 'we', 'rden'})
     t_s = duration * scale
     period = clock_ns * 1e-9 / scale  # one clock in SAIF time units
     by_leaf = {}
@@ -92,14 +93,22 @@ def main():
         by_leaf.setdefault(clean.rsplit('/', 1)[-1], []).append((clean, ns))
     rows, tot_dyn, tot_leak, missing = [], 0.0, 0.0, []
     for e in mem['tech']['45']['instances']:
-        if e['owner'] == 'gmem_m_axi':
+        axi = e['owner'].endswith('_m_axi')
+        if axi:
             # the AXI FIFOs in the RTL: the read- and write-data buffers' RAM arrays, and the write throttle's
-            # request FIFO, still a shift register there (axi_mem.py makes it RAM-backed only for synthesis)
-            leaf, parent = {'AXI read-data buffer': ('U_fifo_mem', 'buff_rdata'),
-                            'AXI write-data buffer': ('U_fifo_mem', 'buff_wdata'),
-                            'AXI write-request FIFO': ('U_fifo_srl', 'data_fifo')}[e['instance']]
-            cands = [c for c in by_leaf.get(leaf, []) if parent in c[0]]
+            # request FIFO, still a shift register there (axi_mem.py makes it RAM-backed only for synthesis); one
+            # set per master (gmem, v4's gmemw), told apart by the master's instance in the path
+            kind = re.sub(r'^AXI (\w+ )?(?=read|write)', '', e['instance'])
+            leaf, parent = {'read-data buffer': ('U_fifo_mem', 'buff_rdata'),
+                            'write-data buffer': ('U_fifo_mem', 'buff_wdata'),
+                            'write-request FIFO': ('U_fifo_srl', 'data_fifo')}[kind]
+            cands = [c for c in by_leaf.get(leaf, []) if parent in c[0] and re.search(r'(^|/)' + e['owner'] + r'_U/', c[0])]
             ports = (('re', 'read'), ('we', 'write'))
+        elif e.get('fifo'):
+            # a RAM-based stream FIFO's array (#128): U_soc_gemv_<module> inside the FIFO instance (wq_U, value_s_U)
+            cands = [c for c in by_leaf.get('U_soc_gemv_' + e['module'], [])
+                     if re.search(r'(^|/)' + re.escape(e['instance']) + r'/[^/]+$', c[0])]
+            ports = (('rden', 'read'), ('we', 'write'))
         else:
             # HLS memories: an instance name can repeat in different blocks (y_V_U in rmsnorm and soc_engine_job),
             # so its parent must be the block whose report listed it (grp_<owner>_fu_<n>)
@@ -113,7 +122,7 @@ def main():
         for _, ns in cands:
             acc = sum(ns[p][1] for p, k in ports if k in ('access', 'read') and p in ns) / period
             wr = sum(ns[p][1] for p, k in ports if k == 'write' and p in ns) / period
-            if e['owner'] != 'gmem_m_axi':
+            if not axi and not e.get('fifo'):
                 acc = max(acc - wr, 0.0)  # ce0 is high on the writes too
             reads += acc
             writes += wr
