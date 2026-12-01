@@ -10,6 +10,9 @@
 #   4. profile: the same benchmark with the -DLLAMA_PROF=ON build (llama-prof/llama-server), SOC_ACCEL_TIMERS=1 and
 #      --verbose; the server prints the sprof: tables at exit. The client's own CPU time (getrusage) and the CPU's
 #      idle time over the benchmark (/proc/stat) are recorded for both 3 and 4.
+#   5. sweep (step "sweep", not in the default steps): the default build's benchmark for every streamed-chunk group
+#      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
+#      "spin yield", SOC_ACCEL_POLL), #119's A and B.
 # Staged in this script's directory (SHA256SUMS lists them): llama_accel_v3_A16Q4.bit/.hwh/.build.txt, soc_accel.ko,
 # soc_accel.dtbo, accel_test, accel_board_test.sh, load_overlay.sh, restore_overlay.sh, ps_check.py,
 # hls_macc.bit/.hwh, board_mode.sh, the model, runs/<prompt>/run.txt, llama/{llama-server,llama-cli},
@@ -139,6 +142,13 @@ fi
 
 has base && LD_LIBRARY_PATH=$here/llama bench "$here/llama/llama-server" base
 has prof && SOC_ACCEL_TIMERS=1 LD_LIBRARY_PATH=$here/llama-prof bench "$here/llama-prof/llama-server" prof --verbose
+if has sweep; then
+    for poll in ${SWEEP_POLLS:-spin yield}; do
+        for g in ${SWEEP_GROUPS:-1 2 4 8 16}; do
+            LLAMA_ARG_STREAM_GROUP=$g SOC_ACCEL_POLL=$poll bench "$here/llama/llama-server" "sweep-g$g-$poll"
+        done
+    done
+fi
 
 echo; echo "== exit $rc ($(date -u +%FT%TZ))"
 exit $rc
