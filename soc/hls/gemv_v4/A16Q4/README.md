@@ -1,11 +1,13 @@
 # soc/hls/gemv_v4/A16Q4/
 
-
 **v4 (#125):** v3's A16Q4 core (below) with the v4 engine (`../engine/`): the core takes its weights from the
 engine's weight reader (a FIFO fed by a second AXI master, `m_axi_gmemw`) and hands its results to the
 engine's sink. Same register map and results as v3; `HLS_CFLAGS=-DSOC_GEMV_KV8=1` builds the A8 KV cache.
 Bitstreams `llama_accel_v4_A16Q4` and `llama_accel_v4_A16Q4_kv8`, built with `SOC_MASTER_PORTS="0 1"`
 (gmem on HP0, gmemw on HP1) and `SOC_DIRECT_HP=1`. v3 stays in `soc/hls/gemv_v3/` as graded.
+Results, timing and the board runs: `../engine/README.md`, "v4 results". On the board with gen-L2nm-ow8
+(MRD, `benchmark.py`, mean of 3): **1,331.0 tok/s** (A16), **1,377.9 tok/s** (A8 KV), against v3's 1,220.73.
+The sections below are v3's history of this core.
 GEMV accelerator v3, **A16Q4 design** (#81): Q4_0 weights x A16 activations, exact fixed-point
 accumulation, no floating point. Its own core and bitstream (`llama_accel_v3_A16Q4.*`); the Q8 design
 goes in `../A16Q8/` (or `../A8Q8/` if its multipliers don't fit).
@@ -69,14 +71,17 @@ make -C soc/tests/accel check CORE=A16Q4 GEMV=$PWD/soc/hls/gemv_v4/A16Q4 VECTORS
 
 The vectors come from `make -C soc/golden a16-vectors` (see [soc/golden/README.md](../../../golden/README.md)).
 
-The bitstream (named per design, `llama_accel_v3_A16Q4.*`):
+The v4 bitstreams (`llama_accel_v4_A16Q4.*`; with `HLS_CFLAGS=-DSOC_GEMV_KV8=1` and
+`SOC_NAME=llama_accel_v4_A16Q4_kv8`, the A8 KV build, the one in `soc/overlay/`):
 
 ```sh
 S=$PWD/soc/work   # from the repository root
-SOC_HLS_TCL=soc/hls/gemv_v4/A16Q4/run_hls.tcl HLS_STEPS="csynth export" HLS_OUT=$S/hls-gemv-v4-A16Q4 \
-SOC_IP_REPO=$S/hls-gemv-v4-A16Q4/soc_gemv/solution1/impl/ip SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1 SOC_PL_MHZ=250 \
-SOC_NAME=llama_accel_v3_A16Q4 SOC_BUILD=$S/build-gemv_v3_A16Q4 SOC_OVERLAY=soc/overlay soc/vivado/build.sh
+SOC_HLS_TCL=soc/hls/gemv_v4/A16Q4/run_hls.tcl HLS_STEPS="csynth export" HLS_OUT=$S/hls-gemv-v4-A16Q4 [HLS_CFLAGS=-DSOC_GEMV_KV8=1] \
+SOC_IP_REPO=$S/hls-gemv-v4-A16Q4/soc_gemv/solution1/impl/ip SOC_MASTER_PORTS="0 1" SOC_DIRECT_HP=1 SOC_PL_MHZ=250 \
+SOC_NAME=llama_accel_v4_A16Q4 SOC_BUILD=$S/build-gemv_v4_A16Q4 SOC_OVERLAY=soc/overlay soc/vivado/build.sh
 ```
+
+The A16 build misses timing by 76 ps as is; `../engine/README.md` has the re-placement that closes it.
 
 ## Results (2026-11-18 and 19)
 

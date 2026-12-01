@@ -93,3 +93,15 @@ with accel-lm-5M Q8_0 on every token of #104's three prompts (234) bit exact in 
 a token takes **1,396 us + 1.0 us per cached position, about 690 tokens/s from the engine alone**
 (`--settle-us 20000`, cross-checked with `--repeat-token 3`). No HAL yet (#31). Rebuild with the command in
 `soc/hls/gemv_v3/A16Q8/README.md`.
+
+`llama_accel_v4_A16Q4_kv8.bit`, `.hwh` and `.build.txt` are v4's A16Q4 design with the A8 KV cache (#125,
+`soc/hls/gemv_v4/A16Q4/` with `HLS_CFLAGS=-DSOC_GEMV_KV8=1`): v3's A16Q4 core and the v4 engine, whose weight
+reader has its own AXI master (`m_axi_gmem` on HP0, `m_axi_gmemw` on HP1, both direct; `SOC_MASTER_PORTS="0 1"
+SOC_DIRECT_HP=1`), and the KV cache in A8 (`HW_CAPS 0x00180126`, KV8). Built by `build.tcl` from `2028c6b31`
+(clean tree), 250 MHz: WNS +0.003 ns, WHS +0.010 ns; 55,891 LUTs (79.2%), 42,000 registers, 192 DSPs (53.3%),
+57.5 BRAM tiles (26.6%); bit sha256 `6231b046…`. On the board in MRD mode (2026-12-01) with gen-L2nm-ow8:
+`accel_test --engine` on positions 0 to 511 bit exact with the golden A8 model in every logit and KV record, each
+job three times; validate 0 bad tokens; `benchmark.py` 1,376.94, 1,383.94 and 1,372.67 tok/s (mean 1,377.9, v3
+1,220.73), score 32.9. A token takes **563.3 us + 0.397 us x position**. The A16 KV build of the same source
+(1,331.0 tok/s) needs a re-placement to meet timing, so it is not committed here (`soc/hls/gemv_v4/engine/README.md`).
+`submission.json` does not point at it yet. Rebuild with the command in `soc/hls/gemv_v4/A16Q4/README.md`.

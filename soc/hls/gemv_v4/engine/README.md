@@ -15,6 +15,61 @@ maxima in the loop that makes the values and rounds its values eight a cycle. `H
 builds the A8 KV cache (`HW_CAPS.KV8`, INTERFACE.md 11.7). The core interface (`engine_core.h`) changed with
 it: only A16Q4 (`../A16Q4/`) implements it; v3's engine and cores stay in `soc/hls/gemv_v3/`.
 
+## v4 results (#125, 2026-12-01)
+
+gen-L2nm-ow8 (Tractorman/accel-gen-9M-GGUF, 2 layers, Q4_0), the iteration 8 model. v3 for comparison is
+iteration 8's bitstream with PR #124's host side.
+
+| | v3 | v4 A16 | v4 A8 KV (`-DSOC_GEMV_KV8=1`) |
+| --- | --- | --- | --- |
+| C simulation, 512 positions [M] | | bit exact | bit exact |
+| Co-simulation, positions 0 to 2 [M] | 194,526 cycles + 240 x position (accel-lm-5M) | bit exact, 132,460 cycles max | bit exact, 132,076 cycles max |
+| Board, `accel_test --engine`, positions 0 to 511 [M] | | 512 tokens bit exact in every logit and KV record, repeats identical | the same, against the golden A8 model |
+| Engine time per token, fit against position [M] | 650.3 + 0.666 x pos us | **564.7 + 0.729 x pos us** | **563.3 + 0.397 x pos us** |
+| `benchmark.py`, MRD, mean of 3 [M] | 1,220.73 tok/s | **1,331.0 tok/s** (+9.0%) | **1,377.9 tok/s** (+12.9%) |
+| Score / generated tokens [M] | 31.7 / 730 | 31.7 / 730 | 32.9 / 757 |
+| LUTs / registers / DSPs / BRAM tiles [M] | 35,889 / - / 129 / 47 | 54,527 / 37,114 / 128 / 57.5 | 55,891 / 42,000 / 192 / 57.5 |
+| Timing at 250 MHz [M] | met | WNS +0.025 ns after re-placement (below) | WNS +0.003 ns, `build.tcl` as is |
+
+Board runs: MRD mode, `soc/tests/v4_board.sh` (the engine sweep, then the HAL in grader order and
+`benchmark.py` through `cpu_profile_board.sh`), then three alternating benchmark-only runs of each bitstream
+(A16 1,333.89, 1,331.47, 1,327.66; A8 KV 1,376.94, 1,383.94, 1,372.67). The fits' median residuals are 0.6 to
+1.5 us. Against v3, the fixed part of a token is about 86 us shorter: the weight stream runs ahead of the GEMVs,
+and the element loops between them are gone or overlapped. The cost per position is about 0.06 us higher than
+v3's, possibly the weight reader prefetching during attention and competing with the KV reads for DDR (not
+measured).
+
+**A8 KV cache:** attention reads 19 beats a record instead of 37 and runs 16 lanes a beat, so it costs 0.40
+instead of 0.73 us a position: +46.9 tok/s (+3.5%) over v4 A16 at the benchmark's positions (mean 82), more
+with longer contexts (18% of the engine time at position 511). The narrower KV cache changes the model's
+outputs (score 32.9, 757 tokens generated against 31.7 and 730); the hardware matches the golden model at
+`soc_eng_kv_bits = 8` bit for bit. Fitting it took two changes, both only in the KV8 build: the weighted sum
+shifts p once a beat for its 16 lanes and multiplies by each int8 value in a DSP (`(p 2^sh) v = (p v) 2^sh`,
+one shifter instead of 16, about 8.7k LUTs in the HLS estimate), and q converts at 8 values a cycle instead of
+16 (about 4.4k LUTs, 18 cycles a layer). Before them the design needed 72,167 LUTs of the ZU3EG's 70,560.
+
+**A16 timing:** `build.tcl`'s implementation misses by 76 ps (WNS -0.076 ns) on the attention weighted sum's
+accumulator path. Re-placed from its `soc_bd_wrapper_opt.dcp` with `place_design -directive
+ExtraPostPlacementOpt`, `phys_opt_design -directive AggressiveExplore` and `route_design -directive
+AggressiveExplore`, it meets (WNS +0.025 ns, WHS +0.009 ns). That bitstream is the one measured above; it is
+not in `soc/overlay/`, which takes only `build.tcl`'s own output.
+
+**An RTL-only bug, found on the board and in co-simulation:** `engine_sink`'s mode parameter was named `sink`,
+the same as the core's dataflow process `sink()`. HLS renamed the port `sink_x` (the log's `RTGEN 206-101`
+warning) and tied it to 0 in the RTL (`.sink_x(3'd0)` in `soc_gemv_sink.v`), so every GEMV ran as a T32 sink:
+V's block exponents, the residual adds, the gate and SwiGLU never happened. C simulation stayed bit exact;
+co-simulation and the board were wrong from layer 0's V record on (K exact, V's exponents all 0). The
+parameter is `mode` and the process `sink_out` now. Lesson: no parameter may share a name with a function
+in the same design, and check a design's `RTGEN 206-101` renames. With the bug, HLS had removed the other
+sink modes' logic, so that build's utilization and engine times were wrong too. `tb_engine` prints each
+record's first differing bytes with `TB_DIFF=1`.
+
+```sh
+S=$PWD/soc/work   # co-simulation, from the repository root (about 10 minutes for 3 tokens)
+ENG_MODEL=$S/models/gen-L2nm-ow8-QAT-Q4_0.gguf ENG_RUN=<#104 run dir> ENG_N=3 [HLS_CFLAGS=-DSOC_GEMV_KV8=1] \
+    vitis_hls -f soc/hls/gemv_v4/engine/run_cosim.tcl
+```
+
 **Fixed point throughout** (decided 2026-11-19): no floating-point hardware anywhere, every format
 bit-defined by the golden model, `soc/golden/engine.{h,c}`, which the HLS engine must match bit for bit.
 Accuracy is checked against #104's whole-model reference tensors (ggml, F32), stage by stage, then by

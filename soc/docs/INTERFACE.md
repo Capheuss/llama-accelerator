@@ -643,6 +643,10 @@ the hardware matches bit for bit. Sections 1 to 10 hold for v3 except where this
 | A16Q8 | 2 | Q8_0 x A16 | `soc/hls/gemv_v3/A16Q8/` (if its multipliers fit) |
 | A8Q8 | 3 | Q8_0 x A8 | `soc/hls/gemv_v3/A8Q8/` (otherwise; A8 is still to define) |
 
+#125's v4 A16Q4 (`soc/hls/gemv_v4/A16Q4/`, `llama_accel_v4_A16Q4[_kv8].*`) is design code 1 with the same
+registers, identity and jobs; it adds the second master `m_axi_gmemw` (section 1) and, built with
+`SOC_GEMV_KV8`, the KV8 capability below.
+
 The probe job (section 6.1) is unchanged. `HW_VERSION` is `0x00020000` (2.0). `HW_CAPS`: bit 0 XLATE (0),
 **bit 1 ENGINE** (the token job, 11.5; v1/v2 hold log2(NACC) in bits 4:1, v3 has no accumulator count),
 **bit 2 KV8** (#125: the engine's KV records are A8, 11.7; only with ENGINE), bits 4:3 zero, bits 7:5 the
