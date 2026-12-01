@@ -2,8 +2,8 @@
 
 The record #37, #27/#33/#34 and the presentation (#40) work from. The final design is the **v3 A16Q4 core with the
 whole-model engine**, 2 AXI reads in flight, running a Q4_0 model through #31's HAL. **The report discusses this
-design**, and its speed and accuracy can be quoted with either model it has run: tiny-lm-8M or accel-lm-5M (both
-below). The area and power are the design's.
+design**, and its speed and accuracy can be quoted with any model it has run: gen-L2nm-ow8 (graded, iteration 8),
+tiny-lm-8M (graded, iteration 7) or accel-lm-5M (board), all below. The area and power are the design's.
 
 **Graded, iteration 8 (#119, #122): 851.48 tok/s, score 31.7**, master `02433362`, the same hardware with #119's host
 side (grouped SSE chunks, an asynchronous token job overlapping the server's work, a paced poll, the norm-weight rescale)
@@ -64,8 +64,8 @@ Every engine run above is bit exact with the golden engine in every logit and KV
 
 | Metric | Target | A16Q4 | Measurement or estimate | Method | Margin |
 | --- | --- | --- | --- | --- | --- |
-| Decode speed | ≥ 0.5 tok/s | **851.48 tok/s** with gen-L2nm-ow8 (graded, iteration 8); 295.82 with tiny-lm-8M Q4_0 (graded, iteration 7) | measurement (graded) | the course autograder, MRD mode | about 1,700x |
-| Accuracy | > 20.0 | **31.7** with gen-L2nm-ow8 (graded, iteration 8); 30.3 with tiny-lm-8M Q4_0 (graded, iteration 7) | measurement (graded) | the course benchmark's score | +11.7 |
+| Decode speed | ≥ 0.5 tok/s | **851.48 tok/s** with gen-L2nm-ow8 (graded, iteration 8); 295.82 with tiny-lm-8M Q4_0 (graded, iteration 7); 403 with accel-lm-5M (board) | measurement (graded) | the course autograder, MRD mode | about 1,700x |
+| Accuracy | > 20.0 | **31.7** with gen-L2nm-ow8 (graded, iteration 8); 30.3 with tiny-lm-8M Q4_0 (graded, iteration 7); 100.0 with accel-lm-5M (board) | measurement (graded) | the course benchmark's score | +11.7 |
 | Accelerator area | ≤ 0.5 mm² | **0.368 mm²** at 28 nm (0.943 mm² at 45 nm) | estimate | Genus on NanGate45 (FreePDK45), CACTI for the memories, 28 nm by ideal scaling (`soc/asic/`) | 26% under |
 | Additional power | < 100 mW | **72.6 mW** at 45 nm (42.2 mW at 28 nm, scaled) | estimate | Genus with the switching activity of real tokens (SAIF, 99.99% of flip-flops) and clock gating; CACTI energies x access counts for the memories | 27% under at 45 nm |
 
