@@ -3,7 +3,10 @@
 
     proc_sampler.py OUT.csv [INTERVAL_S]      (stop it with SIGTERM or SIGINT)
 
-Every INTERVAL_S (default 0.1) it appends one row per thread of every llama-server and python3 process:
+It takes CPU from the one MRD core: at 0.1 s with a scan of /proc every sample it used 40% (#119). It now finds the
+processes once every 5 s and reads only their threads; keep INTERVAL_S at 1 s or more for runs whose timing matters.
+
+Every INTERVAL_S (default 1) it appends one row per thread of every llama-server and python3 process:
 t (monotonic s), pid, tid, comm, utime, stime (clock ticks), minflt, majflt, plus one "system" row: the CPU's
 user/system/idle/iowait/irq/softirq ticks, the interrupt and context-switch totals (/proc/stat), and MemAvailable
 and CmaFree (kB). Counters are cumulative; the analysis takes differences. Reads /proc only, forks nothing.
@@ -14,7 +17,8 @@ import sys
 import time
 
 out_path = sys.argv[1]
-interval = float(sys.argv[2]) if len(sys.argv) > 2 else 0.1
+interval = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
+RESCAN_S = 5.0
 WATCH = (b"llama-server", b"python3")
 stop = False
 
@@ -36,13 +40,16 @@ def read(path):
         return b""
 
 
-def threads():
+def targets():
+    pids = []
     for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
-        comm = read(f"/proc/{pid}/comm").strip()
-        if comm not in WATCH:
-            continue
+        if pid.isdigit() and read(f"/proc/{pid}/comm").strip() in WATCH:
+            pids.append(pid)
+    return pids
+
+
+def threads(pids):
+    for pid in pids:
         try:
             tids = os.listdir(f"/proc/{pid}/task")
         except OSError:
@@ -80,9 +87,12 @@ with open(out_path, "w") as out:
     out.write("t,kind,pid,tid,comm,utime,stime,minflt,majflt,"
               "cpu_user,cpu_nice,cpu_system,cpu_idle,cpu_iowait,cpu_irq,cpu_softirq,intr,ctxt,mem_avail_kb,cma_free_kb\n")
     next_t = time.monotonic()
+    pids, scanned = [], -RESCAN_S
     while not stop:
         t = time.monotonic()
-        for row in threads():
+        if t - scanned >= RESCAN_S:
+            pids, scanned = targets(), t
+        for row in threads(pids):
             out.write("%.3f,thread,%s,%s,%s,%s,%s,%s,%s,,,,,,,,,,,\n" % ((t,) + row))
         out.write("%.3f,system,,,,,,,,%s\n" % (t, ",".join(system())))
         out.flush()
