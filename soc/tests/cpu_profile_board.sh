@@ -16,6 +16,7 @@
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
 #      "spin yield"; spin, yield, irq or pace@NS, SOC_ACCEL_POLL and SOC_ACCEL_POLL_NS), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
 #      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
+#  10. qosload (step "qosload"): accel_test --engine for each HP1 read QoS in QOS_VALUES and CPU load in QOS_LOADS.
 #   9. ddrload (step "ddrload"): accel_test --engine under each CPU load in LOAD_MODES (accel_test --cpu-load).
 #   8. ab (step "ab"): AB_N pairs (default 5), this build and AB_SERVER (another staged llama-server), alternating.
 #   7. repeat (step "repeat"): the default build REPEAT_N times (default 10) with --verbose, to catch the intermittent
@@ -153,6 +154,19 @@ if has ddrload; then
         ./accel_board_test.sh "$bit" --core A16Q4 --cached --settle-us 2000 --engine "$model" "$here/runs/hellaswag" \
             --tokens 40 --cpu-load "$m" | grep -E "^engine:|RESULT|FAIL" || rc=1
     done
+fi
+
+# qosload (#119): accel_test --engine for each HP1 read QoS in QOS_VALUES (default "3 7 15") and CPU load in
+# QOS_LOADS (default "spin ddr-rw"), then a read-only qos_dump of HP1 to show it is back at its boot value
+if has qosload; then
+    for q in ${QOS_VALUES:-3 7 15}; do
+        for m in ${QOS_LOADS:-spin ddr-rw}; do
+            echo; echo "######## qosload: accel_test --engine, HP1 RDQOS $q, CPU load $m during each job"
+            ./accel_board_test.sh "$bit" --core A16Q4 --cached --settle-us 2000 --engine "$model" "$here/runs/hellaswag" \
+                --tokens 40 --hp1-rdqos "$q" --cpu-load "$m" | grep -E "^engine:|^hp1-rdqos|RESULT|FAIL" || rc=1
+        done
+    done
+    echo; echo "== HP1 after qosload (read only):"; ./qos_dump | grep "AFIFM3 HP1"
 fi
 
 if has hal || has base || has prof || has profsweep || has sweep || has repeat || has ab; then

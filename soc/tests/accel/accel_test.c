@@ -35,6 +35,12 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <inttypes.h>
+#if defined(__linux__)
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +70,51 @@ enum { LOAD_SPIN, LOAD_IDLE, LOAD_ALU, LOAD_L1, LOAD_DDR_RD, LOAD_DDR_RW };
 static int       g_load = LOAD_SPIN;
 static uint64_t * g_load_buf;
 static uint64_t  g_load_work; /* bytes or iterations done under load, summed (keeps the loops observable) */
+
+/* --hp1-rdqos N (#119): S_AXI_HP1_FPD's read QoS (AFIFM3 RDQOS, 0xFD390008, 4 bits; boot value 3, which DDRC port 4 maps to
+ * the low-priority read queue; above 3 maps to the video-priority queue, as HP0's 7). Set for the run through /dev/mem,
+ * read back, restored at exit and on SIGINT/SIGTERM. */
+#define HP1_AFIFM_BASE 0xFD390000u
+#define AFIFM_RDQOS    0x08u
+static volatile uint32_t * g_hp1;
+static uint32_t            g_hp1_saved;
+static void hp1_restore(void) {
+    if (g_hp1) {
+        g_hp1[AFIFM_RDQOS / 4] = g_hp1_saved;
+        printf("hp1-rdqos: restored RDQOS to %u (reads back %u)\n", g_hp1_saved, g_hp1[AFIFM_RDQOS / 4] & 0xF);
+        fflush(stdout);
+        g_hp1 = NULL;
+    }
+}
+#if defined(__linux__)
+static void hp1_on_signal(int sig) {
+    hp1_restore();
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+#endif
+static int hp1_set(uint32_t q) {
+#if defined(__linux__)
+    const int fd = open("/dev/mem", O_RDWR | O_SYNC);
+    if (fd < 0) { perror("hp1-rdqos: open /dev/mem (root)"); return -1; }
+    void * p = mmap(NULL, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t) HP1_AFIFM_BASE);
+    close(fd);
+    if (p == MAP_FAILED) { perror("hp1-rdqos: mmap"); return -1; }
+    g_hp1       = (volatile uint32_t *) p;
+    g_hp1_saved = g_hp1[AFIFM_RDQOS / 4];
+    atexit(hp1_restore);
+    signal(SIGINT, hp1_on_signal);
+    signal(SIGTERM, hp1_on_signal);
+    g_hp1[AFIFM_RDQOS / 4] = q & 0xFu;
+    const uint32_t got = g_hp1[AFIFM_RDQOS / 4];
+    printf("hp1-rdqos: RDQOS was %u, set to %u, reads back %u\n", g_hp1_saved & 0xF, q & 0xF, got & 0xF);
+    return (got & 0xF) == (q & 0xF) ? 0 : -1;
+#else
+    (void) q;
+    fprintf(stderr, "hp1-rdqos: Linux only\n");
+    return -1;
+#endif
+}
 static const accel_core * g_core;
 static int       g_cached;
 static int       g_jobs, g_fail, g_skip, g_repeat = 1, g_quick;
@@ -962,6 +1013,12 @@ int main(int argc, char ** argv) {
             g_tok_repeat = (uint32_t) atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--settle-us") && i + 1 < argc) {
             g_settle_us = (uint32_t) atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--hp1-rdqos") && i + 1 < argc) {
+            const unsigned long q = strtoul(argv[++i], NULL, 0);
+            if (q > 15 || hp1_set((uint32_t) q) != 0) {
+                fprintf(stderr, "cannot set --hp1-rdqos %lu (0 to 15)\n", q);
+                return 2;
+            }
         } else if (!strcmp(argv[i], "--cpu-load") && i + 1 < argc) {
             static const char * const names[] = { "spin", "idle", "alu", "l1", "ddr-rd", "ddr-rw" };
             const char * m = argv[++i];
@@ -982,7 +1039,7 @@ int main(int argc, char ** argv) {
             fprintf(stderr,
                     "usage: %s [--core v2|A16Q8|A16Q4] [--quick] [--repeat N] [--vectors DIR] [--seed S] [--cached]\n"
                     "          [--engine MODEL.gguf RUN_DIR [--tokens N] [--repeat-token R] [--settle-us U]\n"
-                    "           [--cpu-load spin|idle|alu|l1|ddr-rd|ddr-rw]]\n"
+                    "           [--cpu-load spin|idle|alu|l1|ddr-rd|ddr-rw] [--hp1-rdqos 0..15]]\n"
                     "          the token job instead of the GEMV tests; R: each job R more times back to back (at most 64),\n"
                     "          U: sleep U us before each token's first job\n",
                     argv[0]);
