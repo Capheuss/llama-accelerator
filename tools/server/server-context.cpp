@@ -4802,7 +4802,9 @@ private:
         // generated token (about 0.26 ms on one A53 at 300 MHz, against the accelerator's ~1 ms token), and the loop
         // handles new tasks before the next step anyway.
         if (batch.view.size() == 1) {
-            work();
+            // #119: and without the synchronize: the SoC engine's token job is asynchronous, and the sampler's logits
+            // read (llama_get_logits_ith) waits for it, after the due stream chunks have been queued meanwhile.
+            ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
         } else {
             queue_tasks.yield_to_queue(work);
         }
