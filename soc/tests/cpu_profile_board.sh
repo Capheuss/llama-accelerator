@@ -84,6 +84,7 @@ bench() { # bench <server binary> <tag> [extra benchmark.py args]
     echo; echo "== benchmark $tag: $server, $(basename "$model") (Lab 1 harness, -t 1, MRD) $(date -u +%FT%TZ)"
     sha256sum "$server"
     echo "temperatures before: $(temps)"
+    python3 "$here/proc_sampler.py" --snapshot "$here/snap-$tag-$mname-$stamp-before.txt"
     read -r i0 t0 <<< "$(idle_jiffies)"
     local w0; w0=$(date +%s)
     python3 - "$BENCH/benchmark.py" --llama-server "$server" --model "$model" --threads 1 \
@@ -100,6 +101,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
     local b=$?
     read -r i1 t1 <<< "$(idle_jiffies)"
+    python3 "$here/proc_sampler.py" --snapshot "$here/snap-$tag-$mname-$stamp-after.txt"
     echo "temperatures after: $(temps)"
     echo "benchmark exit $b, wall $(( $(date +%s) - w0 )) s; CPU idle $(( i1 - i0 )) of $(( t1 - t0 )) jiffies over the run"
     python3 -c "import json,sys; r=json.load(open(sys.argv[1])); q, p = r['quality'], r['performance']; print('score', q.get('score_100'), 'decode_tok_s', p.get('decode_tok_s'), 'generated_tokens', p.get('generated_tokens'), 'prompt_tokens', p.get('prompt_tokens'), 'prefill_tok_s', p.get('prefill_tok_s'), 'ttft_ms_median', p.get('ttft_ms_median'))" \

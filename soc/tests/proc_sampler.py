@@ -2,6 +2,9 @@
 """#119: samples /proc while benchmark.py runs, to see which thread takes the CPU when a run turns slow.
 
     proc_sampler.py OUT.csv [INTERVAL_S]      (stop it with SIGTERM or SIGINT)
+    proc_sampler.py --snapshot OUT.txt        one snapshot of every task on the system (kernel threads included):
+                                              "pid tid comm utime stime" lines, then /proc/interrupts and
+                                              /proc/softirqs; costs nothing between snapshots
 
 It takes CPU from the one MRD core: at 0.1 s with a scan of /proc every sample it used 40% (#119). It now finds the
 processes once every 5 s and reads only their threads; keep INTERVAL_S at 1 s or more for runs whose timing matters.
@@ -15,6 +18,30 @@ import os
 import signal
 import sys
 import time
+
+if sys.argv[1] == "--snapshot":
+    with open(sys.argv[2], "w") as out:
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                tids = os.listdir(f"/proc/{pid}/task")
+            except OSError:
+                continue
+            for tid in tids:
+                try:
+                    with open(f"/proc/{pid}/task/{tid}/stat", "rb") as f:
+                        s = f.read()
+                except OSError:
+                    continue
+                r = s.rfind(b")")
+                name = s[s.find(b"(") + 1:r].decode("utf-8", "replace").replace(" ", "_")
+                fl = s[r + 2:].split()
+                out.write(f"task {pid} {tid} {name} {fl[11].decode()} {fl[12].decode()}\n")
+        for src in ("/proc/interrupts", "/proc/softirqs", "/proc/stat"):
+            with open(src) as f:
+                out.write(f"=== {src}\n" + f.read())
+    sys.exit(0)
 
 out_path = sys.argv[1]
 interval = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
