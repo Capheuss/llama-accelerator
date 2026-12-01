@@ -1,0 +1,144 @@
+#!/bin/bash
+# #119: the per-token CPU cost around the engine, on the final design (A16Q4, 2 reads in flight, bb17ce77) with a
+# given model (default: the 2-layer accel-gen gen-L2nm-QAT-Q4_0), in MRD mode. One run gives the documented baseline
+# and the profile the issue iterates on:
+#   1. accel_test --engine: the engine's own time per token, bit exact, on #104's three prompts' tokens
+#   2. the HAL in grader order (bitstream, insmod, overlay); one llama-cli generation in validate and on mode
+#      (validate: 0 bad tokens; the two replies must match)
+#   3. baseline: benchmark.py (Lab 1 harness, llama-server -t 1, harness defaults) with the default build
+#      (llama/llama-server, what the grader builds)
+#   4. profile: the same benchmark with the -DLLAMA_PROF=ON build (llama-prof/llama-server), SOC_ACCEL_TIMERS=1 and
+#      --verbose; the server prints the sprof: tables at exit. The client's own CPU time (getrusage) and the CPU's
+#      idle time over the benchmark (/proc/stat) are recorded for both 3 and 4.
+# Staged in this script's directory (SHA256SUMS lists them): llama_accel_v3_A16Q4.bit/.hwh/.build.txt, soc_accel.ko,
+# soc_accel.dtbo, accel_test, accel_board_test.sh, load_overlay.sh, restore_overlay.sh, ps_check.py,
+# hls_macc.bit/.hwh, board_mode.sh, the model, runs/<prompt>/run.txt, llama/{llama-server,llama-cli},
+# llama-prof/llama-server, COMMIT.
+#   sudo ./cpu_profile_board.sh   (MODEL=<file.gguf>; STEPS="engine hal base prof" to run a subset)
+#   then watch:  tail -f <this directory>/cpu_profile-*.log
+# Refuses if soc_accel or the overlay is in, or a llama/qemu/accel_test process runs; checks every hash; always
+# unloads and puts the board back in the mode it was in. Loads a bitstream and a module on the shared board:
+# announce it first.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here"
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 2; }
+stamp=$(date +%Y%m%d-%H%M%S)
+log=$here/cpu_profile-$stamp.log
+exec > >(tee "$log") 2>&1
+tee_pid=$!
+BENCH=${BENCH:-/home/xilinx/llama-bench}
+OV=/sys/kernel/config/device-tree/overlays/soc_accel
+bit=$here/llama_accel_v3_A16Q4.bit
+model=$here/${MODEL:-gen-L2nm-QAT-Q4_0.gguf}
+mname=$(basename "$model" .gguf)
+steps=${STEPS:-"engine hal base prof"}
+has() { case " $steps " in *" $1 "*) return 0 ;; esac; return 1; }
+loaded() { lsmod | grep -q '^soc_accel '; }
+unload() {
+    pkill -f "$here/llama[^/]*/llama-server" 2>/dev/null && echo "stopped a leftover llama-server"
+    loaded && { rmmod soc_accel && echo "rmmod soc_accel" || echo "FAIL: rmmod soc_accel"; }
+    [ -d "$OV" ] && { rmdir "$OV" && echo "overlay removed" || echo "FAIL: overlay removal"; }
+    ./restore_overlay.sh > /dev/null 2>&1 && echo "restored the idle hls_macc design" || echo "FAIL: restore_overlay.sh"
+}
+finish() {
+    echo; echo "== cleanup $(date -u +%FT%TZ)"
+    unload
+    if [ "${mode0:-}" = full ]; then
+        sh ./board_mode.sh full > /dev/null && echo "board back in full mode" || echo "FAIL: board_mode.sh full"
+    fi
+    [ -n "${SUDO_USER:-}" ] && chown -R "$SUDO_USER": "$here" 2>/dev/null
+    exec >&- 2>&-
+    wait "$tee_pid"
+}
+idle_jiffies() { awk '$1 == "cpu" { print $5 + $6; t = 0; for (i = 2; i <= NF; i++) t += $i; print t }' /proc/stat | paste -sd' '; }
+
+# benchmark.py under a wrapper that prints the client's own CPU time at exit (getrusage of the Python process; the
+# server is its child, reported separately), and the CPU's idle share over the run.
+bench() { # bench <server binary> <tag> [extra benchmark.py args]
+    local server=$1 tag=$2; shift 2
+    local out=$here/bench-$tag-$mname-$stamp.json
+    echo; echo "== benchmark $tag: $server, $(basename "$model") (Lab 1 harness, -t 1, MRD) $(date -u +%FT%TZ)"
+    sha256sum "$server"
+    read -r i0 t0 <<< "$(idle_jiffies)"
+    local w0; w0=$(date +%s)
+    python3 - "$BENCH/benchmark.py" --llama-server "$server" --model "$model" --threads 1 \
+        --team "group-2-$tag-$mname" --out "$out" --report "$@" <<'EOF'
+import atexit, os, resource, runpy, sys
+def report():
+    s, c = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    print(f"client_cpu: benchmark.py user {s.ru_utime:.2f} s sys {s.ru_stime:.2f} s; its children (llama-server) user "
+          f"{c.ru_utime:.2f} s sys {c.ru_stime:.2f} s", file=sys.stderr, flush=True)
+atexit.register(report)
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")
+EOF
+    local b=$?
+    read -r i1 t1 <<< "$(idle_jiffies)"
+    echo "benchmark exit $b, wall $(( $(date +%s) - w0 )) s; CPU idle $(( i1 - i0 )) of $(( t1 - t0 )) jiffies over the run"
+    python3 -c "import json,sys; r=json.load(open(sys.argv[1])); q, p = r['quality'], r['performance']; print('score', q.get('score_100'), 'decode_tok_s', p.get('decode_tok_s'), 'generated_tokens', p.get('generated_tokens'), 'prompt_tokens', p.get('prompt_tokens'), 'prefill_tok_s', p.get('prefill_tok_s'), 'ttft_ms_median', p.get('ttft_ms_median'))" \
+        "$out" 2>/dev/null || echo "(could not read the report)"
+    [ $b -eq 0 ] || rc=$b
+}
+
+echo "== $(date -u +%FT%TZ) on $(hostname), kernel $(uname -r), commit $(cat COMMIT), model $(basename "$model"), steps: $steps"
+loaded && { echo "FAIL: soc_accel is already loaded"; exit 2; }
+[ -d "$OV" ] && { echo "FAIL: overlay is already applied"; exit 2; }
+busy=$(pgrep -l '^(llama-|qemu|accel_test)' || true)
+[ -z "$busy" ] || { echo "FAIL: the board is busy:"; echo "$busy"; exit 3; }
+sha256sum -c --quiet SHA256SUMS || { echo "FAIL: staged files differ from SHA256SUMS"; exit 2; }
+echo "hashes match SHA256SUMS ($(wc -l < SHA256SUMS) files)"
+sha256sum "$model" "$bit"
+trap finish EXIT
+mode0=$(sh ./board_mode.sh show | awk '/^mode:/ { print $2 }')
+echo "board found in mode $mode0"
+[ "$mode0" = mrd ] || sh ./board_mode.sh mrd > /dev/null || { echo "FAIL: could not enter MRD mode"; exit 1; }
+online=$(cat /sys/devices/system/cpu/online); khz=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq)
+[ "$online" = 0 ] && [ "$khz" -le 300000 ] || { echo "FAIL: not in MRD mode (CPUs $online, $khz kHz)"; exit 1; }
+echo "MRD mode: CPUs online $online, cpu0 at $khz kHz"
+grep -E 'commit|timing|bit sha256' llama_accel_v3_A16Q4.build.txt
+
+rc=0
+if has engine; then
+    for p in hellaswag arc_easy ifeval; do
+        echo; echo "######## 1. accel_test --engine: $p"
+        ./accel_board_test.sh "$bit" --core A16Q4 --cached --settle-us 20000 --repeat-token 3 --engine "$model" "$here/runs/$p" || rc=1
+    done
+fi
+
+if has hal || has base || has prof; then
+    echo; echo "######## 2. the HAL: load $(basename "$bit"), insmod, overlay (grader order)"
+    ./load_overlay.sh "$bit" | grep -E 'PL clocks|load_overlay:|FAIL' || true
+    grep -q 'load_overlay: PASS' load_overlay.log || { echo "FAIL: bitstream load (load_overlay.log)"; exit 1; }
+    insmod ./soc_accel.ko || { echo "FAIL: insmod"; exit 1; }
+    mkdir "$OV" && cat soc_accel.dtbo > "$OV/dtbo"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -c /dev/soc_accel ] && break; sleep 0.2; done
+    [ -c /dev/soc_accel ] || { echo "FAIL: no /dev/soc_accel"; exit 1; }
+    echo "soc_accel loaded, CmaFree $(awk '$1 == "CmaFree:" { print $2 " kB" }' /proc/meminfo)"
+fi
+
+if has hal; then
+    echo; echo "== generation (llama-cli, MRD, -t 1, greedy, seed 1, 64 tokens)"
+    for mode in validate on; do
+        base=gen-$mname-$mode
+        SOC_ACCEL=$mode SOC_ACCEL_BACKEND=device GGML_CPU_TILED_MM=0 \
+            setsid -w ./llama/llama-cli -m "$model" -p "Explain why the sky is blue." -n 64 \
+            -t 1 -tb 1 --temp 0 --seed 1 -st --no-warmup < /dev/null > "$base.out" 2> "$base.err"
+        r=$?; [ $r -eq 0 ] || rc=$r
+        awk '/^> /{f=1;next} /^\[ Prompt:/{f=0} f' "$base.out" > "$base.reply"
+        echo; echo "-- SOC_ACCEL=$mode (exit $r): $(grep -a -o '\[ Prompt:.*\]' "$base.out" | tail -1)"
+        grep -a -E 'soc_accel: (v3|engine)' "$base.err" | tail -3
+        [ "$mode" = on ] && { echo "   reply:"; sed 's/^/   | /' "$base.reply"; }
+    done
+    grep -aq 'soc_accel: engine validated_tokens=[1-9][0-9]* bad_tokens=0 ' "gen-$mname-validate.err" && echo "   validate: bad_tokens=0" \
+        || { echo "   FAIL: validate reported bad tokens or no counters"; rc=1; }
+    cmp -s "gen-$mname-on.reply" "gen-$mname-validate.reply" && echo "   on and validate replies match" \
+        || { echo "   FAIL: on and validate replies DIFFER"; rc=1; }
+fi
+
+has base && LD_LIBRARY_PATH=$here/llama bench "$here/llama/llama-server" base
+has prof && SOC_ACCEL_TIMERS=1 LD_LIBRARY_PATH=$here/llama-prof bench "$here/llama-prof/llama-server" prof --verbose
+
+echo; echo "== exit $rc ($(date -u +%FT%TZ))"
+exit $rc
