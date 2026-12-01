@@ -2,7 +2,9 @@
 # #119: the per-token CPU cost around the engine, on the final design (A16Q4, 2 reads in flight, bb17ce77) with a
 # given model (default: the 2-layer accel-gen gen-L2nm-QAT-Q4_0), in MRD mode. One run gives the documented baseline
 # and the profile the issue iterates on:
-#   1. accel_test --engine: the engine's own time per token, bit exact, on #104's three prompts' tokens
+#   1. accel_test --engine (step "engine", not in the default steps): the engine's own time per token, bit exact, on
+#      #104's three prompts' tokens. It tests the bitstream, the golden model's image building and accel_test's own
+#      device code, not the HAL: run it when one of those or the model changes, not for HAL or server changes.
 #   2. the HAL in grader order (bitstream, insmod, overlay); one llama-cli generation in validate and on mode
 #      (validate: 0 bad tokens; the two replies must match)
 #   3. baseline: benchmark.py (Lab 1 harness, llama-server -t 1, harness defaults) with the default build
@@ -17,7 +19,8 @@
 # soc_accel.dtbo, accel_test, accel_board_test.sh, load_overlay.sh, restore_overlay.sh, ps_check.py,
 # hls_macc.bit/.hwh, board_mode.sh, the model, runs/<prompt>/run.txt, llama/{llama-server,llama-cli},
 # llama-prof/llama-server, COMMIT.
-#   sudo ./cpu_profile_board.sh   (MODEL=<file.gguf>; STEPS="engine hal base prof" to run a subset)
+#   sudo ./cpu_profile_board.sh   (MODEL=<file.gguf>; STEPS="engine hal base prof sweep" picks the steps; default
+#   "hal base prof")
 #   then watch:  tail -f <this directory>/cpu_profile-*.log
 # Refuses if soc_accel or the overlay is in, or a llama/qemu/accel_test process runs; checks every hash; always
 # unloads and puts the board back in the mode it was in. Loads a bitstream and a module on the shared board:
@@ -35,7 +38,7 @@ OV=/sys/kernel/config/device-tree/overlays/soc_accel
 bit=$here/llama_accel_v3_A16Q4.bit
 model=$here/${MODEL:-gen-L2nm-QAT-Q4_0.gguf}
 mname=$(basename "$model" .gguf)
-steps=${STEPS:-"engine hal base prof"}
+steps=${STEPS:-"hal base prof"}
 has() { case " $steps " in *" $1 "*) return 0 ;; esac; return 1; }
 loaded() { lsmod | grep -q '^soc_accel '; }
 unload() {
