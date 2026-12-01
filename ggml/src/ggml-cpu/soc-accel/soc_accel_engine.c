@@ -45,7 +45,8 @@ static uint64_t n_tokens, n_replays, n_replayed;
 // the model backend (synchronous there: a test of the bookkeeping, not a speedup).
 // A sampler that is not greedy (temperature, logit bias, grammar) mostly misses, and each miss makes the next token wait
 // out the dropped job: after PF_MISS_LIMIT misses in a row it stops prefetching, and tries one prefetch every
-// PF_REPROBE generated tokens until one hits again (greedy decoding hits, so the benchmark never backs off).
+// PF_REPROBE generated tokens until one hits again (greedy decoding hits, so the benchmark never backs off). Each
+// new prompt starts it over (token()).
 #define PF_MISS_LIMIT 4
 #define PF_REPROBE    64
 static bool     prefetch_on = true, prefetch_armed;
@@ -296,6 +297,9 @@ static int token_impl(int32_t seq, int32_t pos, int32_t tok, float * out, const 
 }
 
 static int token(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
+    // #119: a prompt token (every token of a multi-token batch but its last, which token_begin starts): a new request,
+    // so the prefetch backoff starts over; a sampled request does not leave the next greedy one without prefetch
+    pf_miss_run = 0, pf_skipped = 0;
     return token_impl(seq, pos, tok, out, why, false);
 }
 static int token_begin(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
