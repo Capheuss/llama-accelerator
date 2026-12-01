@@ -91,8 +91,12 @@ bench() { # bench <server binary> <tag> [extra benchmark.py args]
     python3 "$here/proc_sampler.py" --snapshot "$here/snap-$tag-$mname-$stamp-before.txt"
     read -r i0 t0 <<< "$(idle_jiffies)"
     local w0; w0=$(date +%s)
+    # #119: the benchmark's own output (with --verbose, the server's whole log) goes to a file of its own, not through
+    # this script's tee to the terminal: streamed over SSH it costs the one MRD core (tailscaled). Its summary lines
+    # (sprof, lprof, soc_accel, client_cpu, errors) are copied below.
+    local blog=$here/benchlog-$tag-$mname-$stamp.txt
     python3 - "$BENCH/benchmark.py" --llama-server "$server" --model "$model" --threads 1 \
-        --team "group-2-$tag-$mname" --out "$out" --report "$@" <<'EOF'
+        --team "group-2-$tag-$mname" --out "$out" --report "$@" > "$blog" 2>&1 <<'EOF'
 import atexit, os, resource, runpy, sys
 def report():
     s, c = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -105,6 +109,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 EOF
     local b=$?
     read -r i1 t1 <<< "$(idle_jiffies)"
+    grep -aE "^(sprof|lprof|soc_accel|client_cpu):|Traceback|Error|error" "$blog" | grep -av "print_timing" | head -200
     python3 "$here/proc_sampler.py" --snapshot "$here/snap-$tag-$mname-$stamp-after.txt"
     echo "temperatures after: $(temps)"
     echo "benchmark exit $b, wall $(( $(date +%s) - w0 )) s; CPU idle $(( i1 - i0 )) of $(( t1 - t0 )) jiffies over the run"
