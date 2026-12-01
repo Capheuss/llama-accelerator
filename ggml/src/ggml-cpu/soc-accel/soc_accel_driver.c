@@ -553,6 +553,23 @@ bool soc_accel_dev_engine_pending(void) { return eng_job.pending; }
 int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out) {
     return soc_accel_dev_engine_token_start(token, pos, out) != 0 ? -1 : soc_accel_dev_engine_token_finish();
 }
+
+// #119: the finished job's logits from eng_logits into out as F32, once, bit for bit soc_v3_logit_to_f32.
+static void eng_convert_logits(float * out) {
+    uint64_t since = timing ? counter() : 0;
+    // Drop the clean lines of the logits fetched before or during the job (INTERFACE.md 6.3, 11.8).
+    soc_accel_civac(eng_logits->cpu, (uint64_t) eng_vocab * 4u);
+    T_MARK(T_ENG_CIVAC, since);
+    const int32_t * v = (const int32_t *) (const void *) eng_logits->cpu;
+    uint32_t i = 0;
+#if defined(__aarch64__)
+    // scvtf with 19 fraction bits rounds v x 2^-19 once, to nearest: soc_v3_logit_to_f32 bit for bit, 4 at a time
+    for (; i + 4 <= eng_vocab; i += 4) { vst1q_f32(out + i, vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC)); }
+#endif
+    for (; i < eng_vocab; i++) { out[i] = soc_v3_logit_to_f32(v[i]); }
+    T_MARK(T_ENG_CONVERT, since);
+}
+
 int soc_accel_dev_engine_token_finish(void) {
     if (!eng_job.pending) { return 0; }
     eng_job.pending     = false;
@@ -561,36 +578,19 @@ int soc_accel_dev_engine_token_finish(void) {
     if (job_wait()) { return -1; }
     eng_jobs++;
     eng_job.unconverted = out == NULL;
-    if (out) {
-        uint64_t since = timing ? counter() : 0;
-        // Drop the clean lines of the logits fetched before or during the job (INTERFACE.md 6.3, 11.8).
-        soc_accel_civac(eng_logits->cpu, (uint64_t) eng_vocab * 4u);
-        T_MARK(T_ENG_CIVAC, since);
-        const int32_t * v = (const int32_t *) (const void *) eng_logits->cpu;
-        uint32_t i = 0;
-#if defined(__aarch64__)
-        // scvtf with 19 fraction bits rounds v x 2^-19 once, to nearest: soc_v3_logit_to_f32 bit for bit, 4 at a time
-        for (; i + 4 <= eng_vocab; i += 4) { vst1q_f32(out + i, vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC)); }
-#endif
-        for (; i < eng_vocab; i++) { out[i] = soc_v3_logit_to_f32(v[i]); }
-        T_MARK(T_ENG_CONVERT, since);
-    }
+    if (out) { eng_convert_logits(out); }
     if (timing) { t_ticks[T_ENG_TOTAL] += counter() - start; }
     return 0;
 }
 // #119: where the outstanding (or last finished, unconverted) token job's logits go: recorded while it runs, converted
 // from eng_logits at once if it has finished without an out.
+// Its callers (the engine's set_out, from the prefetch adopt path and from decode right after token_begin) run while the
+// job is pending, so the second branch is only there in case: it converts a finished job's logits the same way.
 int soc_accel_dev_engine_set_out(float * out) {
     if (eng_job.pending) { eng_job.out = out; return 0; }
     if (!eng_job.unconverted || !out) { return 0; }
     eng_job.unconverted = false;
-    soc_accel_civac(eng_logits->cpu, (uint64_t) eng_vocab * 4u);
-    const int32_t * v = (const int32_t *) (const void *) eng_logits->cpu;
-    uint32_t i = 0;
-#if defined(__aarch64__)
-    for (; i + 4 <= eng_vocab; i += 4) { vst1q_f32(out + i, vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC)); }
-#endif
-    for (; i < eng_vocab; i++) { out[i] = soc_v3_logit_to_f32(v[i]); }
+    eng_convert_logits(out);
     return 0;
 }
 #else
