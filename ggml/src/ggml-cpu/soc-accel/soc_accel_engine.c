@@ -86,6 +86,18 @@ static int load(const void * mem, const struct ggml_soc_accel_engine_tensor * t,
     if (owner) { *why = "the engine already serves another context"; return -1; }
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_OFF) { *why = "SOC_ACCEL=off"; return -1; }
     on_device = ggml_soc_accel_on_device();
+    // #125 (v4 study): SOC_ACCEL_KV_BITS=8 runs the model backend's golden engine with an A8 KV cache (an accuracy
+    // model; the device's engine is A16 and ignores it)
+    const char * kvb = getenv("SOC_ACCEL_KV_BITS");
+    if (kvb && *kvb) {
+        const int b = atoi(kvb);
+        if (on_device) {
+            fprintf(stderr, "soc_accel: SOC_ACCEL_KV_BITS=%d ignored: the device's engine is A16\n", b);
+        } else if (b >= 2 && b <= 16) {
+            soc_eng_kv_bits = b;
+            fprintf(stderr, "soc_accel: model backend with %d-bit KV records\n", b);
+        }
+    }
     design    = on_device ? soc_accel_dev_v3_design() : 0;
     if (!on_device && ggml_soc_accel_on_model()) {
         // Model backend: the design whose weight format the model has.

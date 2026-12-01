@@ -158,12 +158,47 @@ void soc_eng_rope(const int32_t * table, uint32_t pos, int32_t * x) {
 
 /* ---- attention ---- */
 
+int soc_eng_kv_bits = 16;
+
 void soc_eng_kv_record(const int32_t * x, uint8_t * record) {
     soc_eng_i128 v[SOC_ENG_DIM];
     for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
         v[i] = x[i];
     }
-    soc_a16_from_exact(SOC_ENG_DIM, v, -SOC_ENG_X32_FRAC, record);
+    if (soc_eng_kv_bits >= 16) {
+        soc_a16_from_exact(SOC_ENG_DIM, v, -SOC_ENG_X32_FRAC, record);
+        return;
+    }
+    /* #125: values of soc_eng_kv_bits bits (sign included) per 32-value block, in the A16 layout */
+    const int          unit = -SOC_ENG_X32_FRAC, top = soc_eng_kv_bits - 1;
+    const soc_eng_i128 vmax = ((soc_eng_i128) 1 << top) - 1;
+    const uint32_t     nb = SOC_ENG_DIM / SOC_ACCEL_BLOCK, eb = SOC_A16_EXP_BYTES(SOC_ENG_DIM);
+    memset(record, 0, eb);
+    for (uint32_t b = 0; b < nb; b++) {
+        const soc_eng_i128 * vb = v + SOC_ACCEL_BLOCK * b;
+        soc_eng_u128         mx = 0;
+        for (uint32_t j = 0; j < SOC_ACCEL_BLOCK; j++) {
+            const soc_eng_u128 a = vb[j] < 0 ? (soc_eng_u128) -vb[j] : (soc_eng_u128) vb[j];
+            mx                   = a > mx ? a : mx;
+        }
+        int e = SOC_A16_EXP_MIN;
+        if (mx) {
+            e = msb128(mx) + 1 + unit - top;
+            e = e < SOC_A16_EXP_MIN ? SOC_A16_EXP_MIN : e;
+            if (e <= SOC_A16_EXP_MAX && soc_eng_rshift_even((soc_eng_i128) mx, e - unit) > vmax) {
+                e++;
+            }
+            e = e > SOC_A16_EXP_MAX ? SOC_A16_EXP_MAX : e;
+        }
+        record[b] = (uint8_t) (int8_t) e;
+        for (uint32_t j = 0; j < SOC_ACCEL_BLOCK; j++) {
+            soc_eng_i128 q = soc_eng_rshift_even(vb[j], e - unit);
+            q              = q > vmax ? vmax : q < -vmax ? -vmax : q;
+            const uint16_t u = (uint16_t) (int16_t) q;
+            record[eb + 2 * (SOC_ACCEL_BLOCK * b + j)]     = (uint8_t) u;
+            record[eb + 2 * (SOC_ACCEL_BLOCK * b + j) + 1] = (uint8_t) (u >> 8);
+        }
+    }
 }
 
 void soc_eng_exp2_table(uint32_t table[1u << SOC_ENG_EXP_BITS]) {

@@ -80,6 +80,11 @@ void soc_eng_rope(const int32_t * table, uint32_t pos, int32_t * x);
 
 /* One X32 vector into its KV-cache record (A16 from the exact X32 values). */
 void soc_eng_kv_record(const int32_t * x, uint8_t * record);
+/* #125 (v4 study): the KV records' value width. 16 (default) is v3's A16. 8 models an A8 KV cache: each 32-value
+ * block gets the exponent that keeps its largest value below 2^7 and its values rounded (to nearest even) and
+ * saturated to +-127, still stored in the A16 record layout so attention computes exactly what an A8 engine would.
+ * An accuracy model only: the hardware is A16, and the bytes a smaller record would save are not modelled. */
+extern int soc_eng_kv_bits;
 void soc_eng_exp2_table(uint32_t table[1u << SOC_ENG_EXP_BITS]);
 /* Attention for one token: q (SOC_ENG_DIM X32 values after RoPE) against the n cached positions
  * (records k[0 .. n-1], v[0 .. n-1], the token's own at n - 1), every head. out: SOC_ENG_DIM X32 values,
