@@ -429,13 +429,6 @@ class common_chat_session {
 
     const common_chat_msg & finish(const common_chat_input & chunk = {});
 
-    // #119: feed() without re-parsing, for a session whose parser is the pure content parser (the whole output is the
-    // message's content, with no generation prompt) and a chunk that is complete, valid UTF-8: the chunk is appended to
-    // the input and to the content, which is what parsing would give. Returns false and does nothing otherwise (the
-    // caller then uses feed()), and for good after any feed() call.
-    bool feed_content(const common_chat_input & chunk);
-    bool content_only() const { return content_only_; }
-
   private:
     common_chat_prompt                  prompt_parts;
     std::string                         grammar_text;
@@ -453,9 +446,6 @@ class common_chat_session {
     common_chat_msg            result;
     bool                       templated = false;
     bool                       finished  = false;
-    bool                       content_only_ = true; // #119: see feed_content()
-
-    void init_content_only();
 };
 
 // used by arg and server
