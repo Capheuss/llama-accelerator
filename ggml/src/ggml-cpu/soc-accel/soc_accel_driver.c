@@ -11,7 +11,10 @@
 #ifdef __linux__
 #include "soc_accel_uapi.h"
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,9 +51,32 @@ static uint32_t eng_bytes, eng_layers, eng_vocab;
 static uint64_t eng_jobs;
 // SOC_ACCEL_TIMERS=1: per-phase time of soc_accel_dev_batch, summed over the run and printed at exit (#25).
 // The eng_ rows time the v3 token job (#31 step 5.5), per token job.
-enum { T_NAN, T_LOOKUP, T_PACK, T_REGS, T_POLL, T_CIVAC, T_COPY, T_TOTAL, T_ENG_REGS, T_ENG_POLL, T_ENG_CIVAC, T_ENG_CONVERT, T_ENG_TOTAL, T_COUNT };
+// #119: eng_poll is AP_START to finished, eng_wait only the time spent in the poll loop (the rest of eng_poll overlapped
+// with other work: the token job is asynchronous, see soc_accel_dev_engine_token_start).
+enum { T_NAN, T_LOOKUP, T_PACK, T_REGS, T_POLL, T_CIVAC, T_COPY, T_TOTAL, T_ENG_REGS, T_ENG_POLL, T_ENG_CIVAC, T_ENG_CONVERT, T_ENG_TOTAL,
+       T_ENG_WAIT, T_COUNT };
 static const char * const t_names[T_COUNT] = { "nan_scan", "lookup", "act_pack", "reg_writes", "poll", "civac", "copy_out", "total",
-                                               "eng_reg_writes", "eng_poll", "eng_civac", "eng_convert", "eng_total" };
+                                               "eng_reg_writes", "eng_poll", "eng_civac", "eng_convert", "eng_total", "eng_wait" };
+// #119: how the token job waits for the engine (SOC_ACCEL_POLL overrides the build's default; only the token job,
+// v2's short GEMV jobs always spin):
+//   spin   read AP_CTRL back to back. The reads slow the engine itself (~870 against ~700 us a token, #119).
+//   yield  sched_yield() between reads, so the server's other threads and the client (one CPU in MRD mode) run.
+//   pace   one AP_CTRL read every SOC_ACCEL_POLL_NS (default 5,000 ns), waiting on the CPU's own counter (no bus
+//          traffic, no syscall) in between.
+//   irq    sleep until the core's done interrupt (pl_ps_irq0) through PYNQ's UIO node "fabric" (0xA0000000, which
+//          holds that IRQ): IER = done and GIE = 1 while the engine is loaded, ISR cleared and the IRQ re-armed
+//          (write 1) before each job, poll() on the UIO fd with the job's deadline. AP_CTRL still decides that the job
+//          is done (a stray event cannot end the wait). No UIO node: spin, with the reason printed.
+enum poll_mode { POLL_SPIN, POLL_YIELD, POLL_PACE, POLL_IRQ };
+static const char * const poll_names[] = { "spin", "yield", "pace", "irq" };
+#ifndef SOC_ACCEL_POLL_DEFAULT
+#define SOC_ACCEL_POLL_DEFAULT POLL_PACE
+#endif
+static enum poll_mode poll_mode = SOC_ACCEL_POLL_DEFAULT;
+static uint64_t poll_ns = 5000, poll_ticks;
+static int uio_fd = -1;
+static struct { bool pending; float * out; uint64_t start; } eng_job; // #119: the outstanding token job
+static uint64_t n_yields, n_reads, n_irqs;
 static uint64_t t_ticks[T_COUNT], t_calls;
 static bool timing;
 // Not clock_gettime: the host test replaces it to drive the poll loop.
@@ -92,6 +118,8 @@ static void invalidate(const void * data, size_t size) {
     for (unsigned i = FIRST_WEIGHT; i < n_buffers; i++) { buffers[i].used = 0; }
     n_rejected = 0;
 }
+static uint32_t rd(unsigned off);
+static void wr(unsigned off, uint32_t value);
 static void cleanup(void) {
     ggml_backend_cpu_set_invalidation_callback(NULL);
     struct rusage usage;
@@ -101,8 +129,18 @@ static void cleanup(void) {
             (unsigned long long) repack_ns, (unsigned long long) jobs,
             (unsigned long long) timeouts, (unsigned long long) errors, usage.ru_maxrss);
     if (v3_design) {
-        fprintf(stderr, "soc_accel: v3 design=%u engine=%d image_bytes=%u layers=%u vocab=%u token_jobs=%llu\n", v3_design, v3_engine,
-                eng_bytes, eng_layers, eng_vocab, (unsigned long long) eng_jobs);
+        fprintf(stderr, "soc_accel: v3 design=%u engine=%d image_bytes=%u layers=%u vocab=%u token_jobs=%llu poll=%s poll_ns=%llu "
+                "reads=%llu yields=%llu irqs=%llu\n", v3_design, v3_engine, eng_bytes, eng_layers, eng_vocab, (unsigned long long) eng_jobs,
+                poll_names[poll_mode], (unsigned long long) poll_ns, (unsigned long long) n_reads, (unsigned long long) n_yields,
+                (unsigned long long) n_irqs);
+    }
+    if (uio_fd >= 0) {
+        wr(SOC_ACCEL_GIE, 0); // #119: the interrupt off again, as the start-up leaves it (INTERFACE.md 6.1)
+        wr(SOC_ACCEL_IER, 0);
+        const uint32_t isr = rd(SOC_ACCEL_ISR);
+        if (isr) { wr(SOC_ACCEL_ISR, isr); }
+        close(uio_fd);
+        uio_fd = -1;
     }
     if (timing) {
         const double ns = 1e9 / (double) counter_hz();
@@ -146,32 +184,68 @@ static struct buffer * alloc_buffer(size_t size, uint32_t flags) {
     if (n_buffers > FIRST_WEIGHT) { weight_bytes += a.size; }
     return b;
 }
-// One job: the registers, AP_START, then a spin on AP_CTRL with no sleep and no I/O (one CPU in MRD mode:
-// anything else that runs adds straight to the job's time). t_regs/t_poll: the timer rows to charge.
-static int run_job(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs, uint32_t flags,
-                   uint64_t timeout_ns, int t_regs, int t_poll) {
-    if (failed) { return -1; }
+// One job: the registers, AP_START (job_start), then a poll on AP_CTRL (job_wait): a spin with no sleep and no I/O
+// (one CPU in MRD mode: anything else that runs adds straight to the job's time), or with yield, sched_yield() between
+// reads. t_regs/t_poll: the timer rows to charge. One job at a time.
+static struct { uint64_t deadline, since; int t_poll; enum poll_mode mode; bool armed; } job;
+static void irq_arm(void) {
+    const uint32_t isr = rd(SOC_ACCEL_ISR);
+    if (isr) { wr(SOC_ACCEL_ISR, isr); } // toggle on write: clears the bits that are set
+    const uint32_t one = 1;
+    job.armed = write(uio_fd, &one, sizeof(one)) == (ssize_t) sizeof(one);
+}
+static void job_start(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs, uint32_t flags,
+                      uint64_t timeout_ns, int t_regs, int t_poll, enum poll_mode mode) {
     uint64_t since = timing ? counter() : 0;
+    if (mode == POLL_IRQ) { irq_arm(); }
     wr(SOC_ACCEL_ROWS, rows); wr(SOC_ACCEL_COLS, cols); wr(SOC_ACCEL_VECS, vecs);
     wr(SOC_ACCEL_W_ADDR, w); wr(SOC_ACCEL_ACT_ADDR, a); wr(SOC_ACCEL_RES_ADDR, r);
     wr(SOC_ACCEL_FLAGS, flags); wr(SOC_ACCEL_CT_ADDR, 0); wr(SOC_ACCEL_CT_LEN, 0);
     barrier();
     wr(SOC_ACCEL_AP_CTRL, SOC_ACCEL_AP_START);
     T_MARK(t_regs, since);
-    const uint64_t deadline = now_ns() + timeout_ns;
+    job.deadline = now_ns() + timeout_ns;
+    job.since    = since;
+    job.t_poll   = t_poll;
+    job.mode     = mode;
+}
+static int job_wait(void) {
+    const uint64_t w0 = timing ? counter() : 0;
     for (;;) {
         // The clock before the status: a timeout then always rests on a status read after the deadline.
         // Read the other way round, a thread descheduled between the two (one core in MRD mode, sharing it
         // with the server's other threads) wakes past the deadline and fails a job that finished meanwhile.
         const uint64_t t = now_ns();
         if (SOC_ACCEL_JOB_FINISHED(rd(SOC_ACCEL_AP_CTRL))) { break; }
-        if (t >= deadline) {
+        if (t >= job.deadline) {
             fprintf(stderr, "soc_accel: job timeout; device disabled\n");
             timeouts++;
             failed = true;
             return -1;
         }
+        n_reads++;
+        switch (job.mode) {
+            case POLL_SPIN: break;
+            case POLL_YIELD: sched_yield(); n_yields++; break;
+            case POLL_PACE: {
+                const uint64_t next = counter() + poll_ticks;
+                while (counter() < next) { }
+                break;
+            }
+            case POLL_IRQ: {
+                if (!job.armed) { irq_arm(); }
+                const uint64_t left_ms = (job.deadline - t) / 1000000u + 1u;
+                struct pollfd p = { .fd = uio_fd, .events = POLLIN };
+                if (poll(&p, 1, (int) (left_ms < 2000u ? left_ms : 2000u)) > 0) {
+                    uint32_t events;
+                    if (read(uio_fd, &events, sizeof(events)) == (ssize_t) sizeof(events)) { n_irqs++; }
+                    job.armed = false; // the UIO handler masks the IRQ until it is re-armed
+                }
+                break;
+            }
+        }
     }
+    if (timing && job.t_poll == T_ENG_POLL) { t_ticks[T_ENG_WAIT] += counter() - w0; }
     barrier();
     if (rd(SOC_ACCEL_AP_RETURN) != SOC_ACCEL_OK) {
         fprintf(stderr, "soc_accel: hardware error %u; device disabled\n", rd(SOC_ACCEL_AP_RETURN));
@@ -179,8 +253,15 @@ static int run_job(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_
         failed = true;
         return -1;
     }
-    T_MARK(t_poll, since);
+    uint64_t since = job.since;
+    T_MARK(job.t_poll, since);
     return 0;
+}
+static int run_job(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs, uint32_t flags,
+                   uint64_t timeout_ns, int t_regs, int t_poll) {
+    if (failed) { return -1; }
+    job_start(rows, cols, w, a, r, vecs, flags, timeout_ns, t_regs, t_poll, POLL_SPIN);
+    return job_wait();
 }
 static int submit_vectors(uint32_t rows, uint32_t cols, uint32_t w, uint32_t a, uint32_t r, uint32_t vecs) {
     if (run_job(rows, cols, w, a, r, vecs, 0, soc_accel_timeout_ns(rows, cols, vecs), T_REGS, T_POLL)) { return -1; }
@@ -208,6 +289,13 @@ int soc_accel_dev_init(void) {
         snprintf(init_error, sizeof(init_error), "open %s: %s", path && *path ? path : SOC_ACCEL_DEVICE, strerror(errno));
         return -1;
     }
+    const char * poll = getenv("SOC_ACCEL_POLL");
+    for (int m = 0; poll && m < 4; m++) {
+        if (!strcmp(poll, poll_names[m])) { poll_mode = (enum poll_mode) m; }
+    }
+    const char * pns = getenv("SOC_ACCEL_POLL_NS");
+    if (pns && *pns) { poll_ns = strtoull(pns, NULL, 10); }
+    poll_ticks = poll_ns * counter_hz() / 1000000000ull;
     struct soc_accel_info info;
     if (ioctl(fd, SOC_ACCEL_IOC_INFO, &info) < 0) {
         snprintf(init_error, sizeof(init_error), "driver INFO: %s", strerror(errno));
@@ -401,6 +489,33 @@ int soc_accel_dev_batch(const void * w, size_t stride, int64_t rows, int64_t col
 int soc_accel_dev_gemv(const void * w, size_t stride, int64_t rows, int64_t cols, const void * act, float * out) {
     return soc_accel_dev_batch(w, stride, rows, cols, act, 0, out, 0, 1);
 }
+// #119: PYNQ's UIO node for the register window (name "fabric", map0 at 0xA0000000), which holds pl_ps_irq0.
+static int irq_open(void) {
+    DIR * d = opendir("/sys/class/uio");
+    char dev[300] = "";
+    for (struct dirent * e; d && (e = readdir(d)) != NULL;) {
+        if (strncmp(e->d_name, "uio", 3)) { continue; }
+        char path[300], name[64] = "", addr[64] = "";
+        snprintf(path, sizeof(path), "/sys/class/uio/%s/name", e->d_name);
+        FILE * f = fopen(path, "r");
+        if (f) { if (!fgets(name, sizeof(name), f)) { name[0] = 0; } fclose(f); }
+        snprintf(path, sizeof(path), "/sys/class/uio/%s/maps/map0/addr", e->d_name);
+        f = fopen(path, "r");
+        if (f) { if (!fgets(addr, sizeof(addr), f)) { addr[0] = 0; } fclose(f); }
+        if (!strncmp(name, "fabric", 6) && strtoull(addr, NULL, 16) == 0xa0000000ull) {
+            snprintf(dev, sizeof(dev), "/dev/%s", e->d_name);
+            break;
+        }
+    }
+    if (d) { closedir(d); }
+    if (!dev[0]) { fprintf(stderr, "soc_accel: SOC_ACCEL_POLL=irq: no UIO node \"fabric\" at 0xa0000000; polling (spin)\n"); return -1; }
+    uio_fd = open(dev, O_RDWR | O_CLOEXEC);
+    if (uio_fd < 0) { fprintf(stderr, "soc_accel: SOC_ACCEL_POLL=irq: open %s: %s; polling (spin)\n", dev, strerror(errno)); return -1; }
+    wr(SOC_ACCEL_IER, SOC_ACCEL_IRQ_DONE);
+    wr(SOC_ACCEL_GIE, 1);
+    fprintf(stderr, "soc_accel: token job completion by interrupt through %s\n", dev);
+    return 0;
+}
 uint32_t soc_accel_dev_v3_design(void) { return fd >= 0 && !failed && v3_engine ? v3_design : 0; }
 int soc_accel_dev_engine_load(const void * image, uint32_t bytes, uint32_t layers, uint32_t vocab) {
     if (!soc_accel_dev_v3_design() || eng_image || !bytes || vocab > SOC_V3_VOCAB) { return -1; }
@@ -416,15 +531,32 @@ int soc_accel_dev_engine_load(const void * image, uint32_t bytes, uint32_t layer
     memcpy(eng_image->cpu, image, bytes);
     barrier();
     eng_bytes = bytes, eng_layers = layers, eng_vocab = vocab;
+    if (poll_mode == POLL_IRQ && irq_open() != 0) { poll_mode = POLL_SPIN; }
     return 0;
 }
-int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out) {
+// #119: the token job, asynchronous. _start writes the registers and returns while the engine runs; _finish polls
+// until it is done and converts the logits into the out given to _start. A _start with a job outstanding finishes it
+// first. soc_accel_dev_engine_token is both.
+int soc_accel_dev_engine_token_start(uint32_t token, uint32_t pos, float * out) {
+    if (eng_job.pending && soc_accel_dev_engine_token_finish() != 0) { return -1; }
     if (!eng_image || failed) { return -1; }
-    const uint64_t start = timing ? counter() : 0;
-    if (run_job(token, pos, eng_image->bus, eng_kv->bus, eng_logits->bus, 1, SOC_V3_FLAG_TOKEN,
-                soc_v3_token_timeout_ns(eng_bytes, eng_layers, pos), T_ENG_REGS, T_ENG_POLL)) {
-        return -1;
-    }
+    eng_job.start = timing ? counter() : 0;
+    job_start(token, pos, eng_image->bus, eng_kv->bus, eng_logits->bus, 1, SOC_V3_FLAG_TOKEN,
+              soc_v3_token_timeout_ns(eng_bytes, eng_layers, pos), T_ENG_REGS, T_ENG_POLL, poll_mode);
+    eng_job.pending = true;
+    eng_job.out     = out;
+    return 0;
+}
+bool soc_accel_dev_engine_pending(void) { return eng_job.pending; }
+int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out) {
+    return soc_accel_dev_engine_token_start(token, pos, out) != 0 ? -1 : soc_accel_dev_engine_token_finish();
+}
+int soc_accel_dev_engine_token_finish(void) {
+    if (!eng_job.pending) { return 0; }
+    eng_job.pending     = false;
+    float * const out   = eng_job.out;
+    const uint64_t start = eng_job.start;
+    if (job_wait()) { return -1; }
     eng_jobs++;
     if (out) {
         uint64_t since = timing ? counter() : 0;
@@ -456,4 +588,7 @@ int soc_accel_dev_gemv(const void * w, size_t s, int64_t r, int64_t n, const voi
 uint32_t soc_accel_dev_v3_design(void) { return 0; }
 int soc_accel_dev_engine_load(const void * i, uint32_t b, uint32_t l, uint32_t v) { (void) i; (void) b; (void) l; (void) v; return -1; }
 int soc_accel_dev_engine_token(uint32_t t, uint32_t p, float * o) { (void) t; (void) p; (void) o; return -1; }
+int soc_accel_dev_engine_token_start(uint32_t t, uint32_t p, float * o) { (void) t; (void) p; (void) o; return -1; }
+int soc_accel_dev_engine_token_finish(void) { return 0; }
+bool soc_accel_dev_engine_pending(void) { return false; }
 #endif

@@ -37,6 +37,8 @@ target_include_directories(${TARGET} PRIVATE ../mtmd)
 target_include_directories(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(${TARGET} PUBLIC llama-common mtmd ${CMAKE_THREAD_LIBS_INIT})
 
+# #119: -DLLAMA_PROF=ON (the top-level CMakeLists.txt) builds the profiler in server-prof.h.
+
 # llama-server-impl: server logic, reusable by app
 
 set(TARGET llama-server-impl)

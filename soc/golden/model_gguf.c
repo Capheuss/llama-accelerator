@@ -124,16 +124,79 @@ uint8_t * soc_gguf_pack_matrix(const soc_gguf_tensor * t) {
     return rec;
 }
 
-static int norm(const soc_gguf_tensor * t, int n, const char * name, uint32_t * w) {
-    const float * f = soc_gguf_f32(t, n, name);
-    for (uint32_t i = 0; f && i < SOC_ENG_DIM; i++) {
-        w[i] = soc_eng_nw_from_f32(f[i]);
+/* #119: x 2^k on every FP16 block scale of rows weight records (Q4_0 and Q8_0 records both start with the row's
+ * cols / 32 scales). Exact, or 0 if a scale is Inf/NaN or would overflow. */
+static int scale_records(uint8_t * rec, uint32_t fmt, uint32_t rows, uint32_t cols, int k) {
+    const size_t   rb = soc_weight_record_bytes(fmt, cols);
+    const uint32_t nb = cols / 32;
+    for (uint32_t r = 0; r < rows; r++) {
+        for (uint32_t b = 0; b < nb; b++) {
+            uint8_t *  p = rec + (size_t) r * rb + 2u * b;
+            uint16_t   h = (uint16_t) (p[0] | p[1] << 8);
+            uint32_t   e = (h >> 10) & 31u, man = h & 0x3FFu;
+            const uint16_t sign = h & 0x8000u;
+            if (e == 31) {
+                return 0;
+            }
+            int left = k;
+            for (; left > 0 && e == 0 && man != 0; left--) { /* subnormal: shift until normal */
+                man <<= 1;
+                if (man & 0x400u) {
+                    e = 1;
+                    man &= 0x3FFu;
+                }
+            }
+            if (e != 0) {
+                e += (uint32_t) left;
+                if (e >= 31) {
+                    return 0;
+                }
+            }
+            h    = (uint16_t) (sign | e << 10 | man);
+            p[0] = (uint8_t) h;
+            p[1] = (uint8_t) (h >> 8);
+        }
     }
-    return f != NULL;
+    return 1;
+}
+
+/* A norm vector as SOC_ENG_NW_FRAC fixed point. The format holds 0 .. (2^24 - 1) x 2^-21 (just under 8); a vector
+ * whose largest weight is above that is divided by 2^k, the smallest power of two that fits, and *k says so: the
+ * caller multiplies the matrices that read the normalized vector by 2^k, which leaves the model's function
+ * unchanged. Returns 0 (missing tensor), 1, or -2 (a negative or non-finite weight, which the format cannot hold). */
+static int norm(const soc_gguf_tensor * t, int n, const char * name, uint32_t * w, int * k) {
+    const float * f = soc_gguf_f32(t, n, name);
+    *k              = 0;
+    if (!f) {
+        return 0;
+    }
+    float mx = 0;
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        if (!(f[i] >= 0.0f) || f[i] > 3.0e38f) {
+            return -2;
+        }
+        mx = f[i] > mx ? f[i] : mx;
+    }
+    const float lim = (float) 0xFFFFFF / (float) (1u << SOC_ENG_NW_FRAC);
+    while (mx / (float) (1u << *k) > lim) {
+        (*k)++;
+    }
+    for (uint32_t i = 0; i < SOC_ENG_DIM; i++) {
+        w[i] = soc_eng_nw_from_f32(f[i] / (float) (1u << *k)); /* a power of two: exact in F32 */
+    }
+    return 1;
 }
 
 int soc_eng_model_from_gguf(const soc_gguf_tensor * t, int n, soc_eng_model * m) {
+    return soc_eng_model_from_gguf_ex(t, n, m, NULL);
+}
+
+int soc_eng_model_from_gguf_ex(const soc_gguf_tensor * t, int n, soc_eng_model * m, uint32_t * rescaled) {
     memset(m, 0, sizeof(*m));
+    if (rescaled) {
+        *rescaled = 0;
+    }
+    int bad = 0; /* -2 once a norm cannot be represented */
     const soc_gguf_tensor * embd = soc_gguf_find(t, n, "token_embd.weight"), *out = soc_gguf_find(t, n, "output.weight");
     if (!embd || !out || (embd->type != SOC_FMT_Q4_0 && embd->type != SOC_FMT_Q8_0) || out->type != embd->type) {
         return -1;
@@ -141,7 +204,17 @@ int soc_eng_model_from_gguf(const soc_gguf_tensor * t, int n, soc_eng_model * m)
     m->fmt  = embd->type;
     m->embd = soc_gguf_pack_matrix(embd);
     m->wout = soc_gguf_pack_matrix(out);
-    int ok  = m->embd && m->wout && norm(t, n, "output_norm.weight", m->out_norm);
+    int ok  = m->embd && m->wout;
+    int k   = 0;
+    if (ok) {
+        const int r = norm(t, n, "output_norm.weight", m->out_norm, &k);
+        bad         = r == -2 ? -2 : bad;
+        ok          = r == 1 && (k == 0 || scale_records((uint8_t *) m->wout, m->fmt, (uint32_t) out->ne[1], SOC_ENG_DIM, k));
+        bad         = r == 1 && !ok ? -2 : bad;
+        if (rescaled && ok && k) {
+            (*rescaled)++;
+        }
+    }
     static const char * const mats[] = { "attn_q", "attn_k", "attn_v", "attn_output", "ffn_gate", "ffn_up", "ffn_down" };
     for (uint32_t l = 0; ok && l < SOC_ENG_MAX_LAYERS; l++) {
         char nm[64];
@@ -156,15 +229,29 @@ int soc_eng_model_from_gguf(const soc_gguf_tensor * t, int n, soc_eng_model * m)
             const soc_gguf_tensor * w = soc_gguf_find(t, n, nm);
             ok                        = w && w->type == m->fmt && (*mp[k] = soc_gguf_pack_matrix(w)) != NULL;
         }
-        snprintf(nm, sizeof(nm), "blk.%u.attn_norm.weight", l);
-        ok = ok && norm(t, n, nm, L->attn_norm);
-        snprintf(nm, sizeof(nm), "blk.%u.ffn_norm.weight", l);
-        ok        = ok && norm(t, n, nm, L->ffn_norm);
+        /* attn_norm feeds Q, K and V; ffn_norm feeds gate and up */
+        for (int which = 0; ok && which < 2; which++) {
+            snprintf(nm, sizeof(nm), "blk.%u.%s.weight", l, which ? "ffn_norm" : "attn_norm");
+            const int r = norm(t, n, nm, which ? L->ffn_norm : L->attn_norm, &k);
+            bad         = r == -2 ? -2 : bad;
+            ok          = r == 1;
+            if (ok && k) {
+                const uint32_t rows = which ? SOC_ENG_FFN : SOC_ENG_DIM;
+                const uint8_t * mats_k[3] = { which ? L->wgate : L->wq, which ? L->wup : L->wk, which ? NULL : L->wv };
+                for (int j = 0; ok && j < 3; j++) {
+                    ok = !mats_k[j] || scale_records((uint8_t *) mats_k[j], m->fmt, rows, SOC_ENG_DIM, k);
+                }
+                bad = ok ? bad : -2;
+                if (rescaled && ok) {
+                    (*rescaled)++;
+                }
+            }
+        }
         m->layers = l + 1;
     }
     if (!ok || m->layers == 0) {
         soc_eng_model_free(m);
-        return -1;
+        return bad ? bad : -1;
     }
     return 0;
 }
