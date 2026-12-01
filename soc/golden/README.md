@@ -89,8 +89,8 @@ Regenerate them in about 10 s from #104's pinned download:
 
 ```sh
 hf download Tractorman/accel-lm-5M-golden-vectors --repo-type dataset \
-    --revision fda6a74d1fac1f7552b576cf28fbd3be292b9c4a --local-dir <dir>   # #104's vectors, 90 MB
-make -C soc/golden a16-vectors GOLDEN_OUT=<dir>                            # writes soc/golden/vectors-a16/
+    --revision fda6a74d1fac1f7552b576cf28fbd3be292b9c4a --local-dir soc/golden/vectors   # #104's vectors, 90 MB
+make -C soc/golden a16-vectors                                                         # writes soc/golden/vectors-a16/
 ```
 
 `A16_OUT=<dir>` writes them elsewhere. The target builds `make_a16_vectors`, converts every `pp` and
@@ -142,8 +142,11 @@ commit `fda6a74d1fac1f7552b576cf28fbd3be292b9c4a`. Every file matches `vectors-m
 
 ```sh
 hf download Tractorman/accel-lm-5M-golden-vectors --repo-type dataset \
-    --revision fda6a74d1fac1f7552b576cf28fbd3be292b9c4a --local-dir <dir>
+    --revision fda6a74d1fac1f7552b576cf28fbd3be292b9c4a --local-dir soc/golden/vectors
 ```
+
+They go in `soc/golden/vectors/`, git-ignored: the default `GOLDEN_OUT` of `make check-engine`, `a16-vectors` and
+`golden-vectors`, and the default `ASIC_RUN` of `soc/asic/run_asic.sh`. `GOLDEN_OUT=<dir>` points anywhere else.
 
 Build the golden model with `-ffp-contract=off`. The Makefile adds it after `CFLAGS`, so a `CFLAGS=` on the command line
 cannot drop it. Changing `GGML_BUILD`, `LAB2_PART3`, `CFLAGS` or the compiler rebuilds everything (`bin/*/config.stamp`).

@@ -65,7 +65,8 @@ Rules that apply here:
 - Source, scripts and the committed outputs stay in this repository. What the tools generate
   (Vivado and HLS project directories, co-simulations, the ASIC flow, kernel builds) is never committed: it
   all goes in **`soc/work/`**, one git-ignored directory in the clone, and every script defaults there. Downloaded
-  inputs go there too: GGUF models in `soc/work/models/`, #104's golden vectors in `soc/work/golden-vectors/`.
+  inputs go there too: GGUF models in `soc/work/models/`. #104's golden vectors are the exception: they sit with the
+  golden models, in `soc/golden/vectors/` (git-ignored, like the A16 copies in `soc/golden/vectors-a16/`).
   Logs go in `logs/`. Keep the clone itself under `/misc/scratch/$USER/`, not in your home directory (its quota is small).
   `.gitignore` catches the usual Vivado and Vitis leftovers elsewhere as a safety net.
 - Shared files here are listed in [CODEOWNERS](../CODEOWNERS) and need a teammate's review.

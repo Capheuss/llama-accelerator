@@ -46,7 +46,7 @@ XSIM=${XSIM:-/usr/local/packages/Xilinx_2022.2/Vivado/2022.2/bin/xsim}
 POWER=${ASIC_POWER:-1}
 case "$design" in A16Q4) m=accel-lm-5M-QAT-Q4_0 ;; A16Q8) m=accel-lm-5M-Q8_0 ;; esac
 MODEL=${ASIC_MODEL:-$scratch/models/$m.gguf}
-RUNDIR=${ASIC_RUN:-$scratch/golden-vectors/$m/hellaswag}
+RUNDIR=${ASIC_RUN:-$repo/soc/golden/vectors/$m/hellaswag}  # #104's vectors (git-ignored)
 TOKENS=${ASIC_TOKENS:-2}
 
 if [ "${2:-}" != --fg ]; then
