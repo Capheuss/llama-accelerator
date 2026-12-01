@@ -1,5 +1,6 @@
 #include "server-task.h"
 #include "server-queue.h"
+#include "server-prof.h"
 
 #include "log.h"
 
@@ -566,7 +567,20 @@ server_task_result_ptr server_response_reader::next(const std::function<bool()> 
                 // update the generation state if needed
                 const size_t idx = result->index;
                 GGML_ASSERT(idx < states.size());
+#ifdef LLAMA_PROF
+                const int64_t w0 = sprof::wall_now(), c0 = sprof::cpu_now();
+#endif
                 result->update(states[idx]);
+#ifdef LLAMA_PROF
+                {
+                    // #119: update_chat_msg's cost, by how many tokens the stream has so far
+                    const int64_t w = sprof::wall_now() - w0, c = sprof::cpu_now() - c0;
+                    const auto * p = dynamic_cast<const server_task_result_cmpl_partial *>(result.get());
+                    sprof::note_update(p ? p->n_decoded : 0, w, c);
+                    std::lock_guard<std::mutex> lk(sprof::S().mtx);
+                    sprof::S().http[sprof::H_UPDATE].add(w, c);
+                }
+#endif
             }
             if (result->is_stop()) {
                 received_count++;

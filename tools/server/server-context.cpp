@@ -6,6 +6,7 @@
 #include "server-common.h"
 #include "server-decision.h"
 #include "server-http.h"
+#include "server-prof.h"
 #include "server-task.h"
 #include "server-queue.h"
 #include "server-realtime.h"
@@ -2349,6 +2350,7 @@ private:
     }
 
     void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false) {
+        SPROF_SCOPE(SEND_PARTIAL);
         auto res = std::make_unique<server_task_result_cmpl_partial>();
 
         res->id    = slot.task->id;
@@ -3555,6 +3557,7 @@ private:
     }
 
     void update_slots() {
+        SPROF_ITER_GUARD(); // #119
 #ifdef DEBUG_TIMINGS
         static int64_t t_prev = 0;
         int64_t t_start = ggml_time_us();
@@ -3598,6 +3601,7 @@ private:
 
         try {
             scoped_timer t(t_pre_decode, n_pre_decode);
+            SPROF_SCOPE(PRE_DECODE);
             pre_decode();
         } catch (const std::exception & e) {
             SRV_ERR("pre_decode() failed: %s\n", e.what());
@@ -3653,7 +3657,12 @@ private:
                 // TODO @ngxson : maybe handle n_batch == 1 here instead of inside decode()
 
                 batch.render(off, n_tokens);
-                bool ok = decode(n_batch, off);
+                SPROF_BATCH(n_tokens);
+                bool ok;
+                {
+                    SPROF_SCOPE(DECODE);
+                    ok = decode(n_batch, off);
+                }
 #ifdef DEBUG_TIMINGS
                 llama_synchronize(ctx_tgt);
 #endif
@@ -3676,6 +3685,7 @@ private:
 
             try {
                 scoped_timer t(t_post_decode, n_post_decode);
+                SPROF_SCOPE(POST_DECODE);
                 post_decode(n_tokens, off);
             } catch (const std::exception & e) {
                 SRV_ERR("post_decode() failed: %s\n", e.what());
@@ -4904,6 +4914,8 @@ private:
             llama_token id;
             {
                 scoped_timer timer(t_sampl, n_sampl);
+                SPROF_SCOPE(SAMPLE);
+                SPROF_SAMPLED();
                 // #31: greedy requests skip the sampler chain (nothing below reads the candidates without n_probs)
                 id = common_sampler_sample_greedy(slot.smpl.get(), slot.ctx_tgt, tok_idx);
                 if (id == LLAMA_TOKEN_NULL) {
@@ -4930,14 +4942,23 @@ private:
 
             completion_token_output result;
             result.tok          = id;
-            result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
+            {
+                SPROF_SCOPE(PIECE);
+                result.text_to_send = common_token_to_piece(slot.ctx_tgt, result.tok, accept_special_token(slot, result.tok));
+            }
             result.prob         = 1.0f; // TODO: set it here instead of doing inside populate_token_probs
 
             if (slot.task->params.sampling.n_probs > 0) {
+                SPROF_SCOPE(PROBS);
                 populate_token_probs(slot, result, slot.task->params.post_sampling_probs, params_base.special, tok_idx);
             }
 
-            if (!process_token(result, slot)) {
+            bool more;
+            {
+                SPROF_SCOPE(PROCESS_TOKEN);
+                more = process_token(result, slot);
+            }
+            if (!more) {
                 // release slot because of stop condition
                 slot.print_timings();
                 send_final_response(slot);
@@ -5524,6 +5545,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                 return res_this->should_stop();
             };
 
+            SPROF_HCALL(res_this); // #119
             try {
                 if (effective_should_stop()) {
                     SRV_DBG("%s", "stopping streaming due to should_stop condition\n");
@@ -5559,6 +5581,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                 // receive subsequent results
                 bool timeout = false;
                 int64_t start_time = ggml_time_ms();
+#ifdef LLAMA_PROF
+                std::unique_ptr<sprof::hscope> sprof_wait_ = std::make_unique<sprof::hscope>(sprof::H_WAIT);
+#endif
                 auto result = rd.next([&timeout, &start_time, sse_ping_interval, &effective_should_stop]() {
                     if (effective_should_stop()) {
                         return true; // should_stop condition met
@@ -5568,6 +5593,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                     }
                     return false;
                 });
+#ifdef LLAMA_PROF
+                sprof_wait_.reset(); // #119: the wait ends here
+#endif
 
                 if (timeout) {
                     // some clients may time out (e.g. undici) will time out if no data is received for a while, so we need to send a ping to keep the connection alive
@@ -5581,6 +5609,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
                     GGML_ASSERT(effective_should_stop());
                     return false; // should_stop condition met
                 }
+
+                SPROF_CHUNK();
+                SPROF_HSCOPE(H_FORMAT); // #119: from here to the return, the chunk's text
 
                 // send the results
                 if (result->is_error()) {
