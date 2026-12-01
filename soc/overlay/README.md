@@ -1,14 +1,16 @@
 # soc/overlay/
 
-The committed hardware build that `submission.json` points at:
+The committed hardware builds. **`submission.json` points at `llama_accel_v4_A16Q4_kv8.bit` and `.hwh`** (iteration
+9, #125; its paragraph at the end); the rest is the history of what it pointed at before. Each design commits:
 
-- `llama_accel.bit`: the bitstream
-- `llama_accel.hwh`: its hardware handoff (same basename, required by the schema)
+- `<name>.bit`: the bitstream
+- `<name>.hwh`: its hardware handoff (same basename, required by the schema)
+- `<name>.build.txt`: its build record
 
 The register header is not here: it is `../golden/soc_accel_regs.h` (#9).
 
 **Now committed:** `llama_accel.bit` and `llama_accel.hwh` with `llama_accel.build.txt` (#17): the
-GEMV accelerator of [../hls/gemv/](../hls/gemv/) (#12) at 150 MHz, which `submission.json` points at.
+GEMV accelerator of [../hls/gemv/](../hls/gemv/) (#12) at 150 MHz, which `submission.json` pointed at first.
 Built from a clean clone in one command, from the repository root:
 
 ```sh
@@ -104,4 +106,4 @@ SOC_DIRECT_HP=1`), and the KV cache in A8 (`HW_CAPS 0x00180126`, KV8). Built by 
 job three times; validate 0 bad tokens; `benchmark.py` 1,376.94, 1,383.94 and 1,372.67 tok/s (mean 1,377.9, v3
 1,220.73), score 32.9. A token takes **563.3 us + 0.397 us x position**. The A16 KV build of the same source
 (1,331.0 tok/s) needs a re-placement to meet timing, so it is not committed here (`soc/hls/gemv_v4/engine/README.md`).
-`submission.json` does not point at it yet. Rebuild with the command in `soc/hls/gemv_v4/A16Q4/README.md`.
+**`submission.json` points at it** (iteration 9, with #119's host side of PR #124 and gen-L2nm-ow8). Rebuild with the command in `soc/hls/gemv_v4/A16Q4/README.md`.

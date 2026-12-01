@@ -336,7 +336,7 @@ only summarises them, and where the two disagree the spec wins.
   (`benchmark.py`, mean of 3): **1,331.0 tok/s** (A16; 54,527 LUTs, 128 DSPs, WNS +0.025 ns after re-placement)
   and **1,377.9 tok/s** (A8 KV; 55,891 LUTs, 192 DSPs, WNS +0.003 ns, `soc/overlay/llama_accel_v4_A16Q4_kv8`),
   against v3's 1,220.73; a token takes 564.7 (A16) or 563.3 (A8 KV) us + 0.729 or 0.397 us x position, bit exact.
-  Not in `submission.json` yet. Details in `soc/hls/gemv_v4/engine/README.md`.
+  `submission.json` points at the A8 KV bitstream (iteration 9). Details in `soc/hls/gemv_v4/engine/README.md`.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
   ggml's CPU path it matches within the bound of spec section 8, `2 x (nb + 6) x 2^-24 x S`.
