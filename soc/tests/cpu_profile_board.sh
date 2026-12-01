@@ -16,12 +16,14 @@
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
 #      "spin yield"; spin, yield, irq or pace@NS, SOC_ACCEL_POLL and SOC_ACCEL_POLL_NS), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
 #      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
+#   7. repeat (step "repeat"): the default build REPEAT_N times (default 10) with --verbose and proc_sampler.py (every
+#      thread of llama-server and python3 every 0.1 s, proc-repeat-<i>-<stamp>.csv), to catch the intermittent slow runs.
 #   6. profsweep (step "profsweep"): the LLAMA_PROF build, SOC_ACCEL_TIMERS=1 and --verbose, for each "group:poll[:ms]"
 #      in PROF_CONFIGS (default "8:spin 8:yield 32:spin 32:yield 64:spin"; ms default 500).
 # Staged in this script's directory (SHA256SUMS lists them): llama_accel_v3_A16Q4.bit/.hwh/.build.txt, soc_accel.ko,
 # soc_accel.dtbo, accel_test, accel_board_test.sh, load_overlay.sh, restore_overlay.sh, ps_check.py,
 # hls_macc.bit/.hwh, board_mode.sh, the model, runs/<prompt>/run.txt, llama/{llama-server,llama-cli},
-# llama-prof/llama-server, COMMIT.
+# llama-prof/llama-server, proc_sampler.py, COMMIT.
 #   sudo ./cpu_profile_board.sh   (MODEL=<file.gguf>; STEPS="engine hal base prof sweep" picks the steps; default
 #   "hal base prof")
 #   then watch:  tail -f <this directory>/cpu_profile-*.log
@@ -171,6 +173,17 @@ if has profsweep; then
         LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=${ms:-500} SOC_ACCEL_POLL=${poll%@*} SOC_ACCEL_POLL_NS=$(poll_ns "$poll") \
             SOC_ACCEL_TIMERS=1 \
             LD_LIBRARY_PATH=$here/llama-prof bench "$here/llama-prof/llama-server" "profsweep-g$g-ms${ms:-500}-$poll" --verbose
+    done
+fi
+# repeat: the default build REPEAT_N times (default 10), --verbose (the server's per-request timings in this log),
+# with proc_sampler.py sampling every thread of llama-server and python3 every 0.1 s into proc-<tag>-<stamp>.csv
+if has repeat; then
+    for i in $(seq 1 "${REPEAT_N:-10}"); do
+        tag=repeat-$i
+        python3 "$here/proc_sampler.py" "$here/proc-$tag-$stamp.csv" 0.1 &
+        sampler=$!
+        LD_LIBRARY_PATH=$here/llama bench "$here/llama/llama-server" "$tag" --verbose
+        kill -TERM "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null
     done
 fi
 if has sweep; then
