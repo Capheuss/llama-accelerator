@@ -2335,6 +2335,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
             if (soc_engine->token_begin(early.seq, early.pos, early.tok, nullptr, &why) == 0) {
                 early.active       = true;
                 soc_engine_pending = true;
+                soc_engine->allow_prefetch(); // #119: a generated token: its successor's job may start when it finishes
             } // else the usual path below reports why
         }
     }

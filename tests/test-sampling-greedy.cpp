@@ -21,6 +21,33 @@ static std::vector<llama_token_data> candidates(const std::vector<float> & logit
     return cur;
 }
 
+// #119: the greedy pick's reference: the first index of the largest logit, a NaN never larger (the loop in
+// common_sampler_greedy_select). Its no-bias fast path on aarch64 (NEON) must give the same token and logit.
+static llama_token reference_greedy(const std::vector<float> & l, float * logit) {
+    llama_token best = 0;
+    float best_l = -INFINITY;
+    for (llama_token i = 0; i < (llama_token) l.size(); i++) {
+        if (i == 0 || l[i] > best_l) {
+            best   = i;
+            best_l = l[i];
+        }
+    }
+    *logit = best_l;
+    return best;
+}
+
+static bool check_unbiased(const std::vector<float> & l, const char * what) {
+    float want_l = 0.0f, got_l = 0.0f;
+    const llama_token want = reference_greedy(l, &want_l);
+    const llama_token got  = common_sampler_greedy_select(l.data(), (int32_t) l.size(), {}, nullptr, 0, &got_l);
+    const bool same_l = (std::isnan(want_l) && std::isnan(got_l)) || want_l == got_l;
+    if (got != want || !same_l) {
+        fprintf(stderr, "%s: fast path %d (%g), reference %d (%g)\n", what, got, got_l, want, want_l);
+        return false;
+    }
+    return true;
+}
+
 int main() {
     const int32_t n_vocab = 4096;
     std::mt19937 rng(31);
@@ -103,5 +130,33 @@ int main() {
         q.samplers = { COMMON_SAMPLER_TYPE_TEMPERATURE, COMMON_SAMPLER_TYPE_TOP_K };
     }));
     puts("greedy fast path: same token as the default chain on 2000 random vocabularies with biases and suppression; refuses non-neutral samplers PASS");
+    // ties, infinities, NaN, sizes the vector path does not take
+    {
+        std::mt19937 r2(119);
+        std::normal_distribution<float> g(0.0f, 4.0f);
+        int cases = 0;
+        for (int32_t n : { 4096, 4095, 4100, 8, 4, 3, 1 }) {
+            for (int k = 0; k < 50; k++) {
+                std::vector<float> l(n);
+                for (auto & v : l) {
+                    v = g(r2);
+                }
+                const int32_t a = (int32_t) (r2() % n), b = (int32_t) (r2() % n);
+                switch (k % 6) {
+                    case 0: l[a] = l[b] = 100.0f; break;                               // a tie for the maximum
+                    case 1: for (auto & v : l) { v = -INFINITY; } break;               // all -inf
+                    case 2: l[a] = INFINITY; l[b] = INFINITY; break;                   // +inf, maybe twice
+                    case 3: l[a] = NAN; break;                                         // a NaN somewhere
+                    case 4: l[0] = NAN; break;                                         // a NaN first
+                    default: for (auto & v : l) { v = (float) (int) v; } break;        // many ties
+                }
+                if (!check_unbiased(l, "unbiased")) {
+                    return 1;
+                }
+                cases++;
+            }
+        }
+        printf("unbiased greedy: %d cases (ties, infinities, NaN, odd sizes) match the reference\n", cases);
+    }
     return 0;
 }

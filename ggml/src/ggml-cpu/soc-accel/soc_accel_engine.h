@@ -45,6 +45,9 @@ struct ggml_soc_accel_engine_api {
     // #119: the logits destination of a token begun with out NULL: recorded while its job runs, or written now from
     // the engine's last logits if the job has already finished (no other job may have run since).
     void (*set_out)(float * out);
+    // #119: the token just begun is a generated one: when its logits are read (finish), start the greedy argmax's job
+    // at the next position (the next token_begin adopts it if it asks for that token, otherwise it is dropped).
+    void (*allow_prefetch)(void);
 };
 
 const struct ggml_soc_accel_engine_api * ggml_soc_accel_get_engine_api(void);
