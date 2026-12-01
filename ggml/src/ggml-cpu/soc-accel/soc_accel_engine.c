@@ -43,7 +43,14 @@ static uint64_t n_tokens, n_replays, n_replayed;
 // and drops it. It only writes the KV record at the next position, which is not valid until a token runs there, so a
 // dropped job leaves nothing wrong behind. On by default on the device; SOC_ACCEL_PREFETCH=0 turns it off, =1 also on
 // the model backend (synchronous there: a test of the bookkeeping, not a speedup).
+// A sampler that is not greedy (temperature, logit bias, grammar) mostly misses, and each miss makes the next token wait
+// out the dropped job: after PF_MISS_LIMIT misses in a row it stops prefetching, and tries one prefetch every
+// PF_REPROBE generated tokens until one hits again (greedy decoding hits, so the benchmark never backs off).
+#define PF_MISS_LIMIT 4
+#define PF_REPROBE    64
 static bool     prefetch_on = true, prefetch_armed;
+static uint32_t pf_miss_run, pf_skipped;
+static uint64_t n_prefetch_backoff;
 static float *  cur_out; // the outstanding job's logits destination (NULL: not known yet)
 static struct { bool active; int32_t seq, pos, tok; } spec;
 static uint64_t n_prefetch, n_prefetch_hit, n_prefetch_miss;
@@ -58,9 +65,9 @@ static bool model_unconverted;
 static void print_stats(void) {
     (void) finish();
     fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64
-            " norm_rescaled=%u prefetch=%s prefetched=%" PRIu64 " hits=%" PRIu64 " misses=%" PRIu64 "\n", on_device ? "device" : "model",
-            design, n_tokens, n_replays, n_replayed, n_norm_rescaled, prefetch_on ? "on" : "off", n_prefetch,
-            n_prefetch_hit, n_prefetch_miss);
+            " norm_rescaled=%u prefetch=%s prefetched=%" PRIu64 " hits=%" PRIu64 " misses=%" PRIu64 " backed_off=%" PRIu64 "\n",
+            on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed, n_norm_rescaled, prefetch_on ? "on" : "off",
+            n_prefetch, n_prefetch_hit, n_prefetch_miss, n_prefetch_backoff);
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_VALIDATE) {
         fprintf(stderr, "soc_accel: engine validated_tokens=%" PRIu64 " bad_tokens=%" PRIu64 " top1_differs=%" PRIu64 " max_rel_rms=%.3g\n",
                 v_tokens, v_bad, v_top, v_max_rel);
@@ -173,9 +180,22 @@ static int finish(void) {
     if (spec.active) {
         spec.active = false;
         n_prefetch_miss++;
+        pf_miss_run++;
     }
     prefetch_armed = false;
     return rc;
+}
+
+// #119: whether to prefetch after this generated token: always while the guesses hit, then (after PF_MISS_LIMIT misses
+// in a row) once every PF_REPROBE tokens.
+static bool prefetch_backoff_allows(void) {
+    if (pf_miss_run < PF_MISS_LIMIT) { return true; }
+    if (++pf_skipped >= PF_REPROBE) {
+        pf_skipped = 0;
+        return true;
+    }
+    n_prefetch_backoff++;
+    return false;
 }
 
 // The greedy choice over the converted logits, as common_sampler_greedy_select makes it without biases: the first index
@@ -227,6 +247,7 @@ static int token_impl(int32_t seq, int32_t pos, int32_t tok, float * out, const 
         // #119: the prefetched job is this token's: adopt it (its logits go to out, or to set_out's)
         spec.active = false;
         n_prefetch_hit++;
+        pf_miss_run = 0, pf_skipped = 0;
         n_tokens++;
         cur_out = out;
         if (out) { set_out(out); }
@@ -290,7 +311,7 @@ static int finish_token(const char ** why) {
     if (finish() != 0) { *why = "token job failed"; return -1; }
     // #119: the next token's job, while the server samples this one
     if (armed && prefetch_on && out && last_pos + 1 < (int32_t) SOC_V3_CTX && held_seq == last_seq &&
-        held_n == (uint32_t) last_pos + 1) {
+        held_n == (uint32_t) last_pos + 1 && prefetch_backoff_allows()) {
         const int32_t next = argmax_first(out, vocab);
         int rc;
         if (on_device) {
