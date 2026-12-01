@@ -116,6 +116,23 @@ static void llama_verify_hadamard_graph(
 // (GGML_SOC_ACCEL). It runs the whole model, one job per token, in place of the graph, so it takes a context
 // only if the model is exactly the engine's.
 static const ggml_soc_accel_engine_api * soc_engine;
+// #119: the last token of a batch runs asynchronously: llama_decode starts its job and returns, and the job is finished
+// (its logits written) by synchronize(), which every logits getter calls, or by the next decode. A job that fails
+// there fails the next decode.
+static bool soc_engine_pending;
+static bool soc_engine_failed;
+
+static void soc_engine_finish() {
+    if (!soc_engine_pending) {
+        return;
+    }
+    soc_engine_pending = false;
+    const char * why   = nullptr;
+    if (soc_engine->finish(&why) != 0) {
+        soc_engine_failed = true;
+        LLAMA_LOG_ERROR("%s: soc_accel engine: %s; the logits of the last token are not valid\n", __func__, why ? why : "token job failed");
+    }
+}
 
 static bool soc_engine_attach(const llama_model & model, const llama_cparams & cparams, const void * mem) {
     ggml_backend_reg_t reg = ggml_backend_reg_by_name("CPU");
@@ -168,9 +185,12 @@ bool llama_context::soc_engine_run(const llama_ubatch & ubatch, float * logits_o
             break;
         }
         float * out = ubatch.output[i] && logits_out ? (compare ? tmp.data() : logits_out + (size_t) k * n_vocab) : nullptr;
-        if (soc_engine->token(ubatch.seq_id[i][0], ubatch.pos[i], ubatch.token[i], out, &why) != 0) {
+        // #119: the batch's last token is left running (not in validate mode, which compares its logits now)
+        const bool async = !compare && i + 1 == ubatch.n_tokens;
+        if ((async ? soc_engine->token_begin : soc_engine->token)(ubatch.seq_id[i][0], ubatch.pos[i], ubatch.token[i], out, &why) != 0) {
             break;
         }
+        soc_engine_pending = async;
         if (out && compare) {
             // the engine's logits are used, so the transcript is the accelerated one
             soc_engine->compare(tmp.data(), logits_out + (size_t) k * n_vocab, n_vocab);
@@ -1041,6 +1061,10 @@ void llama_context::sched_reserve() {
 }
 
 void llama_context::synchronize() {
+    if (soc_engine_on) {
+        soc_engine_finish(); // #119: the engine's outstanding token job, if any
+    }
+
     if (!sched) {
         return;
     }
@@ -2236,6 +2260,14 @@ static bool needs_raw_logits(const llama_ubatch & ubatch, const std::map<llama_s
 }
 
 int llama_context::decode(const llama_batch_ext & batch_inp) {
+    if (soc_engine_on) {
+        // #119: the previous token's job, before anything here can move the output buffer it writes
+        soc_engine_finish();
+        if (soc_engine_failed) {
+            return -3;
+        }
+    }
+
     if (!memory) {
         LLAMA_LOG_DEBUG("%s: cannot decode batches with this context (calling encode() instead)\n", __func__);
         return encode(batch_inp);
