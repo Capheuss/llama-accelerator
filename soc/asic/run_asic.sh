@@ -1,7 +1,7 @@
 #!/bin/bash
 # The ASIC estimate of one design (#27): area, timing and power at 45 nm, and 28 nm by scaling.
 #
-#   soc/asic/run_asic.sh A16Q4|A16Q8|v4_A16Q4_kv8 [--fg]
+#   soc/asic/run_asic.sh A16Q4|A16Q8|v4_A16Q4_kv8|v4_A16Q4_kv8_wq<N> [--fg]
 #
 # A16Q4 and A16Q8 are v3's (soc/hls/gemv_v3/<design>/); v4_A16Q4_kv8 is #125's v4 A16Q4 with the A8 KV cache
 # (soc/hls/gemv_v4/A16Q4/ built with HLS_CFLAGS=-DSOC_GEMV_KV8=1, iteration 9's submitted design; #128).
@@ -36,7 +36,9 @@ design=${1:-}
 case "$design" in
     A16Q4|A16Q8)  ver=gemv_v3; core=$design; cflags= ;;
     v4_A16Q4_kv8) ver=gemv_v4; core=A16Q4; cflags=-DSOC_GEMV_KV8=1 ;;
-    *) echo "usage: $0 A16Q4|A16Q8|v4_A16Q4_kv8 [--fg]" >&2; exit 2 ;;
+    v4_A16Q4_kv8_wq[0-9]*)  # the same with a weight FIFO of N beats (SOC_GEMV_WQ_DEPTH; #128's area sweep)
+        ver=gemv_v4; core=A16Q4; cflags="-DSOC_GEMV_KV8=1 -DSOC_GEMV_WQ_DEPTH=${design##*_wq}" ;;
+    *) echo "usage: $0 A16Q4|A16Q8|v4_A16Q4_kv8|v4_A16Q4_kv8_wq<N> [--fg]" >&2; exit 2 ;;
 esac
 here=${ASIC_HERE:-$(cd "$(dirname "$0")" && pwd)}  # soc/asic (set when running from the snapshot below)
 repo=$(cd "$here/../.." && pwd)
@@ -54,7 +56,7 @@ NG_DIR=$scratch/tools/nangate45
 NG_LIB=NangateOpenCellLibrary_typical.lib
 XSIM=${XSIM:-/usr/local/packages/Xilinx_2022.2/Vivado/2022.2/bin/xsim}
 POWER=${ASIC_POWER:-1}
-case "$design" in A16Q4) m=accel-lm-5M-QAT-Q4_0 ;; A16Q8) m=accel-lm-5M-Q8_0 ;; v4_A16Q4_kv8) m=gen-L2nm-ow8-QAT-Q4_0 ;; esac
+case "$design" in A16Q4) m=accel-lm-5M-QAT-Q4_0 ;; A16Q8) m=accel-lm-5M-Q8_0 ;; v4_A16Q4_kv8*) m=gen-L2nm-ow8-QAT-Q4_0 ;; esac
 MODEL=${ASIC_MODEL:-$scratch/models/$m.gguf}
 if [ "$ver" = gemv_v4 ]; then
     RUNDIR=${ASIC_RUN:-$scratch/runs-long/long}  # #125's 512-token run (git-ignored)

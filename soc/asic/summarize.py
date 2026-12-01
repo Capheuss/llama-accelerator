@@ -62,7 +62,7 @@ def memory_group(e):
     if e['owner'].endswith('_m_axi'):
         return 'AXI burst buffers', 'AXI interface'
     if e.get('fifo'):
-        return ('Weight FIFO (v4, 4,096 beats)' if e['instance'] == 'wq_U' else 'GEMV stream FIFOs'), 'GEMV core'
+        return (f"Weight FIFO (v4, {e['words']:,} beats)" if e['instance'] == 'wq_U' else 'GEMV stream FIFOs'), 'GEMV core'
     if e['kind'] == 'ROM':
         for k, n in ROM_NAMES.items():
             if k in e['instance']:
