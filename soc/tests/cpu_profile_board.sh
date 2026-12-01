@@ -16,6 +16,7 @@
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
 #      "spin yield"; spin, yield, irq or pace@NS, SOC_ACCEL_POLL and SOC_ACCEL_POLL_NS), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
 #      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
+#   8. ab (step "ab"): AB_N pairs (default 5), this build and AB_SERVER (another staged llama-server), alternating.
 #   7. repeat (step "repeat"): the default build REPEAT_N times (default 10) with --verbose, to catch the intermittent
 #      slow runs; with SAMPLE_S, proc_sampler.py every SAMPLE_S s (proc-repeat-<i>-<stamp>.csv; costs CPU, see below).
 #   6. profsweep (step "profsweep"): the LLAMA_PROF build, SOC_ACCEL_TIMERS=1 and --verbose, for each "group:poll[:ms]"
@@ -178,6 +179,16 @@ if has profsweep; then
         LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=${ms:-500} SOC_ACCEL_POLL=${poll%@*} SOC_ACCEL_POLL_NS=$(poll_ns "$poll") \
             SOC_ACCEL_TIMERS=1 \
             LD_LIBRARY_PATH=$here/llama-prof bench "$here/llama-prof/llama-server" "profsweep-g$g-ms${ms:-500}-$poll" --verbose
+    done
+fi
+# ab: AB_N pairs, this directory's default build and the one at AB_SERVER (another staged llama-server), alternating
+# run by run, so both see the same conditions
+if has ab; then
+    [ -x "${AB_SERVER:-}" ] || { echo "FAIL: step ab needs AB_SERVER=<another llama-server>"; exit 2; }
+    sha256sum "$AB_SERVER"
+    for i in $(seq 1 "${AB_N:-5}"); do
+        LD_LIBRARY_PATH=$here/llama bench "$here/llama/llama-server" "ab-new-$i"
+        LD_LIBRARY_PATH=$(dirname "$AB_SERVER") bench "$AB_SERVER" "ab-old-$i"
     done
 fi
 # repeat: the default build REPEAT_N times (default 10), --verbose (the server's per-request timings in this log). With
