@@ -27,6 +27,9 @@
 #   sudo ./cpu_profile_board.sh   (MODEL=<file.gguf>; STEPS="engine hal base prof sweep" picks the steps; default
 #   "hal base prof")
 #   then watch:  tail -f <this directory>/cpu_profile-*.log
+# Leave the board alone while it runs (#119): an SSH login costs ~1.2 s of the one MRD core (sshd's key exchange and
+# the shell), and a live terminal stream ~0.9 s a benchmark in tailscaled; either lands in whatever request is running.
+# A watcher that logged in every 15 s made 8 of 20 runs slow (439 to 806 tok/s); left alone, 20 runs gave 802 to 862.
 # Refuses if soc_accel or the overlay is in, or a llama/qemu/accel_test process runs; checks every hash; always
 # unloads and puts the board back in the mode it was in. Loads a bitstream and a module on the shared board:
 # announce it first.
