@@ -7,8 +7,9 @@ accelerator from llama.cpp lives in `ggml/src/ggml-cpu/soc-accel/`. The design a
 
 ## The designs
 
-Each design is its own core and bitstream in [overlay/](overlay/), 250 MHz with its AXI master straight on HP1
-of the Ultra96's ZU3EG. Measured on the board in MRD mode (one A53 at 300 MHz) [M]:
+Each design is its own core and bitstream in [overlay/](overlay/), 250 MHz with its AXI masters straight on the
+Ultra96's ZU3EG: v2 and v3 have one, on HP1; v4 has two, `m_axi_gmem` on HP0 and the weight reader's `m_axi_gmemw` on
+HP1. Measured on the board in MRD mode (one A53 at 300 MHz) [M]:
 
 | Design | What runs in the PL | Utilization | On the board |
 | --- | --- | --- | --- |
@@ -53,7 +54,7 @@ The same at 45 nm: [asic/area_breakdown_A16Q4_45nm.png](asic/area_breakdown_A16Q
 | [golden/](golden/) | The golden models the hardware matches: v2's GEMV (`gemv_q8_0`), v3's exact fixed-point GEMV (`gemv_exact`, Q8_0 and Q4_0 x A16) and the whole-model engine (`engine`); the register and v3 headers (`soc_accel_regs.h`, `soc_accel_v3.h`); #104's golden vectors and their tools | #9, #10, #13, #81, #104 |
 | [hls/](hls/) | Vitis HLS cores, testbenches and `run_hls.tcl`: `gemv/` (v1), `gemv_v2/`, `gemv_v3/` (`A16Q4/`, `A16Q8/`, the shared `engine/`), `gemv_v4/` (#125: `A16Q4/` and its `engine/`), `ddr_reader/` (#16's bandwidth probe), `hls_macc/` (the course tutorial) | #12, #16, #75, #81 |
 | [vivado/](vivado/) | `build.sh` and `build.tcl`: block design to bitstream and hwh, with an HLS run first if asked | #7, #16, #17 |
-| [overlay/](overlay/) | Committed build outputs, each with its `.build.txt` (commit, timing, hashes): `llama_accel_v2`, `llama_accel_v3_A16Q4`, `llama_accel_v3_A16Q8`, v1's `llama_accel`, the idle `hls_macc` | #4, #7, #17, #75, #81 |
+| [overlay/](overlay/) | Committed build outputs, each with its `.build.txt` (commit, timing, hashes): `llama_accel_v4_A16Q4_kv8` (the submitted one), `llama_accel_v2`, `llama_accel_v3_A16Q4`, `llama_accel_v3_A16Q8`, v1's `llama_accel`, the idle `hls_macc` | #4, #7, #17, #75, #81, #125 |
 | [driver/](driver/) | `soc_accel.ko` and its device tree overlay: CMA buffers and the register window, loaded by the grader | #64, #77 |
 | [sw/](sw/) | Bitstream load (`load_overlay.sh`, as the grader does it), PS checks, bring-up tools, `BRINGUP.md` | #6, #8, #11 |
 | [tests/](tests/) | `accel/accel_test` (every core, the standalone job and the token job, bit for bit on the board), `run_bench.sh` (`benchmark.py` with its conditions logged), the board mode scripts | #2, #18, #35, #81 |
