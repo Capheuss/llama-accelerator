@@ -78,8 +78,19 @@ void soc_eng_rope(const int32_t * table, uint32_t pos, int32_t * x);
 #define SOC_ENG_QK_SCALE 619925131u
 #define SOC_ENG_LOG2E    1549082005u
 
-/* One X32 vector into its KV-cache record (A16 from the exact X32 values). */
+/* One X32 vector into its KV-cache record (from the exact X32 values), A16 or A8 (soc_eng_kv_bits). */
 void soc_eng_kv_record(const int32_t * x, uint8_t * record);
+/* #125: the KV records' value width. 16 (default) is v3's A16 records (SOC_ENG_KV_BYTES). At 8 or less the
+ * records are A8 (SOC_ENG_KV8_BYTES): the A16 exponent block, then one int8 per value; each 32-value block gets
+ * the smallest exponent that keeps its largest value at most 2^(bits-1) - 1 after rounding (nearest even), the
+ * values rounded the same way and saturated to +-(2^(bits-1) - 1). 9 .. 15 model narrower values in the A16
+ * layout (accuracy studies only). The same width applies to q inside attention and to the attention output
+ * (the o projection's input), both kept in the A16 layout: an A8 engine (HW_CAPS KV8) converts all four. */
+extern int soc_eng_kv_bits;
+#define SOC_ENG_KV8_BYTES (SOC_A16_EXP_BYTES(SOC_ENG_DIM) + SOC_ENG_DIM) /* 304 */
+/* Bytes of one KV record at the current soc_eng_kv_bits: SOC_ENG_KV8_BYTES or SOC_ENG_KV_BYTES (the larger,
+ * which every KV buffer is sized by). */
+size_t soc_eng_kv_record_bytes(void);
 void soc_eng_exp2_table(uint32_t table[1u << SOC_ENG_EXP_BITS]);
 /* Attention for one token: q (SOC_ENG_DIM X32 values after RoPE) against the n cached positions
  * (records k[0 .. n-1], v[0 .. n-1], the token's own at n - 1), every head. out: SOC_ENG_DIM X32 values,

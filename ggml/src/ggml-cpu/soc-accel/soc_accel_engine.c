@@ -112,6 +112,18 @@ static int load(const void * mem, const struct ggml_soc_accel_engine_tensor * t,
     const char * pf = getenv("SOC_ACCEL_PREFETCH");
     on_device = ggml_soc_accel_on_device();
     prefetch_on = pf && *pf ? strcmp(pf, "0") != 0 : on_device;
+    // #125: SOC_ACCEL_KV_BITS=8 runs the model backend's golden engine with an A8 KV cache (the v4 engine's, HW_CAPS
+    // KV8); the device's engine has its own KV records, and the HAL never reads them (INTERFACE.md 11.7)
+    const char * kvb = getenv("SOC_ACCEL_KV_BITS");
+    if (kvb && *kvb) {
+        const int b = atoi(kvb);
+        if (on_device) {
+            fprintf(stderr, "soc_accel: SOC_ACCEL_KV_BITS=%d ignored: the device's engine keeps its own KV records\n", b);
+        } else if (b >= 2 && b <= 16) {
+            soc_eng_kv_bits = b;
+            fprintf(stderr, "soc_accel: model backend with %d-bit KV records\n", b);
+        }
+    }
     design    = on_device ? soc_accel_dev_v3_design() : 0;
     if (!on_device && ggml_soc_accel_on_model()) {
         // Model backend: the design whose weight format the model has.

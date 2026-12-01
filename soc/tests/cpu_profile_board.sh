@@ -29,7 +29,7 @@
 # hls_macc.bit/.hwh, board_mode.sh, the model, runs/<prompt>/run.txt, llama/{llama-server,llama-cli},
 # llama-prof/llama-server, proc_sampler.py, COMMIT.
 #   sudo ./cpu_profile_board.sh   (MODEL=<file.gguf>; STEPS="engine hal base prof sweep" picks the steps; default
-#   "hal base prof")
+#   "hal base prof"; BIT=<file.bit> another staged bitstream with its .hwh and .build.txt, #125)
 #   then watch:  tail -f <this directory>/cpu_profile-*.log
 # Leave the board alone while it runs (#119): an SSH login costs ~1.2 s of the one MRD core (sshd's key exchange and
 # the shell), and a live terminal stream ~0.9 s a benchmark in tailscaled; either lands in whatever request is running.
@@ -47,7 +47,7 @@ exec > >(tee "$log") 2>&1
 tee_pid=$!
 BENCH=${BENCH:-/home/xilinx/llama-bench}
 OV=/sys/kernel/config/device-tree/overlays/soc_accel
-bit=$here/llama_accel_v3_A16Q4.bit
+bit=$here/${BIT:-llama_accel_v3_A16Q4.bit}  # #125: BIT picks the bitstream
 model=$here/${MODEL:-gen-L2nm-QAT-Q4_0.gguf}
 mname=$(basename "$model" .gguf)
 steps=${STEPS:-"hal base prof"}
@@ -139,7 +139,7 @@ echo "board found in mode $mode0"
 online=$(cat /sys/devices/system/cpu/online); khz=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq)
 [ "$online" = 0 ] && [ "$khz" -le 300000 ] || { echo "FAIL: not in MRD mode (CPUs $online, $khz kHz)"; exit 1; }
 echo "MRD mode: CPUs online $online, cpu0 at $khz kHz"
-grep -E 'commit|timing|bit sha256' llama_accel_v3_A16Q4.build.txt
+grep -E 'commit|timing|bit sha256' "${bit%.bit}.build.txt"
 
 rc=0
 if has engine; then

@@ -12,7 +12,7 @@
  * time limit (benchmark.py prompts: 45 to 223 tokens, median 116 [M, run96]). Larger jobs return the
  * usual error codes, and the HAL keeps such matrices on the CPU.
  *
- * HW_VERSION 2.0. HW_CAPS: bit 0 XLATE (0), bits 4:1 0 (exact: no accumulator count), bits 7:5 the
+ * HW_VERSION 2.0. HW_CAPS: bit 0 XLATE (0), bit 1 ENGINE, bit 2 KV8 (#125), bits 4:3 0, bits 7:5 the
  * design, bits 15:8 max_vecs, bits 31:16 max_blocks. v1/v2 (HW_VERSION 1.0) report bits 7:5 as 0. */
 #ifndef SOC_ACCEL_V3_H
 #define SOC_ACCEL_V3_H
@@ -35,6 +35,9 @@
 #define SOC_V3_CAP_DESIGN(caps) (((uint32_t) (caps) >> 5) & 7u)
 /* HW_CAPS bit 1 in v3 (where v1/v2 hold log2(NACC)): the core has the whole-model engine (token job). */
 #define SOC_V3_CAP_ENGINE       (1u << 1)
+/* HW_CAPS bit 2 (#125): the engine's KV records are A8 (SOC_V3_KV8_RECORD_BYTES), and q in attention and the
+ * attention output are converted at 8 bits too (soc_eng_kv_bits = 8). 0: A16 records (v3). */
+#define SOC_V3_CAP_KV8          (1u << 2)
 #define SOC_V3_MAKE_CAPS(design, max_vecs, max_blocks) \
     (((uint32_t) (max_blocks) << 16) | (((uint32_t) (max_vecs) & 0xFFu) << 8) | (((uint32_t) (design) & 7u) << 5))
 
@@ -57,6 +60,12 @@
 #define SOC_V3_KV_BYTES        ((uint64_t) SOC_V3_MAX_LAYERS * SOC_V3_KV_LAYER_BYTES)
 #define SOC_V3_KV_K(kv, l, pos) ((kv) + (uint64_t) (l) * SOC_V3_KV_LAYER_BYTES + (uint64_t) (pos) * SOC_V3_KV_RECORD_BYTES)
 #define SOC_V3_KV_V(kv, l, pos) (SOC_V3_KV_K(kv, l, pos) + (uint64_t) SOC_V3_CTX * SOC_V3_KV_RECORD_BYTES)
+/* With HW_CAPS KV8 (#125): A8 records (the exponent block, then one int8 per value), packed at their own
+ * size from the start of the same K and V regions; the buffer, the layers and the regions stay as above. */
+#define SOC_V3_KV8_RECORD_BYTES (SOC_A16_EXP_BYTES(SOC_V3_DIM) + SOC_V3_DIM) /* 304 */
+#define SOC_V3_KV_RECORD_BYTES_FOR(caps) (((caps) & SOC_V3_CAP_KV8) ? SOC_V3_KV8_RECORD_BYTES : SOC_V3_KV_RECORD_BYTES)
+#define SOC_V3_KV_KR(kv, l, pos, rb) ((kv) + (uint64_t) (l) * SOC_V3_KV_LAYER_BYTES + (uint64_t) (pos) * (rb))
+#define SOC_V3_KV_VR(kv, l, pos, rb) (SOC_V3_KV_KR(kv, l, pos, rb) + (uint64_t) SOC_V3_CTX * SOC_V3_KV_RECORD_BYTES)
 /* Logits (11.8): SOC_V3_VOCAB int32 X32 values, little-endian two's complement, logit = v x 2^-19 (range
  * -4096 .. 4096 - 2^-19; INT32_MIN / INT32_MAX mean saturated). */
 #define SOC_V3_LOGITS_BYTES (4u * SOC_V3_VOCAB)

@@ -7,14 +7,17 @@ accelerator from llama.cpp lives in `ggml/src/ggml-cpu/soc-accel/`. The design a
 
 ## The designs
 
-Each design is its own core and bitstream in [overlay/](overlay/), 250 MHz with its AXI master straight on HP1
-of the Ultra96's ZU3EG. Measured on the board in MRD mode (one A53 at 300 MHz) [M]:
+Each design is its own core and bitstream in [overlay/](overlay/), 250 MHz with its AXI masters straight on the
+Ultra96's ZU3EG: v2 and v3 have one, on HP1; v4 has two, `m_axi_gmem` on HP0 and the weight reader's `m_axi_gmemw` on
+HP1. Measured on the board in MRD mode (one A53 at 300 MHz) [M]:
 
 | Design | What runs in the PL | Utilization | On the board |
 | --- | --- | --- | --- |
 | **v2** ([hls/gemv_v2/](hls/gemv_v2/), #75) | Q8_0 x Q8_0 GEMV, FP32 sums, up to 8 vectors a job | 22,515 LUTs, 239 DSPs | 3.81 GB/s; graded iteration 5 (tiny-lm-8M fine-tuned Q8_0): **61.36 tok/s, score 32.4** |
 | **v3 A16Q4** ([hls/gemv_v3/A16Q4/](hls/gemv_v3/A16Q4/), #81) | Q4_0 x A16 GEMV, exact fixed point, **and the whole model** (one token a job) | 35,889 LUTs, 129 DSPs, 47 BRAM tiles | accel-lm-5M QAT Q4_0: **852 us + 1.0 us x position a token**, about 1,150 tok/s from the engine alone, bit exact |
 | **v3 A16Q8** ([hls/gemv_v3/A16Q8/](hls/gemv_v3/A16Q8/), #81) | Q8_0 x A16 GEMV, exact fixed point, and the whole model | 34,591 LUTs, 143 DSPs, 52.5 BRAM tiles | accel-lm-5M Q8_0: **1,396 us + 1.0 us x position**, about 690 tok/s; tiny-lm-8M fine-tuned Q8_0 (6 layers): 2.39 ms, bit exact |
+| **v4 A16Q4** ([hls/gemv_v4/A16Q4/](hls/gemv_v4/A16Q4/), #125) | v3 A16Q4 with the v4 engine: a weight reader on a second AXI master (HP1) feeding a 4,096-beat FIFO, GEMV results straight into the next step's element work, SwiGLU in the up projection | 54,527 LUTs, 128 DSPs, 57.5 BRAM tiles | gen-L2nm-ow8: **564.7 us + 0.729 us x position a token**, `benchmark.py` **1,331.0 tok/s** (v3: 1,220.73), bit exact |
+| **v4 A16Q4, A8 KV** (the same, `-DSOC_GEMV_KV8=1`, #125) | v4 with the KV cache in A8 (304-byte records, 16 lanes a beat in attention) | 55,891 LUTs, 192 DSPs, 57.5 BRAM tiles | gen-L2nm-ow8: **563.3 us + 0.397 us x position**, `benchmark.py` **1,377.9 tok/s**, score 32.9, bit exact with the golden A8 model |
 
 The v3 designs share the whole-model engine ([hls/gemv_v3/engine/](hls/gemv_v3/engine/)): embedding, every
 layer's RMSNorm, attention with RoPE and the KV cache, SwiGLU and the residuals, and the logits, one job per
@@ -49,9 +52,9 @@ The same at 45 nm: [asic/area_breakdown_A16Q4_45nm.png](asic/area_breakdown_A16Q
 | --- | --- | --- |
 | [docs/](docs/) | `INTERFACE.md`, the accelerator interface: registers, records, the v1/v2 GEMV job, and v3 (section 11: the designs, the standalone job, the token job, the model image, the KV cache); `HAL_ACCEPTANCE.md` | #9, #81 |
 | [golden/](golden/) | The golden models the hardware matches: v2's GEMV (`gemv_q8_0`), v3's exact fixed-point GEMV (`gemv_exact`, Q8_0 and Q4_0 x A16) and the whole-model engine (`engine`); the register and v3 headers (`soc_accel_regs.h`, `soc_accel_v3.h`); #104's golden vectors and their tools | #9, #10, #13, #81, #104 |
-| [hls/](hls/) | Vitis HLS cores, testbenches and `run_hls.tcl`: `gemv/` (v1), `gemv_v2/`, `gemv_v3/` (`A16Q4/`, `A16Q8/`, the shared `engine/`), `ddr_reader/` (#16's bandwidth probe), `hls_macc/` (the course tutorial) | #12, #16, #75, #81 |
+| [hls/](hls/) | Vitis HLS cores, testbenches and `run_hls.tcl`: `gemv/` (v1), `gemv_v2/`, `gemv_v3/` (`A16Q4/`, `A16Q8/`, the shared `engine/`), `gemv_v4/` (#125: `A16Q4/` and its `engine/`), `ddr_reader/` (#16's bandwidth probe), `hls_macc/` (the course tutorial) | #12, #16, #75, #81 |
 | [vivado/](vivado/) | `build.sh` and `build.tcl`: block design to bitstream and hwh, with an HLS run first if asked | #7, #16, #17 |
-| [overlay/](overlay/) | Committed build outputs, each with its `.build.txt` (commit, timing, hashes): `llama_accel_v2`, `llama_accel_v3_A16Q4`, `llama_accel_v3_A16Q8`, v1's `llama_accel`, the idle `hls_macc` | #4, #7, #17, #75, #81 |
+| [overlay/](overlay/) | Committed build outputs, each with its `.build.txt` (commit, timing, hashes): `llama_accel_v4_A16Q4_kv8` (the submitted one), `llama_accel_v2`, `llama_accel_v3_A16Q4`, `llama_accel_v3_A16Q8`, v1's `llama_accel`, the idle `hls_macc` | #4, #7, #17, #75, #81, #125 |
 | [driver/](driver/) | `soc_accel.ko` and its device tree overlay: CMA buffers and the register window, loaded by the grader | #64, #77 |
 | [sw/](sw/) | Bitstream load (`load_overlay.sh`, as the grader does it), PS checks, bring-up tools, `BRINGUP.md` | #6, #8, #11 |
 | [tests/](tests/) | `accel/accel_test` (every core, the standalone job and the token job, bit for bit on the board), `run_bench.sh` (`benchmark.py` with its conditions logged), the board mode scripts | #2, #18, #35, #81 |
