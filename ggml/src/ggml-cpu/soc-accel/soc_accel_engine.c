@@ -34,13 +34,14 @@ static uint32_t hist_n[ENG_MAX_SEQ];
 static int32_t  held_seq = -1;
 static uint32_t held_n;
 static uint64_t n_tokens, n_replays, n_replayed;
+static uint32_t n_norm_rescaled; // #119: norm vectors divided by a power of two to fit the engine's format
 static int32_t  last_seq, last_pos; // the token compare() is called for
 static uint64_t v_tokens, v_bad, v_top;
 static double   v_max_rel;
 
 static void print_stats(void) {
-    fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64 "\n",
-            on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed);
+    fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64
+            " norm_rescaled=%u\n", on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed, n_norm_rescaled);
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_VALIDATE) {
         fprintf(stderr, "soc_accel: engine validated_tokens=%" PRIu64 " bad_tokens=%" PRIu64 " top1_differs=%" PRIu64 " max_rel_rms=%.3g\n",
                 v_tokens, v_bad, v_top, v_max_rel);
@@ -102,8 +103,9 @@ static int load(const void * mem, const struct ggml_soc_accel_engine_tensor * t,
         g[i].data = (uint8_t *) (uintptr_t) t[i].data; // read only
     }
     soc_eng_model m;
-    const int packed = soc_eng_model_from_gguf(g, n, &m);
+    const int packed = soc_eng_model_from_gguf_ex(g, n, &m, &n_norm_rescaled);
     free(g);
+    if (packed == -2) { *why = "a norm weight is negative or not finite, which the engine's norm format cannot hold"; return -1; }
     if (packed != 0) { *why = "the model is missing a tensor the engine needs (output.weight is not tied)"; return -1; }
     const size_t bytes = soc_eng_image_bytes(m.fmt, m.layers, nv);
     image              = malloc(bytes);

@@ -11,6 +11,8 @@
 #                                               checked, plus vectors-manifest.json
 #   make check-engine [GOLDEN_OUT=<#104's vectors>] MODEL_DIR=<gguf dir>   #81 Part B: the engine golden model's
 #                                               stages against #104's whole-model reference tensors
+#   make check-model-gguf                       #119: the norm rescale in soc_eng_model_from_gguf, on
+#                                               synthetic models (no files needed)
 #   make a16-vectors [GOLDEN_OUT=<dir>] [A16_OUT=<dir>]   #81: A16-activation copies of those vectors (inputs
 #                                               from the F32 reference tensors), re-checked; A16_OUT
 #                                               defaults to soc/golden/vectors-a16 (git-ignored)
@@ -66,7 +68,7 @@ LDLIBS := $(GGML_BUILD)/ggml/src/libggml-cpu.a $(GGML_BUILD)/ggml/src/libggml-ba
 LINK   := $(CXX) $(SYSROOT)
 endif
 
-.PHONY: all check check-exact check-engine vectors golden-vectors a16-vectors clean FORCE
+.PHONY: all check check-exact check-engine check-model-gguf vectors golden-vectors a16-vectors clean FORCE
 all: $(BIN)/test_gemv_q8_0 $(BIN)/test_gemv_exact
 
 $(BIN):
@@ -143,6 +145,12 @@ $(BIN)/model_gguf.o: $(GOLDEN_DIR)/model_gguf.c $(GOLDEN_DIR)/model_gguf.h $(GOL
 
 $(BIN)/test_engine: $(GOLDEN_DIR)/test_engine.c $(GOLDEN_DIR)/engine.h $(GOLDEN_DIR)/model_gguf.h $(BIN)/engine.o $(BIN)/model_gguf.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
 	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/model_gguf.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
+
+$(BIN)/test_model_gguf: $(GOLDEN_DIR)/test_model_gguf.c $(GOLDEN_DIR)/engine.h $(GOLDEN_DIR)/model_gguf.h $(BIN)/engine.o $(BIN)/model_gguf.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o $(BIN)/config.stamp | $(BIN)
+	$(CC) $(CFLAGS) $(REQ_CFLAGS) $< $(BIN)/engine.o $(BIN)/model_gguf.o $(BIN)/gemv_exact.o $(BIN)/gemv_q8_0.o -lm -o $@
+
+check-model-gguf: $(BIN)/test_model_gguf
+	$(BIN)/test_model_gguf
 
 check-engine: $(BIN)/test_engine
 	@test -n "$(GOLDEN_OUT)" -a -n "$(MODEL_DIR)" || { echo "set GOLDEN_OUT=<#104's vectors> and MODEL_DIR=<gguf dir>"; exit 2; }

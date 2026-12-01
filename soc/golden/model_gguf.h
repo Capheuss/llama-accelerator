@@ -27,8 +27,14 @@ const soc_gguf_tensor * soc_gguf_find(const soc_gguf_tensor * t, int n, const ch
 const float *           soc_gguf_f32(const soc_gguf_tensor * t, int n, const char * name);
 /* A ggml matrix (ne0 = cols, ne1 = rows) as weight records of its own format; malloc'd. */
 uint8_t *               soc_gguf_pack_matrix(const soc_gguf_tensor * t);
-/* The whole model; 0 on success. Frees with soc_eng_model_free. */
+/* The whole model; 0 on success, -1 if a tensor is missing or of another format, -2 if a norm weight is negative
+ * or not finite (or its rescale would overflow an FP16 scale). Frees with soc_eng_model_free.
+ * #119: a norm vector with a weight above the fixed-point range (just under 8) is divided by a power of two 2^k
+ * and the matrices that read the normalized vector get their FP16 scales multiplied by 2^k: the same function,
+ * exactly in real arithmetic; models within range get the same records as before. _ex also counts, in
+ * *rescaled (may be NULL), the norm vectors rescaled. */
 int                     soc_eng_model_from_gguf(const soc_gguf_tensor * t, int n, soc_eng_model * m);
+int                     soc_eng_model_from_gguf_ex(const soc_gguf_tensor * t, int n, soc_eng_model * m, uint32_t * rescaled);
 void                    soc_eng_model_free(soc_eng_model * m);
 
 #ifdef __cplusplus
