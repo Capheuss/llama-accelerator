@@ -10,11 +10,11 @@
 # once to scratch, prepares it with the Xilinx 2022.2 cross-compiler, and builds against it, so
 # vermagic and Module.symvers match the board. Nothing on the board is changed.
 #
-# Environment: BOARD (ssh host, default ultra96), SOC_BUILD (default /misc/scratch/$USER/soc-design).
+# Environment: BOARD (ssh host, default ultra96), SOC_BUILD (default soc/work).
 # Output: $SOC_BUILD/board_app/fpga_drv.ko. Build example on the board with gcc (see BRINGUP.md).
 set -euo pipefail
 board=${BOARD:-ultra96}
-build=${SOC_BUILD:-/misc/scratch/$USER/soc-design}
+build=${SOC_BUILD:-$(cd "$(dirname "$0")/.." && pwd)/work}
 demo=${1:-$build/Board_demo}
 xgnu=/usr/local/packages/Xilinx_2022.2/Vitis/2022.2/gnu/aarch64/lin/aarch64-linux/bin
 

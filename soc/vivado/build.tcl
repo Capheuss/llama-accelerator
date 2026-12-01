@@ -12,8 +12,7 @@
 # Parameters, from the environment:
 #   SOC_IP_REPO     HLS IP directory (.../solution1/impl/ip). Swapping the IP means changing this.
 #   SOC_NAME        output basename (default llama_accel)
-#   SOC_BUILD       work directory (default /misc/scratch/$USER/soc-design/build). Must be under
-#                   /misc/scratch/$USER: tool projects never go in the repository or shared scratch.
+#   SOC_BUILD       work directory (default soc/work/build, git-ignored).
 #   SOC_OVERLAY     where .bit, .hwh and .build.txt are copied (default soc/overlay/ in this
 #                   repository, which replaces the committed files of the same name)
 #   SOC_LOGS        where reports go (default logs/ in this repository)
@@ -27,11 +26,11 @@
 #   SOC_DIRECT_HP   1 to wire each m_axi master straight to its HP port, with no SmartConnect (#75):
 #                   same clock, 128 bits on both sides. Default 0 (automation inserts a SmartConnect).
 #   SOC_JOBS        parallel jobs (default 8)
-#   SOC_BOARD_REPO  Ultra96-V2 board files (default /misc/scratch/$USER/soc-design/XilinxBoardStore/boards)
+#   SOC_BOARD_REPO  Ultra96-V2 board files (default soc/work/XilinxBoardStore/boards)
 # The board files are not installed with Vivado 2022.2 here. Get them once with:
 #   git clone --depth 1 --branch 2022.2 --filter=blob:none --sparse \
-#       https://github.com/Xilinx/XilinxBoardStore.git /misc/scratch/$USER/soc-design/XilinxBoardStore
-#   git -C /misc/scratch/$USER/soc-design/XilinxBoardStore sparse-checkout set boards/Avnet/ultra96v2
+#       https://github.com/Xilinx/XilinxBoardStore.git soc/work/XilinxBoardStore
+#   git -C soc/work/XilinxBoardStore sparse-checkout set boards/Avnet/ultra96v2
 #
 # Writes $SOC_BUILD/<name>.build.txt: source commit (and whether the tree was dirty), IP, the HLS
 # clock the IP was synthesised for, PL clock, timing and the sha256 of the .bit and .hwh. It goes
@@ -44,17 +43,11 @@ proc env_or {name default} {
     if {[info exists ::env($name)] && $::env($name) ne ""} { return $::env($name) }
     return $default
 }
-proc under {dir root} {
-    set d [file normalize $dir]
-    set r [file normalize $root]
-    return [expr {$d eq $r || [string first "$r/" "$d/"] == 0}]
-}
 
 set repo     [file normalize [file join [file dirname [info script]] ../..]]
-if {![info exists ::env(USER)] || $::env(USER) eq ""} { set ::env(USER) [exec id -un] }
-set scratch  /misc/scratch/$::env(USER)
+set work     $repo/soc/work
 set name     [env_or SOC_NAME llama_accel]
-set build    [file normalize [env_or SOC_BUILD $scratch/soc-design/build]]
+set build    [file normalize [env_or SOC_BUILD $work/build]]
 set overlay  [file normalize [env_or SOC_OVERLAY $repo/soc/overlay]]
 set logs     [file normalize [env_or SOC_LOGS $repo/logs]]
 set ip_repo  [env_or SOC_IP_REPO ""]
@@ -69,16 +62,12 @@ foreach n $mports {
 }
 if {[llength [lsort -unique $mports]] != [llength $mports]} { error "SOC_MASTER_PORTS lists a port twice: $mports" }
 set jobs     [env_or SOC_JOBS 8]
-set boards   [env_or SOC_BOARD_REPO $scratch/soc-design/XilinxBoardStore/boards]
+set boards   [env_or SOC_BOARD_REPO $work/XilinxBoardStore/boards]
 set proj     $build/vivado_$name
 # The source state the build starts from, for the build record (read now, not at the end).
 if {[catch {exec git -C $repo rev-parse HEAD} commit]} { set commit "unknown (not a git checkout)" }
 if {[catch {exec git -C $repo status --porcelain --untracked-files=no} changes]} { set changes "?" }
 
-if {![under $build $scratch]} {
-    error "SOC_BUILD=$build is not under $scratch; tool projects go in your own scratch directory"
-}
-if {[under $build $repo]} { error "SOC_BUILD=$build is inside the repository" }
 if {$ip_repo eq "" || ![file isfile $ip_repo/component.xml]} {
     error "SOC_IP_REPO must point at an exported HLS IP directory (with component.xml), got '$ip_repo'"
 }

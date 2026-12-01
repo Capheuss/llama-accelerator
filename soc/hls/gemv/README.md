@@ -48,9 +48,9 @@ literal copies, and FIFO depths that depend on them (`scale_s` holds one row's s
 ## Running
 
 ```sh
-make -C soc/hls/gemv csim VECTORS=/misc/scratch/$USER/soc-vectors    # g++, seconds
-vitis_hls -f soc/hls/gemv/run_hls.tcl                                 # all steps, project in /misc/scratch/$USER/soc-design/hls-gemv
-HLS_STEPS="csim csynth" HLS_VECTORS=/misc/scratch/$USER/soc-vectors vitis_hls -f soc/hls/gemv/run_hls.tcl
+make -C soc/hls/gemv csim VECTORS=soc/work/vectors    # g++, seconds
+vitis_hls -f soc/hls/gemv/run_hls.tcl                                 # all steps, project in soc/work/hls-gemv
+HLS_STEPS="csim csynth" HLS_VECTORS=soc/work/vectors vitis_hls -f soc/hls/gemv/run_hls.tcl
 ```
 
 The default clock is 6.667 ns (150 MHz), the clock of the committed bitstream

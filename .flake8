@@ -9,6 +9,8 @@ exclude =
     .venv*,
     # Tools installed by scripts/lint.sh
     .lint,
+    # Build trees (soc/README.md)
+    soc/work,
     # Do not include package initializers
     __init__.py,
     # No need to traverse our git directory

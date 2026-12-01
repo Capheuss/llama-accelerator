@@ -8,9 +8,9 @@ git submodule update --init soc/asic/cacti         # once
 soc/asic/run_asic.sh A16Q4                         # or A16Q8; prints the tail -f line for its log
 ```
 
-It reads the design's exported HLS project (`/misc/scratch/$USER/soc-design/hls-gemv-v3-<design>`, or
+It reads the design's exported HLS project (`soc/work/hls-gemv-v3-<design>`, or
 `HLS_PROJ`; it runs `soc/hls/gemv_v3/<design>/run_hls.tcl` if there is none), writes everything under
-`/misc/scratch/$USER/soc-design/asic-<design>` (`ASIC_OUT`), and ends with `summary.md`, `summary.json` and
+`soc/work/asic-<design>` (`ASIC_OUT`), and ends with `summary.md`, `summary.json` and
 the area-by-block diagrams `area_breakdown_<design>_45nm.png` and `_28nm.png` here.
 
 ## Method
@@ -82,6 +82,6 @@ real job's simulation. HLS's FIFOs and register-partitioned arrays are logic (fl
 The PNG needs matplotlib. LRC's Pythons have none, so make a venv once:
 
 ```sh
-python3.11 -m venv /misc/scratch/$USER/soc-design/venv-asic
-/misc/scratch/$USER/soc-design/venv-asic/bin/pip install -r soc/asic/requirements.txt
+python3.11 -m venv soc/work/venv-asic
+soc/work/venv-asic/bin/pip install -r soc/asic/requirements.txt
 ```

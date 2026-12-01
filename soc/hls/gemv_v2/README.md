@@ -36,7 +36,7 @@ make -C soc/tests/accel check GEMV=$PWD/soc/hls/gemv_v2   # #18's host check aga
 The bitstream (`soc/overlay/llama_accel_v2.*`), from a clean tree:
 
 ```sh
-S=/misc/scratch/$USER/soc-design
+S=$PWD/soc/work   # from the repository root
 SOC_HLS_TCL=soc/hls/gemv_v2/run_hls.tcl HLS_STEPS="csynth export" HLS_OUT=$S/hls-gemv_v2 \
 SOC_IP_REPO=$S/hls-gemv_v2/soc_gemv/solution1/impl/ip SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1 SOC_PL_MHZ=250 \
 SOC_NAME=llama_accel_v2 SOC_BUILD=$S/build-gemv_v2 SOC_OVERLAY=soc/overlay soc/vivado/build.sh

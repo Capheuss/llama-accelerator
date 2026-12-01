@@ -158,8 +158,13 @@ AGENTS.local.md
 /.lint
 /logs
 
-# Vivado and Vitis HLS output. Generated tool projects belong under /misc/scratch/$USER/
-# (see soc/README.md); these catch what lands in the tree anyway. *.log is ignored above.
+# Every generated build tree (HLS and Vivado projects, co-simulations, the ASIC flow, kernel builds) goes in
+# soc/work/ (see soc/README.md); the patterns below catch what lands elsewhere anyway.
+/soc/work/
+# #104's golden vectors (downloaded) and their A16 copies (generated) sit next to the golden models, never committed.
+/soc/golden/vectors/
+/soc/golden/vectors-a16/
+# *.log is ignored above.
 # soc/overlay/*.bit and *.hwh are committed on purpose and must stay unignored.
 .Xil/
 *.jou

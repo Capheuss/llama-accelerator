@@ -88,7 +88,7 @@ ms, the repeats and settled runs 851 to 897 us].
 On LRC, against the kernel in C simulation (about 20 s):
 
 ```sh
-make -C soc/tests/accel check VECTORS=/misc/scratch/$USER/soc-vectors
+make -C soc/tests/accel check VECTORS=soc/work/vectors
 make -C soc/tests/accel check CORE=A16Q4 GEMV=$PWD/soc/hls/gemv_v3/A16Q4 \
      VECTORS=$PWD/soc/golden/vectors-a16/accel-lm-5M-QAT-Q4_0/hellaswag/dec0      # the A16Q4 kernel in C simulation
 make -C soc/tests/accel check CORE=A16Q8 GEMV=$PWD/soc/hls/gemv_v3/A16Q8 \

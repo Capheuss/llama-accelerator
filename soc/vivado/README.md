@@ -56,9 +56,8 @@ the IP's name and interfaces come from its `component.xml`. Output files are nam
 (default `llama_accel`). The header of `build.tcl` lists every parameter, and how to fetch the
 Ultra96-V2 board files, which Vivado 2022.2 here does not have.
 
-The Vivado project goes in `SOC_BUILD`, default `/misc/scratch/$USER/soc-design/build`. Both
-scripts refuse a directory outside `/misc/scratch/$USER/` or inside the repository, and Vivado runs
-from there, so its `.Xil/`, journal and pid files never land in the repository or shared scratch.
+The Vivado project goes in `SOC_BUILD`, default `soc/work/build` (git-ignored). Vivado runs from
+there, so its `.Xil/`, journal and pid files stay in it.
 
 Every build writes `<name>.build.txt` next to the bitstream: the source commit and whether the
 tree had uncommitted changes, the IP's VLNV, the clock period HLS synthesised it for (`clk_period`
@@ -67,7 +66,7 @@ and the sha256 of the `.bit` and `.hwh`. It is copied to `SOC_OVERLAY` with them
 any bitstream you commit; it is the evidence `../overlay/README.md` asks for.
 
 `SOC_OVERLAY` defaults to `soc/overlay/` in the checkout, which replaces the committed files of the
-same name. For a test build, point it at scratch (`SOC_OVERLAY=/misc/scratch/$USER/soc-design/build/out`).
+same name. For a test build, point it into `soc/work/` (`SOC_OVERLAY=soc/work/build/out`).
 
 With `SOC_HLS_TCL`, `build.sh` deletes the previous `component.xml` before running HLS, so a run
 that does not export the IP fails instead of building the old one.

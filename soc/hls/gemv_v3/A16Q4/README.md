@@ -66,7 +66,7 @@ The vectors come from `make -C soc/golden a16-vectors` (see [soc/golden/README.m
 The bitstream (named per design, `llama_accel_v3_A16Q4.*`):
 
 ```sh
-S=/misc/scratch/$USER/soc-design
+S=$PWD/soc/work   # from the repository root
 SOC_HLS_TCL=soc/hls/gemv_v3/A16Q4/run_hls.tcl HLS_STEPS="csynth export" HLS_OUT=$S/hls-gemv-v3-A16Q4 \
 SOC_IP_REPO=$S/hls-gemv-v3-A16Q4/soc_gemv/solution1/impl/ip SOC_MASTER_PORTS=1 SOC_DIRECT_HP=1 SOC_PL_MHZ=250 \
 SOC_NAME=llama_accel_v3_A16Q4 SOC_BUILD=$S/build-gemv_v3_A16Q4 SOC_OVERLAY=soc/overlay soc/vivado/build.sh

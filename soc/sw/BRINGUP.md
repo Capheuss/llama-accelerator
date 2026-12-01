@@ -268,8 +268,8 @@ own IP exists. It was the bitstream in `submission.json` for the CPU-only submis
 source /usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/settings64.sh
 vitis_hls -f soc/hls/hls_macc/run_hls.tcl -l logs/hls_macc_hls.log
 source /usr/local/packages/Xilinx_2022.2/Vivado/2022.2/settings64.sh
-SOC_IP_REPO=/misc/scratch/$USER/soc-design/build/hls_macc/solution1/impl/ip SOC_NAME=hls_macc \
-    SOC_OVERLAY=/misc/scratch/$USER/soc-design/build/out soc/vivado/build.sh --fg
+SOC_IP_REPO=soc/work/build/hls_macc/solution1/impl/ip SOC_NAME=hls_macc \
+    SOC_OVERLAY=soc/work/build/out soc/vivado/build.sh --fg
 ```
 
 - The tutorial's GUI steps are scripted: HLS in `run_hls.tcl`, Vivado in the general
@@ -369,7 +369,7 @@ Everything goes in one directory on the board. From the repository root on LRC, 
 
 ```sh
 d=<you>/hls_macc_test                 # your own directory on the board, relative to ~xilinx
-b=/misc/scratch/$USER/soc-design/board_app
+b=soc/work/board_app
 ssh ultra96 "mkdir -p $d"
 scp soc/sw/hls_macc_driver_test.sh soc/sw/hls_macc_load_test.sh \
     soc/overlay/hls_macc.bit soc/overlay/hls_macc.hwh \
@@ -569,7 +569,7 @@ does not free a busy IP's buffers:
 ### 4.3 Building for another kernel
 
 `soc/driver/build.sh` builds against the board's header tree that `soc/sw/build_fpga_drv.sh`
-prepares once in `/misc/scratch/$USER/soc-design/kbuild-<release>`. For another kernel release, run
+prepares once in `soc/work/kbuild-<release>`. For another kernel release, run
 `build_fpga_drv.sh` with `BOARD` pointing at a board running it, then `KERNEL_RELEASE=<release>
 soc/driver/build.sh`. Both boards run `5.15.19-xilinx-v2022.1` today, so the committed module is
 the one the grader loads.

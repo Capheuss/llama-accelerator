@@ -8,21 +8,12 @@
 # from a clean clone to a bitstream.
 # Takes the same SOC_* variables as build.tcl (see its header). The log is
 # logs/vivado-<SOC_NAME>-<time>.log; follow it with tail -f. --fg waits and returns
-# Vivado's exit status. Vivado runs inside SOC_BUILD, so its .Xil/, journal and
-# pid files land in your scratch directory, not in the repository.
+# Vivado's exit status. Vivado runs inside SOC_BUILD (default soc/work/build, git-ignored), so its
+# .Xil/, journal and pid files land there, not in the working tree.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-: "${USER:=$(id -un)}"
-scratch=/misc/scratch/$USER
-build=$(realpath -m "${SOC_BUILD:-$scratch/soc-design/build}")
+build=$(realpath -m "${SOC_BUILD:-$repo/soc/work/build}")
 name=${SOC_NAME:-llama_accel}
-case "$build/" in
-    "$scratch"/*) ;;
-    *) echo "build.sh: SOC_BUILD=$build is not under $scratch" >&2; exit 2 ;;
-esac
-case "$build/" in
-    "$repo"/*) echo "build.sh: SOC_BUILD=$build is inside the repository" >&2; exit 2 ;;
-esac
 [ -n "${SOC_IP_REPO:-}" ] || { echo "build.sh: set SOC_IP_REPO to the exported HLS IP directory" >&2; exit 2; }
 # Vivado runs inside SOC_BUILD, so a relative path would resolve there: make each one absolute
 # against the caller's directory first (#78: SOC_OVERLAY=soc/overlay landed in SOC_BUILD/soc/overlay).

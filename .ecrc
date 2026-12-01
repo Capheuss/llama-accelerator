@@ -1,6 +1,7 @@
 {
   "Exclude": [
     "^\\.gitmodules$",
+    "^soc/work/",
     "stb_image\\.h",
     "examples/test-cmake/build/",
     "examples/test-cmake/build-subdir/",

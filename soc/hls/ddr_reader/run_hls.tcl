@@ -7,7 +7,7 @@
 #   HLS_CLOCK_NS     clock period, ns                 (default 10; 6.667 for 150 MHz, 5.333 for 187.5 MHz)
 #   DDR_BURST        max_read_burst_length, beats     (default 256)
 #   DDR_OUTSTANDING  num_read_outstanding             (default 16)
-#   HLS_OUT          project directory                (default /misc/scratch/$USER/soc-design/hls-ddr-reader)
+#   HLS_OUT          project directory                (default soc/work/hls-ddr-reader)
 #   HLS_STEPS        any of csim csynth cosim export  (default all four)
 #
 # After synthesis the generated register map is checked against ddr_reader_regs.h, the header the
@@ -24,7 +24,7 @@ set outstanding [env_or DDR_OUTSTANDING 16]
 if {[info exists ::env(HLS_OUT)] && $::env(HLS_OUT) ne ""} {
     set out $::env(HLS_OUT)
 } else {
-    set out /misc/scratch/[env_or USER [exec id -un]]/soc-design/hls-ddr-reader
+    set out [file normalize [file join [file dirname [info script]] ../.. work hls-ddr-reader]]
 }
 set steps [env_or HLS_STEPS "csim csynth cosim export"]
 

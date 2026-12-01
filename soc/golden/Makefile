@@ -6,14 +6,15 @@
 #   make vectors MODEL=<gguf> VECTORS=<dir>   write test vectors (outside the repository)
 #   make check-exact [GGML_BUILD=<dir>]         exact fixed-point golden model (#104): its test, then the
 #                                               arbitrary-precision check (check_exact.py)
-#   make golden-vectors LLAMA_BUILD=<dir> MODELS="<gguf> ..." HARNESS=<dir> GOLDEN_OUT=<dir>
+#   make golden-vectors LLAMA_BUILD=<dir> MODELS="<gguf> ..." HARNESS=<dir> [GOLDEN_OUT=<dir>]
 #                                               #104's vectors and reference tensors from real model runs,
 #                                               checked, plus vectors-manifest.json
-#   make check-engine GOLDEN_OUT=<#104's vectors> MODEL_DIR=<gguf dir>   #81 Part B: the engine golden model's
+#   make check-engine [GOLDEN_OUT=<#104's vectors>] MODEL_DIR=<gguf dir>   #81 Part B: the engine golden model's
 #                                               stages against #104's whole-model reference tensors
-#   make a16-vectors GOLDEN_OUT=<dir> [A16_OUT=<dir>]   #81: A16-activation copies of those vectors (inputs
+#   make a16-vectors [GOLDEN_OUT=<dir>] [A16_OUT=<dir>]   #81: A16-activation copies of those vectors (inputs
 #                                               from the F32 reference tensors), re-checked; A16_OUT
 #                                               defaults to soc/golden/vectors-a16 (git-ignored)
+#   GOLDEN_OUT defaults to soc/golden/vectors (git-ignored), where #104's vectors are downloaded
 GOLDEN_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 REPO_DIR   := $(abspath $(GOLDEN_DIR)/../..)
 
@@ -45,7 +46,8 @@ MODEL      ?=
 LLAMA_BUILD ?=
 MODELS      ?=
 HARNESS     ?=
-GOLDEN_OUT  ?=
+# #104's vectors: downloaded or generated into soc/golden/vectors/ (git-ignored), as soc/golden/README.md says.
+GOLDEN_OUT  ?= $(GOLDEN_DIR)/vectors
 # A16 vectors go next to the golden model by default; *.bin is git-ignored, so they are never committed.
 A16_OUT     ?= $(GOLDEN_DIR)/vectors-a16
 MODEL_DIR   ?=
