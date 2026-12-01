@@ -116,6 +116,38 @@ static void llama_verify_hadamard_graph(
 // (GGML_SOC_ACCEL). It runs the whole model, one job per token, in place of the graph, so it takes a context
 // only if the model is exactly the engine's.
 static const ggml_soc_accel_engine_api * soc_engine;
+
+#ifdef LLAMA_PROF
+// #119: where a single-token engine decode's time goes, by phase of llama_context::decode (wall µs), printed at exit.
+// Only -DLLAMA_PROF=ON builds have it.
+namespace lprof {
+enum { FINISH, BALLOC, SCHED_RESERVE, MEMORY_UPDATE, INIT_BATCH, OUTPUT_RESERVE, PRE_LOOP, APPLY, ENGINE, POST, N };
+static const char * const names[N] = { "finish_prev_job", "checks_balloc_init", "sched_reserve", "memory_update",
+                                       "init_batch_find_slot", "output_reserve", "pre_loop", "apply_cells",
+                                       "engine_start", "post_outputs" };
+struct acc {
+    int64_t scratch[N] = {}, total[N] = {}, n = 0, t = 0;
+    ~acc() {
+        if (n == 0) { return; }
+        int64_t sum = 0;
+        for (int i = 0; i < N; i++) { sum += total[i]; }
+        fprintf(stderr, "lprof: llama_context::decode, single-token engine decodes: %" PRId64 ", per decode:\n", n);
+        for (int i = 0; i < N; i++) {
+            fprintf(stderr, "lprof: %-22s %8.1f us\n", names[i], (double) total[i] / n);
+        }
+        fprintf(stderr, "lprof: %-22s %8.1f us\n", "total", (double) sum / n);
+    }
+};
+static acc A;
+} // namespace lprof
+#define LPROF_START() do { for (auto & s_ : lprof::A.scratch) { s_ = 0; } lprof::A.t = ggml_time_us(); } while (0)
+#define LPROF_MARK(p) do { const int64_t n_ = ggml_time_us(); lprof::A.scratch[lprof::p] += n_ - lprof::A.t; lprof::A.t = n_; } while (0)
+#define LPROF_COMMIT(cond) do { if (cond) { for (int i_ = 0; i_ < lprof::N; i_++) { lprof::A.total[i_] += lprof::A.scratch[i_]; } lprof::A.n++; } } while (0)
+#else
+#define LPROF_START()      ((void) 0)
+#define LPROF_MARK(p)      ((void) 0)
+#define LPROF_COMMIT(cond) ((void) 0)
+#endif
 // #119: the last token of a batch runs asynchronously: llama_decode starts its job and returns, and the job is finished
 // (its logits written) by synchronize(), which every logits getter calls, or by the next decode. A job that fails
 // there fails the next decode.
@@ -2260,6 +2292,7 @@ static bool needs_raw_logits(const llama_ubatch & ubatch, const std::map<llama_s
 }
 
 int llama_context::decode(const llama_batch_ext & batch_inp) {
+    LPROF_START();
     if (soc_engine_on) {
         // #119: the previous token's job, before anything here can move the output buffer it writes
         soc_engine_finish();
@@ -2267,6 +2300,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
             return -3;
         }
     }
+    LPROF_MARK(FINISH);
 
     if (!memory) {
         LLAMA_LOG_DEBUG("%s: cannot decode batches with this context (calling encode() instead)\n", __func__);
@@ -2341,6 +2375,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         LLAMA_LOG_ERROR("%s: failed to initialize batch\n", __func__);
         return -1;
     }
+    LPROF_MARK(BALLOC);
 
     const uint32_t n_tokens_all  = balloc->get_n_tokens();
     const uint32_t n_outputs_all = balloc->get_n_outputs();
@@ -2373,12 +2408,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     output_swaps.clear();
     embd_batch_idxs.clear();
 
+    LPROF_MARK(BALLOC);
     sched_reserve();
+    LPROF_MARK(SCHED_RESERVE);
 
     bool did_optimize = false;
 
     // handle any pending shifts/copies
     memory_update(false);
+    LPROF_MARK(MEMORY_UPDATE);
 
     llama_memory_context_ptr mctx;
 
@@ -2425,11 +2463,13 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         break;
     }
 
+    LPROF_MARK(INIT_BATCH);
     // reserve output buffer
     if (output_reserve(n_outputs_all) < n_outputs_all) {
         LLAMA_LOG_ERROR("%s: could not reserve space for batch with %d outputs\n", __func__, n_outputs_all);
         return -2;
     };
+    LPROF_MARK(OUTPUT_RESERVE);
 
     // start a new sampling transaction for this logical batch
     for (const auto & entry : sampling.samplers) {
@@ -2496,9 +2536,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
 
         // #31: the engine runs these tokens in place of the graph; validate mode runs the graph too, below
         if (soc_engine_on && !soc_engine->validate()) {
-            if (!mctx->apply() || !soc_engine_run(ubatch, logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr, false)) {
+            LPROF_MARK(PRE_LOOP);
+            if (!mctx->apply()) {
+                return -3;
+            }
+            LPROF_MARK(APPLY);
+            if (!soc_engine_run(ubatch, logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr, false)) {
                 return -3; // the context's own KV cache was never filled, so the CPU cannot take over
             }
+            LPROF_MARK(ENGINE);
             n_outputs_prev += n_outputs;
             n_tokens_prev  += ubatch.n_tokens;
             continue;
@@ -2754,6 +2800,8 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     // wait for the computation to finish (automatically done when obtaining the model output)
     //synchronize();
 
+    LPROF_MARK(POST);
+    LPROF_COMMIT(soc_engine_on && n_tokens_all == 1);
     return 0;
 }
 
