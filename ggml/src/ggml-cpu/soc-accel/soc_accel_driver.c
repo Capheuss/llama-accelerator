@@ -59,7 +59,7 @@ static const char * const t_names[T_COUNT] = { "nan_scan", "lookup", "act_pack",
 // the server's other threads (and the benchmark client, on the same CPU in MRD mode) run while the engine works.
 // SOC_ACCEL_POLL=spin|yield overrides the build's default. Only the token job; v2's short GEMV jobs always spin.
 #ifndef SOC_ACCEL_POLL_YIELD_DEFAULT
-#define SOC_ACCEL_POLL_YIELD_DEFAULT 1
+#define SOC_ACCEL_POLL_YIELD_DEFAULT 0
 #endif
 static bool poll_yield = SOC_ACCEL_POLL_YIELD_DEFAULT;
 static uint64_t n_yields;
