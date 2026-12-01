@@ -75,7 +75,8 @@ static const char * const poll_names[] = { "spin", "yield", "pace", "irq" };
 static enum poll_mode poll_mode = SOC_ACCEL_POLL_DEFAULT;
 static uint64_t poll_ns = 5000, poll_ticks;
 static int uio_fd = -1;
-static struct { bool pending; float * out; uint64_t start; } eng_job; // #119: the outstanding token job
+// #119: the outstanding token job; unconverted: the last job finished without an out, its logits still in eng_logits
+static struct { bool pending, unconverted; float * out; uint64_t start; } eng_job;
 static uint64_t n_yields, n_reads, n_irqs;
 static uint64_t t_ticks[T_COUNT], t_calls;
 static bool timing;
@@ -540,6 +541,7 @@ int soc_accel_dev_engine_load(const void * image, uint32_t bytes, uint32_t layer
 int soc_accel_dev_engine_token_start(uint32_t token, uint32_t pos, float * out) {
     if (eng_job.pending && soc_accel_dev_engine_token_finish() != 0) { return -1; }
     if (!eng_image || failed) { return -1; }
+    eng_job.unconverted = false;
     eng_job.start = timing ? counter() : 0;
     job_start(token, pos, eng_image->bus, eng_kv->bus, eng_logits->bus, 1, SOC_V3_FLAG_TOKEN,
               soc_v3_token_timeout_ns(eng_bytes, eng_layers, pos), T_ENG_REGS, T_ENG_POLL, poll_mode);
@@ -558,6 +560,7 @@ int soc_accel_dev_engine_token_finish(void) {
     const uint64_t start = eng_job.start;
     if (job_wait()) { return -1; }
     eng_jobs++;
+    eng_job.unconverted = out == NULL;
     if (out) {
         uint64_t since = timing ? counter() : 0;
         // Drop the clean lines of the logits fetched before or during the job (INTERFACE.md 6.3, 11.8).
@@ -575,6 +578,21 @@ int soc_accel_dev_engine_token_finish(void) {
     if (timing) { t_ticks[T_ENG_TOTAL] += counter() - start; }
     return 0;
 }
+// #119: where the outstanding (or last finished, unconverted) token job's logits go: recorded while it runs, converted
+// from eng_logits at once if it has finished without an out.
+int soc_accel_dev_engine_set_out(float * out) {
+    if (eng_job.pending) { eng_job.out = out; return 0; }
+    if (!eng_job.unconverted || !out) { return 0; }
+    eng_job.unconverted = false;
+    soc_accel_civac(eng_logits->cpu, (uint64_t) eng_vocab * 4u);
+    const int32_t * v = (const int32_t *) (const void *) eng_logits->cpu;
+    uint32_t i = 0;
+#if defined(__aarch64__)
+    for (; i + 4 <= eng_vocab; i += 4) { vst1q_f32(out + i, vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC)); }
+#endif
+    for (; i < eng_vocab; i++) { out[i] = soc_v3_logit_to_f32(v[i]); }
+    return 0;
+}
 #else
 const char * soc_accel_dev_error(void) { return "device backend requires Linux"; }
 int soc_accel_dev_batch(const void * w, size_t s, int64_t r, int64_t n, const void * a, size_t as, float * o, size_t os, uint32_t v) {
@@ -590,5 +608,6 @@ int soc_accel_dev_engine_load(const void * i, uint32_t b, uint32_t l, uint32_t v
 int soc_accel_dev_engine_token(uint32_t t, uint32_t p, float * o) { (void) t; (void) p; (void) o; return -1; }
 int soc_accel_dev_engine_token_start(uint32_t t, uint32_t p, float * o) { (void) t; (void) p; (void) o; return -1; }
 int soc_accel_dev_engine_token_finish(void) { return 0; }
+int soc_accel_dev_engine_set_out(float * o) { (void) o; return 0; }
 bool soc_accel_dev_engine_pending(void) { return false; }
 #endif

@@ -42,6 +42,9 @@ struct ggml_soc_accel_engine_api {
     // On the model backend token_begin runs to completion.
     int  (*token_begin)(int32_t seq, int32_t pos, int32_t token, float * out, const char ** why);
     int  (*finish)(const char ** why);
+    // #119: the logits destination of a token begun with out NULL: recorded while its job runs, or written now from
+    // the engine's last logits if the job has already finished (no other job may have run since).
+    void (*set_out)(float * out);
 };
 
 const struct ggml_soc_accel_engine_api * ggml_soc_accel_get_engine_api(void);

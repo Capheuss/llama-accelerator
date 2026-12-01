@@ -40,6 +40,7 @@ static uint64_t v_tokens, v_bad, v_top;
 static double   v_max_rel;
 
 static int finish(void); // #119: below
+static bool model_unconverted;
 
 static void print_stats(void) {
     (void) finish();
@@ -156,6 +157,7 @@ static int run(uint32_t tok, uint32_t pos, float * out) {
     if (on_device) { return soc_accel_dev_engine_token(tok, pos, out); }
     soc_eng_forward(&model, tables, &kv, tok, pos, logits_x32, NULL);
     for (uint32_t i = 0; out && i < vocab; i++) { out[i] = soc_v3_logit_to_f32(logits_x32[i]); }
+    model_unconverted = out == NULL;
     return 0;
 }
 
@@ -200,6 +202,15 @@ static int token(int32_t seq, int32_t pos, int32_t tok, float * out, const char 
 static int token_begin(int32_t seq, int32_t pos, int32_t tok, float * out, const char ** why) {
     return token_impl(seq, pos, tok, out, why, true);
 }
+// #119: the destination of the token begun with out NULL (token_begin): set while its job runs, or converted now if it
+// has finished. The model backend's run() keeps the last token's X32 logits in logits_x32.
+static void set_out(float * out) {
+    if (on_device) { (void) soc_accel_dev_engine_set_out(out); return; }
+    if (!model_unconverted || !out) { return; }
+    model_unconverted = false;
+    for (uint32_t i = 0; i < vocab; i++) { out[i] = soc_v3_logit_to_f32(logits_x32[i]); }
+}
+
 static int finish_token(const char ** why) {
     if (finish() != 0) { *why = "token job failed"; return -1; }
     return 0;
@@ -291,5 +302,6 @@ static uint32_t history(int32_t seq, const int32_t ** t) {
 
 static const struct ggml_soc_accel_engine_api api = {
     load, validate, token, compare, seq_rm, seq_cp, seq_keep, seq_forget, history, set_history, token_begin, finish_token,
+    set_out,
 };
 const struct ggml_soc_accel_engine_api * ggml_soc_accel_get_engine_api(void) { return &api; }
