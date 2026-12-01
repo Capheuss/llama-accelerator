@@ -37,12 +37,7 @@ target_include_directories(${TARGET} PRIVATE ../mtmd)
 target_include_directories(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(${TARGET} PUBLIC llama-common mtmd ${CMAKE_THREAD_LIBS_INIT})
 
-# Team 2 (ECE382M), #119: per-phase profiler of the token loop and the streamed chunks (server-prof.h), printed
-# at exit. OFF: the grader builds with these defaults, and the graded binary has none of it.
-option(LLAMA_PROF "llama-server: profile the per-token CPU cost (server-prof.h)" OFF)
-if (LLAMA_PROF)
-    target_compile_definitions(${TARGET} PRIVATE LLAMA_PROF)
-endif()
+# #119: -DLLAMA_PROF=ON (the top-level CMakeLists.txt) builds the profiler in server-prof.h.
 
 # llama-server-impl: server logic, reusable by app
 
