@@ -14,7 +14,7 @@
 #      idle time over the benchmark (/proc/stat) are recorded for both 3 and 4.
 #   5. sweep (step "sweep", not in the default steps): the default build's benchmark for every streamed-chunk group
 #      size in SWEEP_GROUPS (default "1 2 4 8 16", LLAMA_ARG_STREAM_GROUP) and token-job poll mode in SWEEP_POLLS (default
-#      "spin yield", SOC_ACCEL_POLL), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
+#      "spin yield"; spin, yield, irq or pace@NS, SOC_ACCEL_POLL and SOC_ACCEL_POLL_NS), #119's A and B; each group's timer in SWEEP_GROUP_MS (default "500",
 #      LLAMA_ARG_STREAM_GROUP_MS, 0 = no timer); SWEEP_REPEAT passes (default 1).
 #   6. profsweep (step "profsweep"): the LLAMA_PROF build, SOC_ACCEL_TIMERS=1 and --verbose, for each "group:poll[:ms]"
 #      in PROF_CONFIGS (default "8:spin 8:yield 32:spin 32:yield 64:spin"; ms default 500).
@@ -162,11 +162,14 @@ fi
 
 has base && LD_LIBRARY_PATH=$here/llama bench "$here/llama/llama-server" base
 has prof && SOC_ACCEL_TIMERS=1 LD_LIBRARY_PATH=$here/llama-prof bench "$here/llama-prof/llama-server" prof --verbose
+# A poll setting is spin, yield, irq or pace@NS (one register read every NS ns); poll_ns gives NS (default 5000).
+poll_ns() { case "$1" in *@*) echo "${1#*@}" ;; *) echo 5000 ;; esac; }
 # profsweep: the LLAMA_PROF build for each "group:poll[:ms]" in PROF_CONFIGS, with SOC_ACCEL_TIMERS and --verbose
 if has profsweep; then
     for c in ${PROF_CONFIGS:-8:spin 8:yield 32:spin 32:yield 64:spin}; do
         IFS=: read -r g poll ms <<< "$c"
-        LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=${ms:-500} SOC_ACCEL_POLL=$poll SOC_ACCEL_TIMERS=1 \
+        LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=${ms:-500} SOC_ACCEL_POLL=${poll%@*} SOC_ACCEL_POLL_NS=$(poll_ns "$poll") \
+            SOC_ACCEL_TIMERS=1 \
             LD_LIBRARY_PATH=$here/llama-prof bench "$here/llama-prof/llama-server" "profsweep-g$g-ms${ms:-500}-$poll" --verbose
     done
 fi
@@ -175,7 +178,7 @@ if has sweep; then
         for poll in ${SWEEP_POLLS:-spin yield}; do
             for g in ${SWEEP_GROUPS:-1 2 4 8 16}; do
                 for ms in ${SWEEP_GROUP_MS:-500}; do
-                    LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=$ms SOC_ACCEL_POLL=$poll \
+                    LLAMA_ARG_STREAM_GROUP=$g LLAMA_ARG_STREAM_GROUP_MS=$ms SOC_ACCEL_POLL=${poll%@*} SOC_ACCEL_POLL_NS=$(poll_ns "$poll") \
                         bench "$here/llama/llama-server" "sweep-g$g-ms$ms-$poll-r$rep"
                 done
             done
