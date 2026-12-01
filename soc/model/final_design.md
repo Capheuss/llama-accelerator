@@ -5,6 +5,11 @@ whole-model engine**, 2 AXI reads in flight, running a Q4_0 model through #31's 
 design**, and its speed and accuracy can be quoted with either model it has run: tiny-lm-8M or accel-lm-5M (both
 below). The area and power are the design's.
 
+**Graded, iteration 8 (#119, #122): 851.48 tok/s, score 31.7**, master `02433362`, the same hardware with #119's host
+side (grouped SSE chunks, an asynchronous token job overlapping the server's work, a paced poll, the norm-weight rescale)
+and gen-L2nm-ow8 (`soc/model/models.md`), [`results/group-2/024333625def.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/024333625def.json).
+The board run of the exact files beforehand gave 855.13 tok/s and 31.7: within 0.4%, the same score.
+
 **Graded (#37): 295.82 tok/s, score 30.3**, iteration 7, master `9e899239` (tag `final-a16q4`), with tiny-lm-8M
 fine-tuned in pure Q4_0 (#112), [`results/group-2/9e89923925ac.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/9e89923925ac.json). It is on the class Pareto front and the fastest passing run of any team;
 our iteration 5 (v2, tiny-lm-8M fine-tuned Q8_0, 32.4 at 61.36 tok/s) is the next point on it. The board run of the
@@ -36,13 +41,14 @@ vector a job; the engine for width 288, FFN 768, 6 heads, up to 6 layers, contex
 | On-board standalone (`accel_test`, MRD) | 1,089 GEMV jobs and 234 tokens bit exact; 3.75 GB/s; 853 us for the fastest token (`logs/board-A16Q4-ro/`) |
 | HAL host tests, validate mode | PR #111: host tests pass; validate 0 bad tokens on the test Q4_0 tiny-lm-8M with this bitstream (`logs/board-A16Q4-ro/`) |
 | Benchmark, MRD (`benchmark.py`) | every model in the table below |
-| Graded run | **295.82 tok/s, 30.3**, passed (`results/group-2/9e89923925ac.json`); the board run of the exact files 296.34, 30.3 (#116) |
+| Graded run | Iteration 8: **851.48 tok/s, 31.7**, passed (`results/group-2/024333625def.json`); the board run of the exact files 855.13, 31.7. Iteration 7: 295.82 tok/s, 30.3 (`results/group-2/9e89923925ac.json`); the board run of the exact files 296.34, 30.3 (#116) |
 
 ## Every model we have run on our designs [M, board, MRD mode]
 
 | Design (bitstream) | Model | Engine, time per token (fastest) | `benchmark.py` decode tok/s | Score | Source |
 | --- | --- | ---: | ---: | ---: | --- |
-| **A16Q4**, 2 reads (`bb17ce77`, the final design) | tiny-lm-8M fine-tuned Q4_0 (`1387254c…`, the submission) | 1.46 ms | **295.82 (graded)**; 296.34 on the board | **30.3** | `results/group-2/9e89923925ac.json`, #116 |
+| **A16Q4**, 2 reads (`bb17ce77`), #119's host side | **gen-L2nm-ow8** Q4_0 (`a3a55531…`, iteration 8) | 650 to 727 us (`accel_test`) | **851.48 (graded)**; 855.13 on the board | **31.7** | `results/group-2/024333625def.json`, `logs/board-A16Q4-cpu119-kv/` |
+| **A16Q4**, 2 reads (`bb17ce77`, the final design) | tiny-lm-8M fine-tuned Q4_0 (`1387254c…`, iteration 7) | 1.46 ms | **295.82 (graded)**; 296.34 on the board | **30.3** | `results/group-2/9e89923925ac.json`, #116 |
 | A16Q4, 2 reads (`bb17ce77`) | tiny-lm-8M fine-tuned Q4_0, an earlier test file (`feffe9cf…`) | 1,461 us | 283.0 | 30.7 | `logs/board-A16Q4-ro/` |
 | A16Q4, 4 / 8 reads | the same | 1,461 / 1,461 us | 289.3 / 288.5 | 30.7 | `logs/board-A16Q4-ro/` |
 | **A16Q4**, 8 reads (`e9299f5c`) | accel-lm-5M QAT Q4_0 | 852 us | **403** (405.3, 403.1, 400.0) | **100.0** | PR #111 |
@@ -58,8 +64,8 @@ Every engine run above is bit exact with the golden engine in every logit and KV
 
 | Metric | Target | A16Q4 | Measurement or estimate | Method | Margin |
 | --- | --- | --- | --- | --- | --- |
-| Decode speed | ≥ 0.5 tok/s | **295.82 tok/s** with tiny-lm-8M Q4_0 (graded); 403 with accel-lm-5M (board) | measurement (graded) | the course autograder, MRD mode | about 590x |
-| Accuracy | > 20.0 | **30.3** with tiny-lm-8M Q4_0 (graded); 100.0 with accel-lm-5M (board) | measurement (graded) | the course benchmark's score | +10.3 |
+| Decode speed | ≥ 0.5 tok/s | **851.48 tok/s** with gen-L2nm-ow8 (graded, iteration 8); 295.82 with tiny-lm-8M Q4_0 (graded, iteration 7) | measurement (graded) | the course autograder, MRD mode | about 1,700x |
+| Accuracy | > 20.0 | **31.7** with gen-L2nm-ow8 (graded, iteration 8); 30.3 with tiny-lm-8M Q4_0 (graded, iteration 7) | measurement (graded) | the course benchmark's score | +11.7 |
 | Accelerator area | ≤ 0.5 mm² | **0.368 mm²** at 28 nm (0.943 mm² at 45 nm) | estimate | Genus on NanGate45 (FreePDK45), CACTI for the memories, 28 nm by ideal scaling (`soc/asic/`) | 26% under |
 | Additional power | < 100 mW | **72.6 mW** at 45 nm (42.2 mW at 28 nm, scaled) | estimate | Genus with the switching activity of real tokens (SAIF, 99.99% of flip-flops) and clock gating; CACTI energies x access counts for the memories | 27% under at 45 nm |
 
