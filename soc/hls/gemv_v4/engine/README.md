@@ -8,7 +8,8 @@ bitstream; A8Q8 adds one A16 -> A8 step in front of its core. The sequencer know
 for addresses, nothing else.
 
 **v4 (#125), A16Q4 only:** the same results, bit for bit, in less time. A weight reader on its own AXI read
-master (`m_axi_gmemw`, HP1) streams every GEMV's weights of the job into a 4,096-beat FIFO ahead of the GEMVs;
+master (`m_axi_gmemw`, HP1) streams every GEMV's weights of the job into a FIFO ahead of the GEMVs (`SOC_GEMV_WQ_DEPTH`, 1,024 beats since
+#128; 4,096 in #125's builds);
 the GEMV results go straight into the next step's per-element work (`engine_sink`: the q/k/v copies, the
 residual adds with RMSNorm's sum of squares, SwiGLU, V's block maxima); every other conversion takes its block
 maxima in the loop that makes the values and rounds its values eight a cycle. `HLS_CFLAGS=-DSOC_GEMV_KV8=1`
@@ -53,6 +54,22 @@ accumulator path. Re-placed from its `soc_bd_wrapper_opt.dcp` with `place_design
 ExtraPostPlacementOpt`, `phys_opt_design -directive AggressiveExplore` and `route_design -directive
 AggressiveExplore`, it meets (WNS +0.025 ns, WHS +0.009 ns). That bitstream is the one measured above; it is
 not in `soc/overlay/`, which takes only `build.tcl`'s own output.
+
+**Weight FIFO depth (#128, 2026-12-01):** the first builds' 4,096-beat FIFO (512 Kbit) is a quarter of the ASIC
+estimate and takes the design over the MRD's 0.5 mm², so the default is 1,024 beats. `build.tcl` from `c58f7a25b`
+(clean tree, `-DSOC_GEMV_KV8=1 -DSOC_GEMV_WQ_DEPTH=N`), each on the board in MRD mode with gen-L2nm-ow8 through
+`v4_board.sh` (512 positions bit exact, validate 0 bad tokens, score 32.9), then three alternating benchmark-only rounds:
+
+| FIFO (beats) | Area, 28 nm (ideal) [M+E] | Engine time per token [M] | At position 82 | `benchmark.py`, mean of 3 [M] | LUTs / BRAM tiles | WNS |
+| ---: | ---: | --- | ---: | ---: | --- | ---: |
+| 4,096 (#125) | 0.589 mm² | 562.8 + 0.397 x pos us | 595.3 us | 1,380.3 (1,374.42, 1,384.16, 1,382.33) | 55,891 / 57.5 | +0.003 ns |
+| 2,048 | 0.516 mm² | 566.8 + 0.397 x pos us | 599.4 us | 1,363.3 (1,377.69, 1,359.34, 1,352.96) | 55,589 / 50.5 | +0.154 ns |
+| **1,024** (submitted) | **0.480 mm²** | **571.6 + 0.393 x pos us** | 603.8 us | **1,366.8** (1,373.56, 1,357.68, 1,369.18) | 56,004 / 47 | +0.083 ns |
+
+Fits: the smallest of each job's three runs (the 4,096 row is #125's run at 12:04, fitted the same way). 1,024 costs
+8.5 us a token, as `soc/model/overlap_model.py` predicted (8.7), about 1% of `benchmark.py`; 2,048 is 4.1 us faster
+than 1,024 in the engine, below the benchmark's run-to-run spread (about ±10 tok/s), and does not fit. The ASIC runs
+are `soc/asic/run_asic.sh v4_A16Q4_kv8_wq<N>`; the submitted design's is `soc/asic/summary_v4_A16Q4_kv8_wq1024.md`.
 
 **An RTL-only bug, found on the board and in co-simulation:** `engine_sink`'s mode parameter was named `sink`,
 the same as the core's dataflow process `sink()`. HLS renamed the port `sink_x` (the log's `RTGEN 206-101`

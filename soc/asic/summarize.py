@@ -36,7 +36,7 @@ MEMORY_28_FROM_32 = (0.77, 0.85)  # (28/32)^2, and a half-node's real gain
 BLOCKS = [
     # groups are IP blocks: the GEMV core, the engine (its logic and its scratchpad), the ROM tables, the AXI interface
     # v4 (#128): the sinks run inside the GEMV's dataflow (run_rows), so they come first
-    (r'engine_sink', 'GEMV sinks (q/k/v, residual and sum of squares, SwiGLU, V maxima)', 'Engine'),
+    (r'engine_sink', 'GEMV sinks (q/k/v, residuals, SwiGLU, V)', 'Engine'),
     (r'run_rows.*(mac_U0|expand_scales_U0|finish_U0)', 'GEMV datapath (MAC, scales, rounding)', 'GEMV core'),
     (r'run_rows', 'GEMV reader, writer and FIFOs', 'GEMV core'),
     (r'weight_reader|wq_U', "Weight reader (v4) and its FIFO's control", 'GEMV core'),

@@ -16,8 +16,9 @@ HP1. Measured on the board in MRD mode (one A53 at 300 MHz) [M]:
 | **v2** ([hls/gemv_v2/](hls/gemv_v2/), #75) | Q8_0 x Q8_0 GEMV, FP32 sums, up to 8 vectors a job | 22,515 LUTs, 239 DSPs | 3.81 GB/s; graded iteration 5 (tiny-lm-8M fine-tuned Q8_0): **61.36 tok/s, score 32.4** |
 | **v3 A16Q4** ([hls/gemv_v3/A16Q4/](hls/gemv_v3/A16Q4/), #81) | Q4_0 x A16 GEMV, exact fixed point, **and the whole model** (one token a job) | 35,889 LUTs, 129 DSPs, 47 BRAM tiles | accel-lm-5M QAT Q4_0: **852 us + 1.0 us x position a token**, about 1,150 tok/s from the engine alone, bit exact |
 | **v3 A16Q8** ([hls/gemv_v3/A16Q8/](hls/gemv_v3/A16Q8/), #81) | Q8_0 x A16 GEMV, exact fixed point, and the whole model | 34,591 LUTs, 143 DSPs, 52.5 BRAM tiles | accel-lm-5M Q8_0: **1,396 us + 1.0 us x position**, about 690 tok/s; tiny-lm-8M fine-tuned Q8_0 (6 layers): 2.39 ms, bit exact |
-| **v4 A16Q4** ([hls/gemv_v4/A16Q4/](hls/gemv_v4/A16Q4/), #125) | v3 A16Q4 with the v4 engine: a weight reader on a second AXI master (HP1) feeding a 4,096-beat FIFO, GEMV results straight into the next step's element work, SwiGLU in the up projection | 54,527 LUTs, 128 DSPs, 57.5 BRAM tiles | gen-L2nm-ow8: **564.7 us + 0.729 us x position a token**, `benchmark.py` **1,331.0 tok/s** (v3: 1,220.73), bit exact |
+| **v4 A16Q4** ([hls/gemv_v4/A16Q4/](hls/gemv_v4/A16Q4/), #125) | v3 A16Q4 with the v4 engine: a weight reader on a second AXI master (HP1) feeding a weight FIFO (4,096 beats here), GEMV results straight into the next step's element work, SwiGLU in the up projection | 54,527 LUTs, 128 DSPs, 57.5 BRAM tiles | gen-L2nm-ow8: **564.7 us + 0.729 us x position a token**, `benchmark.py` **1,331.0 tok/s** (v3: 1,220.73), bit exact |
 | **v4 A16Q4, A8 KV** (the same, `-DSOC_GEMV_KV8=1`, #125) | v4 with the KV cache in A8 (304-byte records, 16 lanes a beat in attention) | 55,891 LUTs, 192 DSPs, 57.5 BRAM tiles | gen-L2nm-ow8: **563.3 us + 0.397 us x position**, `benchmark.py` **1,377.9 tok/s**, score 32.9, bit exact with the golden A8 model |
+| **v4 A16Q4, A8 KV, 1,024-beat FIFO** (the default since #128; **submitted, iteration 9**) | the same with a quarter of the weight FIFO, so the ASIC estimate fits 0.5 mm² | 56,004 LUTs, 192 DSPs, 47 BRAM tiles | gen-L2nm-ow8: **571.6 us + 0.393 us x position**, `benchmark.py` **1,366.8 tok/s** (4,096 beats in the same session: 1,380.3), score 32.9, bit exact |
 
 The v3 designs share the whole-model engine ([hls/gemv_v3/engine/](hls/gemv_v3/engine/)): embedding, every
 layer's RMSNorm, attention with RoPE and the KV cache, SwiGLU and the residuals, and the logits, one job per
@@ -28,21 +29,26 @@ graded speed).
 
 ### The final design's layout (ASIC estimate, #27, #33)
 
-The frozen final design is **A16Q4** (`soc/model/final_design.md`). [asic/](asic/)'s `run_asic.sh` synthesizes its logic
+The submitted design (iteration 9) is **v4 A16Q4 with the A8 KV cache and a 1,024-beat weight FIFO**
+(`soc/model/final_design.md`); iterations 7 and 8 were v3 A16Q4. [asic/](asic/)'s `run_asic.sh` synthesizes a design's logic
 with Genus in NanGate45 (FreePDK45), models its memories with CACTI, measures power over real token jobs, and scales to
 28 nm. The diagram draws the design as a square to scale, each IP block's parts as rectangles of their area, and the
 MRD's 0.5 mm² as a bar and a dashed square on the same scale.
 
 | | Area, 45 nm | **Area, 28 nm (ideal)** | Power, 45 nm (real tokens) | Energy per token, 45 nm | Timing at 250 MHz |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **A16Q4** | 0.943 mm² | **0.368 mm²** | **72.6 mW** | 58.1 uJ | met, +0.27 ns |
+| **v4 A16Q4, A8 KV, 1,024-beat FIFO (submitted)** | 1.230 mm² | **0.480 mm²** | **88.5 mW** (50.9 at 28 nm) | 48.7 uJ | met, +0.52 ns |
+| v3 A16Q4 (iterations 7 and 8; #27's flow, high level only) | 0.943 mm² | 0.368 mm² | 72.6 mW | 58.1 uJ | met, +0.27 ns |
 
-Within the MRD's 0.5 mm² and 100 mW. [M] for the synthesis, the memory models and the power (Genus with the switching
+The submitted design is within the MRD's 0.5 mm² and 100 mW; with #125's 4,096-beat weight FIFO it was 0.589 mm², so
+#128 made the FIFO 1,024 beats (about 1% of `benchmark.py`, measured). The v3 row is the earlier design under the
+earlier flow, for scale only: #128's flow also models v4's RAM-based stream FIFOs and its second AXI master's buffer as
+memories, so the two rows are not an exact comparison. [M] for the synthesis, the memory models and the power (Genus with the switching
 activity of real tokens, clock gating); [E] for the 28 nm scaling (logic x (28/45)², memories from CACTI's 32 nm x
 (28/32)²; power, dynamic x 0.41: about 42 mW). Method in `asic/README.md`. The numbers are the accelerator's logic and
 on-chip memories only: the weights, KV cache and logits live in DDR, which is neither in the area nor, its traffic, in the power.
 
-![A16Q4 area by block, 28 nm](asic/area_breakdown_A16Q4_28nm.png)
+![v4 A16Q4 A8 KV, 1,024-beat FIFO: area by block, 28 nm](asic/area_breakdown_v4_A16Q4_kv8_wq1024_28nm.png)
 
 The same at 45 nm: [asic/area_breakdown_A16Q4_45nm.png](asic/area_breakdown_A16Q4_45nm.png).
 

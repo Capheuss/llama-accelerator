@@ -3,7 +3,8 @@
 **v4 (#125):** v3's A16Q4 core (below) with the v4 engine (`../engine/`): the core takes its weights from the
 engine's weight reader (a FIFO fed by a second AXI master, `m_axi_gmemw`) and hands its results to the
 engine's sink. Same register map and results as v3; `HLS_CFLAGS=-DSOC_GEMV_KV8=1` builds the A8 KV cache.
-Bitstreams `llama_accel_v4_A16Q4` and `llama_accel_v4_A16Q4_kv8`, built with `SOC_MASTER_PORTS="0 1"`
+Bitstreams `llama_accel_v4_A16Q4`, `llama_accel_v4_A16Q4_kv8` (#125, a 4,096-beat weight FIFO) and
+`llama_accel_v4_A16Q4_kv8_wq1024` (#128, 1,024 beats, the default since and the submitted build), built with `SOC_MASTER_PORTS="0 1"`
 (gmem on HP0, gmemw on HP1) and `SOC_DIRECT_HP=1`. v3 stays in `soc/hls/gemv_v3/` as graded.
 Results, timing and the board runs: `../engine/README.md`, "v4 results". On the board with gen-L2nm-ow8
 (MRD, `benchmark.py`, mean of 3): **1,331.0 tok/s** (A16), **1,377.9 tok/s** (A8 KV), against v3's 1,220.73.
@@ -72,7 +73,8 @@ make -C soc/tests/accel check CORE=A16Q4 GEMV=$PWD/soc/hls/gemv_v4/A16Q4 VECTORS
 The vectors come from `make -C soc/golden a16-vectors` (see [soc/golden/README.md](../../../golden/README.md)).
 
 The v4 bitstreams (`llama_accel_v4_A16Q4.*`; with `HLS_CFLAGS=-DSOC_GEMV_KV8=1` and
-`SOC_NAME=llama_accel_v4_A16Q4_kv8`, the A8 KV build, the one in `soc/overlay/`):
+`SOC_NAME=llama_accel_v4_A16Q4_kv8_wq1024`, the A8 KV build that is submitted; the weight FIFO is 1,024 beats by
+default, `-DSOC_GEMV_WQ_DEPTH=4096` rebuilds #125's `llama_accel_v4_A16Q4_kv8`):
 
 ```sh
 S=$PWD/soc/work   # from the repository root

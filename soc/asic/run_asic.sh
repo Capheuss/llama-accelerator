@@ -4,7 +4,9 @@
 #   soc/asic/run_asic.sh A16Q4|A16Q8|v4_A16Q4_kv8|v4_A16Q4_kv8_wq<N> [--fg]
 #
 # A16Q4 and A16Q8 are v3's (soc/hls/gemv_v3/<design>/); v4_A16Q4_kv8 is #125's v4 A16Q4 with the A8 KV cache
-# (soc/hls/gemv_v4/A16Q4/ built with HLS_CFLAGS=-DSOC_GEMV_KV8=1, iteration 9's submitted design; #128).
+# (soc/hls/gemv_v4/A16Q4/ built with HLS_CFLAGS=-DSOC_GEMV_KV8=1; #128), its weight FIFO at the default depth
+# (SOC_GEMV_WQ_DEPTH, 1,024 beats); v4_A16Q4_kv8_wq<N> sets the depth. Iteration 9's submitted design is
+# v4_A16Q4_kv8_wq1024 (the default depth, named for it; soc/asic/summary_v4_A16Q4_kv8_wq1024.md).
 #
 # Runs in the background with a log (logs/asic-<design>-<time>.log; follow it with tail -f), or in the
 # foreground with --fg. Steps, all output under ASIC_OUT (default soc/work/asic-<design>):

@@ -1,12 +1,16 @@
 # soc/asic/
 
-The ASIC estimate of a v3 design (#27): area, timing and power at 45 nm, and at 28 nm by scaling, for the
+The ASIC estimate of a v3 or v4 design (#27, #128): area, timing and power at 45 nm, and at 28 nm by scaling, for the
 MRD's limits (accelerator area at most 0.5 mm², added power under 100 mW). One command per design:
 
 ```sh
 git submodule update --init soc/asic/cacti         # once
 soc/asic/run_asic.sh A16Q4                         # or A16Q8; prints the tail -f line for its log
+soc/asic/run_asic.sh v4_A16Q4_kv8_wq1024           # the submitted v4 design (#128); v4_A16Q4_kv8_wq<N>: an N-beat weight FIFO
 ```
+
+A v4 design reads `soc/work/hls-gemv-v4-<design>`, builds `soc/hls/gemv_v4/A16Q4` with `-DSOC_GEMV_KV8=1` (and
+`-DSOC_GEMV_WQ_DEPTH=N`), and runs 2 tokens of gen-L2nm-ow8 from `soc/work/runs-long/long` for the power.
 
 It reads the design's exported HLS project (`soc/work/hls-gemv-v3-<design>`, or
 `HLS_PROJ`; it runs `soc/hls/gemv_v3/<design>/run_hls.tcl` if there is none), writes everything under
@@ -42,7 +46,31 @@ reads its DRAM keys even for an SRAM, and crashes with a floating-point exceptio
 `run_asic.sh` runs a copy of itself from the run directory (bash reads a script as it runs it), so editing it during a
 run is safe.
 
-## Results (2026-11-20, `summary_A16Q4.md`, `summary_A16Q8.md`)
+## v4 results (#128, 2026-12-01, `summary_v4_A16Q4_kv8_wq1024.md`)
+
+The submitted design (iteration 9): v4 A16Q4, A8 KV cache, a 1,024-beat weight FIFO, 2 AXI reads in flight on each
+master, clock gating (78% of flip-flops), power over 2 tokens of gen-L2nm-ow8 (positions 0 and 1 of the 512-token run).
+
+| Weight FIFO | Area, 45 nm | **Area, 28 nm (ideal)** | 28 nm, a real node's gain | Power, 45 nm | **Power, 28 nm** | Energy per token, 45 / 28 nm | Timing, 4 ns |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1,024 beats (submitted)** | 1.230 mm² | **0.480 mm²** | 0.578 mm² | 88.5 mW | **50.9 mW** | 48.7 / 28.0 uJ | +519 ps |
+| 2,048 beats | 1.322 mm² | 0.516 mm² | 0.618 mm² | 91.3 mW | 53.0 mW | | +519 ps |
+| 4,096 beats (#125's first build) | 1.501 mm² | 0.589 mm² | 0.698 mm² | 97.3 mW | 57.0 mW | | +519 ps |
+
+Only 1,024 beats fits the MRD's 0.5 mm² (ideal scaling, as for v3). By IP block at 28 nm: the engine 52%, the AXI
+interface 19% (both masters' burst buffers), the GEMV core 17% (the weight FIFO 8%), the ROM tables 12%. On the board
+1,024 beats costs 8.5 us a token, about 1% of `benchmark.py` (`soc/hls/gemv_v4/engine/README.md`). The power's
+attention activity is that of positions 0 and 1, so later positions draw somewhat more; it stays far under 100 mW.
+
+What #128 added to the flow for v4: RAM-based stream FIFOs (the weight FIFO, `value_s`, `res_s`) as two-port SRAMs in
+CACTI, their arrays black boxes in Genus (`axi_mem.py`), their power from the SAIF's read and write enables; every AXI
+master's burst buffers (a read-only master, `gmemw`, only its read-data buffer). v3's numbers below are from the
+earlier flow, which built those FIFOs as flip-flops; comparisons between the two are high level only (#128).
+
+Run times on LRC (koopa, 2026-12-01): HLS 4 min; activity 51 min (co-simulation 8, the SAIF 43); CACTI and the ROMs
+alongside; Genus 51 to 58 min; about 1 h 45 min a design (v3 A16Q4: 1 h 16 min).
+
+## v3 results (2026-11-20, `summary_A16Q4.md`, `summary_A16Q8.md`)
 
 2 AXI reads in flight, clock gating, power over 2 real tokens of accel-lm-5M (SAIF: 99.99% of flip-flops annotated):
 
@@ -76,7 +104,7 @@ real job's simulation. HLS's FIFOs and register-partitioned arrays are logic (fl
 | `summarize.py` | the totals, per node, against the MRD; `summary.md`, `summary.json` |
 | `area_breakdown.py` | `summary.json` to the area-by-block diagrams at 45 and 28 nm: the design as a square to scale, every block a rectangle of its area inside it, the MRD limit as a bar and as a dashed square (matplotlib: `requirements.txt`) |
 | `cacti/` | CACTI, a submodule |
-| `summary_<design>.md` | each design's results, copied from its run |
+| `summary_<design>.md` | each design's results, copied from its run (v4: the submitted design's only) |
 | `area_breakdown_<design>_45nm.png`, `_28nm.png` | each design's area-by-block diagrams |
 
 The PNG needs matplotlib. LRC's Pythons have none, so make a venv once:
