@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "bitstream": {
-    "bitstream_path": "soc/overlay/llama_accel_v4_A16Q4_kv8.bit",
-    "bitstream_sha256": "6231b046f6c5520d4f301e084e419afbffa4bdb8d03f1d2f6f25c76662161881",
-    "hwh_path": "soc/overlay/llama_accel_v4_A16Q4_kv8.hwh",
-    "hwh_sha256": "7ee96c5f3463dc301506d4d0493514cf38ec9fb9c35f370a4741a50bd6697a20"
+    "bitstream_path": "soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024.bit",
+    "bitstream_sha256": "fbc931ee4fb3186e3904d995b404e6fa0b8f8f74afa4d2017640ca9c07f53847",
+    "hwh_path": "soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024.hwh",
+    "hwh_sha256": "ddb07f0ae43931ae67de4fdbbe4c54d01c8031d4b98861e157ae504f075e31c7"
   },
   "model": {
     "url": "https://huggingface.co/Tractorman/accel-gen-9M-GGUF/resolve/cd22ef44c9cd395bdc0f2af673420798638c65f7/gen-L2nm-ow8-QAT-Q4_0.gguf",

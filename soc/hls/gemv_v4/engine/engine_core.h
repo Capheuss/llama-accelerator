@@ -25,10 +25,11 @@ typedef ap_uint<128> soc_beat_t;
 #    define SOC_GEMV_KV8 0
 #endif
 
-/* The weight FIFO between the reader and the GEMVs, in 128-bit beats (#125: 4,096 = 64 KB, more than the
- * longest stretch between two GEMVs, so the reader is never the one waiting). */
+/* The weight FIFO between the reader and the GEMVs, in 128-bit beats. #128: 1,024 (16 KB), so the design fits the
+ * MRD's 0.5 mm² as an ASIC (0.480 mm² at 28 nm; 4,096 beats, #125's first build, is 0.589). On the board it costs
+ * 8.5 us a token against 4,096 (571.6 + 0.393 us x position), about 1% of benchmark.py; 2,048 is no faster there. */
 #ifndef SOC_GEMV_WQ_DEPTH
-#    define SOC_GEMV_WQ_DEPTH 4096
+#    define SOC_GEMV_WQ_DEPTH 1024
 #endif
 
 /* Where core_gemv's X32 results go when not to DDR (engine_sink). */

@@ -1,7 +1,7 @@
 # soc/overlay/
 
-The committed hardware builds. **`submission.json` points at `llama_accel_v4_A16Q4_kv8.bit` and `.hwh`** (iteration
-9, #125; its paragraph at the end); the rest is the history of what it pointed at before. Each design commits:
+The committed hardware builds. **`submission.json` points at `llama_accel_v4_A16Q4_kv8_wq1024.bit` and `.hwh`**
+(iteration 9, #125 and #128; its paragraph at the end); the rest is the history of what it pointed at before. Each design commits:
 
 - `<name>.bit`: the bitstream
 - `<name>.hwh`: its hardware handoff (same basename, required by the schema)
@@ -106,4 +106,15 @@ SOC_DIRECT_HP=1`), and the KV cache in A8 (`HW_CAPS 0x00180126`, KV8). Built by 
 job three times; validate 0 bad tokens; `benchmark.py` 1,376.94, 1,383.94 and 1,372.67 tok/s (mean 1,377.9, v3
 1,220.73), score 32.9. A token takes **563.3 us + 0.397 us x position**. The A16 KV build of the same source
 (1,331.0 tok/s) needs a re-placement to meet timing, so it is not committed here (`soc/hls/gemv_v4/engine/README.md`).
-**`submission.json` points at it** (iteration 9, with #119's host side of PR #124 and gen-L2nm-ow8). Rebuild with the command in `soc/hls/gemv_v4/A16Q4/README.md`.
+It was submitted first for iteration 9, then replaced by the 1,024-beat build below. Rebuild with the command in
+`soc/hls/gemv_v4/A16Q4/README.md` and `-DSOC_GEMV_WQ_DEPTH=4096`.
+
+`llama_accel_v4_A16Q4_kv8_wq1024.bit`, `.hwh` and `.build.txt` are the same design with a 1,024-beat weight FIFO
+(#128, `HLS_CFLAGS="-DSOC_GEMV_KV8=1 -DSOC_GEMV_WQ_DEPTH=1024"`, the default depth since), so that its ASIC estimate
+fits the MRD's 0.5 mm² (0.480 mm² at 28 nm, against 0.589 with 4,096 beats). Built by `build.tcl` from `c58f7a25b`
+(clean tree), 250 MHz: WNS +0.083 ns, WHS +0.009 ns; 56,004 LUTs (79.4%), 42,148 registers, 192 DSPs (53.3%), 47
+BRAM tiles (21.8%); bit sha256 `fbc931ee…`. On the board in MRD mode (2026-12-01) with gen-L2nm-ow8 and iteration 9's
+files (`llama-server` cross-built from `3d62b332c`): `accel_test --engine` on positions 0 to 511 bit exact with the
+golden A8 model, validate 0 bad tokens, `benchmark.py` 1,373.56, 1,357.68 and 1,369.18 tok/s (mean 1,366.8; the
+4,096-beat build 1,380.3 in the same session), score 32.9. A token takes **571.6 us + 0.393 us x position**.
+**`submission.json` points at it** (iteration 9, with #119's host side of PR #124 and gen-L2nm-ow8).
