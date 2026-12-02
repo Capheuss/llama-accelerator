@@ -57,7 +57,8 @@ master, clock gating (78% of flip-flops), power over 2 tokens of gen-L2nm-ow8 (p
 | 2,048 beats | 1.322 mm² | 0.516 mm² | 0.618 mm² | 91.3 mW | 53.0 mW | | +519 ps |
 | 4,096 beats (#125's first build) | 1.501 mm² | 0.589 mm² | 0.698 mm² | 97.3 mW | 57.0 mW | | +519 ps |
 
-Only 1,024 beats fits the MRD's 0.5 mm² (ideal scaling, as for v3). By IP block at 28 nm: the engine 52%, the AXI
+Only 1,024 beats fits the MRD's 0.5 mm² (ideal scaling, as for v3). Energy per token at the board's time at the
+benchmark's mean position (603.8 us at position 82): about 30.7 uJ at 28 nm [E] (the table's is the co-simulation's 2 tokens). By IP block at 28 nm: the engine 52%, the AXI
 interface 19% (both masters' burst buffers), the GEMV core 17% (the weight FIFO 8%), the ROM tables 12%. On the board
 1,024 beats costs 8.5 us a token, about 1% of `benchmark.py` (`soc/hls/gemv_v4/engine/README.md`). The power's
 attention activity is that of positions 0 and 1, so later positions draw somewhat more; it stays far under 100 mW.

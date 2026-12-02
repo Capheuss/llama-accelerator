@@ -76,7 +76,7 @@ Iteration 9's design, v4 A16Q4 with the A8 KV cache and a 1,024-beat weight FIFO
 | Decode speed | ≥ 0.5 tok/s | **1,366.8 tok/s** with gen-L2nm-ow8 (board, MRD, mean of 3; iteration 9's grade pending) | measurement (board) | `benchmark.py` in MRD mode | about 2,700x |
 | Accuracy | > 20.0 | **32.9** with gen-L2nm-ow8 (board) | measurement (board) | the course benchmark's score | +12.9 |
 | Accelerator area | ≤ 0.5 mm² | **0.480 mm²** at 28 nm (1.230 mm² at 45 nm); 0.589 mm² with #125's 4,096-beat FIFO | estimate | Genus on NanGate45, CACTI for the memories and RAM-based FIFOs, 28 nm by ideal scaling (`soc/asic/`) | 4% under |
-| Additional power | < 100 mW | **50.9 mW** at 28 nm (88.5 mW at 45 nm) | estimate | Genus with the SAIF of 2 real tokens of gen-L2nm-ow8 and clock gating; CACTI energies x access counts | 49% under at 28 nm |
+| Additional power | < 100 mW | **50.9 mW** at 28 nm (88.5 mW at 45 nm); energy per token about **30.7 uJ** at 28 nm, at the benchmark's mean position (603.8 us on the board) [E] | estimate | Genus with the SAIF of 2 real tokens of gen-L2nm-ow8 and clock gating; CACTI energies x access counts | 49% under at 28 nm |
 
 The area margin is small: with a real node's density gain instead of ideal scaling it is 0.578 mm², and with the
 logic placed at 70% utilization about 0.59 mm² [E]; v3's 0.368 had room for both. The v3 column below is from
