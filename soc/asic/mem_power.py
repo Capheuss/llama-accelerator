@@ -131,6 +131,7 @@ def main():
         tot_dyn += dyn_mw
         tot_leak += e['leak_mw']
         rows.append(dict(instance=e['instance'], module=e['module'], owner=e['owner'], kind=e['kind'],
+                         fifo=e.get('fifo', False), words=e['words'],  # summarize.py's memory_group needs both
                          instances_found=len(cands), reads=reads, writes=writes, read_nj=en[0], write_nj=en[1],
                          dyn_mw=dyn_mw, leak_mw=e['leak_mw']))
     res = dict(saif=saif, simulated_s=t_s, cycles=t_s / (clock_ns * 1e-9), dyn_mw=tot_dyn, leak_mw=tot_leak,

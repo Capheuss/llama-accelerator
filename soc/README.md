@@ -45,12 +45,12 @@ The submitted design is within the MRD's 0.5 mm² and 100 mW; with #125's 4,096-
 earlier flow, for scale only: #128's flow also models v4's RAM-based stream FIFOs and its second AXI master's buffer as
 memories, so the two rows are not an exact comparison. [M] for the synthesis, the memory models and the power (Genus with the switching
 activity of real tokens, clock gating); [E] for the 28 nm scaling (logic x (28/45)², memories from CACTI's 32 nm x
-(28/32)²; power, dynamic x 0.41: about 42 mW). Method in `asic/README.md`. The numbers are the accelerator's logic and
+(28/32)²; power, dynamic x 0.41: 50.9 mW for the submitted design, v3 about 42 mW). Method in `asic/README.md`. The numbers are the accelerator's logic and
 on-chip memories only: the weights, KV cache and logits live in DDR, which is neither in the area nor, its traffic, in the power.
 
 ![v4 A16Q4 A8 KV, 1,024-beat FIFO: area by block, 28 nm](asic/area_breakdown_v4_A16Q4_kv8_wq1024_28nm.png)
 
-The same at 45 nm: [asic/area_breakdown_A16Q4_45nm.png](asic/area_breakdown_A16Q4_45nm.png).
+The same at 45 nm: [asic/area_breakdown_v4_A16Q4_kv8_wq1024_45nm.png](asic/area_breakdown_v4_A16Q4_kv8_wq1024_45nm.png); v3 A16Q4's: [asic/area_breakdown_A16Q4_28nm.png](asic/area_breakdown_A16Q4_28nm.png), [asic/area_breakdown_A16Q4_45nm.png](asic/area_breakdown_A16Q4_45nm.png).
 
 ## Directories
 

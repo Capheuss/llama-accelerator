@@ -13,10 +13,10 @@ NanGate45 logic (Genus) at 4 ns, memories by CACTI (ITRS low-power), ROMs as log
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | AXI burst buffers | AXI interface | 0.1898 | 0.0743 | 0.0820 | 15.4% | 9.67 |
 | Attention | Engine | 0.1628 | 0.0635 | 0.0814 | 13.2% | 24.39 |
-| Engine vectors and staging | Engine | 0.1449 | 0.0565 | 0.0658 | 11.8% | 11.44 |
+| Engine vectors and staging | Engine | 0.1449 | 0.0565 | 0.0658 | 11.8% | 2.80 |
 | Attention buffers | Engine | 0.1268 | 0.0495 | 0.0554 | 10.3% | 2.52 |
 | RoPE sine/cosine ROM | ROM tables | 0.1094 | 0.0427 | 0.0547 | 8.9% | 3.59 |
-| Weight FIFO (v4, 1,024 beats) | GEMV core | 0.1031 | 0.0402 | 0.0444 | 8.4% | |
+| Weight FIFO (v4, 1,024 beats) | GEMV core | 0.1031 | 0.0402 | 0.0444 | 8.4% | 7.54 |
 | Engine control, vectors and residuals | Engine | 0.0728 | 0.0284 | 0.0364 | 5.9% | 4.73 |
 | RMSNorm | Engine | 0.0586 | 0.0229 | 0.0293 | 4.8% | 4.45 |
 | GEMV reader, writer and FIFOs | GEMV core | 0.0458 | 0.0179 | 0.0229 | 3.7% | 4.69 |
@@ -27,7 +27,7 @@ NanGate45 logic (Genus) at 4 ns, memories by CACTI (ITRS low-power), ROMs as log
 | A16 and A8 conversions | Engine | 0.0189 | 0.0074 | 0.0094 | 1.5% | 0.57 |
 | GEMV activation and result buffers | GEMV core | 0.0178 | 0.0069 | 0.0077 | 1.4% | 1.64 |
 | RoPE rotation | Engine | 0.0175 | 0.0068 | 0.0088 | 1.4% | 1.50 |
-| GEMV stream FIFOs | GEMV core | 0.0145 | 0.0057 | 0.0063 | 1.2% | |
+| GEMV stream FIFOs | GEMV core | 0.0145 | 0.0057 | 0.0063 | 1.2% | 1.10 |
 | Attention exp2 ROM | ROM tables | 0.0106 | 0.0041 | 0.0053 | 0.9% | 0.31 |
 | Model header checks | Engine | 0.0094 | 0.0037 | 0.0047 | 0.8% | 0.58 |
 | Weight reader AXI master (v4) | AXI interface | 0.0006 | 0.0003 | 0.0003 | 0.1% | 0.11 |
