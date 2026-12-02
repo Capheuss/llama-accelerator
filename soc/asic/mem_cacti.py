@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""On-chip memory area and power of one v3 design, with CACTI (#27 step 2).
+"""On-chip memory area and power of one design, with CACTI (#27 step 2).
 
   mem_cacti.py <HLS project dir (has soc_gemv/solution1)> <cacti build dir> <out dir> [tech_um ...]
   mem_cacti.py --modules <HLS project dir>      the memory modules' names, for syn.tcl
@@ -7,7 +7,10 @@ With AXI_MEMS=<axi_mem.py's axi_memories.json>, the AXI master's burst buffers a
 
 Writes <out>/memories.json (every instance, per technology) and prints a table.
 
-Every memory instance comes from the HLS reports (words x bits x banks). Each one of at least SMALL_BITS bits
+Every memory instance comes from the HLS reports (words x bits x banks): their memory tables, and (#128) their
+FIFO tables' RAM-based FIFOs (the ones HLS builds in block RAM, soc_gemv_fifo_w<bits>_d<depth>_A, whose array is
+the module soc_gemv_fifo_w<bits>_d<depth>_A_ram; v4's 4,096-beat weight FIFO among them), each a two-port RAM
+(written and read in the same cycle) of depth x bits, its pointers and flags left as logic. Each one of at least SMALL_BITS bits
 is modeled by CACTI as a scratchpad RAM ("ram"): one read-write port, plus one exclusive read port where the
 HLS module has a second address port; ITRS low-power cells and periphery (CELL; itrs-hp leaks about 15x
 more); area-optimized; at the next power-of-two word count and byte width (CACTI needs that), its area then
@@ -37,10 +40,32 @@ DFF_UM2 = float(os.environ.get('DFF_UM2', '4.522'))  # NanGate45 DFF_X1
 ROM_CELL_RATIO = (0.20, 0.35)  # 1T NOR mask-ROM cell (25 to 40 F^2) against a 6T SRAM cell (120 to 150 F^2)
 
 
+def fifo_rams(proj, f, txt, rows):
+    """The RAM-based FIFOs of one report's FIFO table (BRAM_18K > 0), as two-port RAMs."""
+    m = re.search(r'\* FIFO:\s*\n(.*?)\n\s*\n', txt, re.S)
+    if not m:
+        return
+    vdir = os.path.join(proj, 'soc_gemv/solution1/impl/verilog')
+    for line in m.group(1).splitlines():
+        c = [x.strip() for x in line.strip().strip('|').split('|')]
+        if len(c) < 8 or c[0] in ('Name', 'Total') or not c[0] or c[0].startswith('+'):
+            continue
+        try:
+            bram, depth, bits = int(c[1]), int(c[5]), int(c[6])
+        except ValueError:
+            continue
+        module = f'fifo_w{bits}_d{depth}_A_ram'
+        if bram > 0 and os.path.exists(os.path.join(vdir, f'soc_gemv_fifo_w{bits}_d{depth}_A.v')):
+            rows[(c[0], module)] = dict(instance=c[0], module=module, words=depth, bits=bits, banks=1,
+                                        owner=os.path.basename(f)[:-len('_csynth.rpt')], ports=2, kind='RAM', fifo=True)
+
+
 def inventory(proj):
     rows = {}
     for f in glob.glob(os.path.join(proj, 'soc_gemv/solution1/syn/report/*_csynth.rpt')):
-        m = re.search(r'\* Memory:\s*\n(.*?)\n\s*\n\s*\*', open(f).read(), re.S)
+        txt = open(f).read()
+        fifo_rams(proj, f, txt, rows)
+        m = re.search(r'\* Memory:\s*\n(.*?)\n\s*\n\s*\*', txt, re.S)
         if not m:
             continue
         for line in m.group(1).splitlines():

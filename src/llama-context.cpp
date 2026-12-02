@@ -121,9 +121,9 @@ static const ggml_soc_accel_engine_api * soc_engine;
 // #119: where a single-token engine decode's time goes, by phase of llama_context::decode (wall µs), printed at exit.
 // Only -DLLAMA_PROF=ON builds have it.
 namespace lprof {
-enum { FINISH, BALLOC, SCHED_RESERVE, MEMORY_UPDATE, INIT_BATCH, OUTPUT_RESERVE, PRE_LOOP, APPLY, ENGINE, POST, N };
-static const char * const names[N] = { "finish_prev_job", "checks_balloc_init", "sched_reserve", "memory_update",
-                                       "init_batch_find_slot", "output_reserve", "pre_loop", "apply_cells",
+enum { FINISH, EARLY, BALLOC, SCHED_RESERVE, MEMORY_UPDATE, INIT_BATCH, OUTPUT_RESERVE, PRE_LOOP, APPLY, ENGINE, POST, N };
+static const char * const names[N] = { "finish_prev_job", "early_job_start", "checks_balloc_init", "sched_reserve",
+                                       "memory_update", "init_batch_find_slot", "output_reserve", "pre_loop", "apply_cells",
                                        "engine_start", "post_outputs" };
 struct acc {
     int64_t scratch[N] = {}, total[N] = {}, n = 0, t = 0;
@@ -2302,6 +2302,45 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     }
     LPROF_MARK(FINISH);
 
+    // #119: a single generated token starts its engine job now, and llama.cpp's own bookkeeping below (batch checks,
+    // the KV cache's slot search and cells, ~250 us a token on the board) runs while the engine works. The logits'
+    // destination is handed over once the output buffer is reserved (set_out). If this decode then fails, the guard
+    // puts the engine's sequence back as it was (set_history, which also finishes the job and stops trusting the KV
+    // record the job wrote, so it is replayed if needed).
+    struct soc_early_start {
+        bool                 active = false;
+        llama_seq_id         seq    = -1;
+        llama_pos            pos    = -1;
+        llama_token          tok    = LLAMA_TOKEN_NULL;
+        std::vector<int32_t> saved;
+        ~soc_early_start() {
+            if (active) {
+                soc_engine->set_history(seq, saved.data(), (uint32_t) saved.size());
+                soc_engine_pending = false;
+            }
+        }
+    } early;
+    if (soc_engine_on && !soc_engine->validate() && sampling.samplers.empty() && !cparams.embeddings &&
+        batch_inp.tokens.size() == 1) {
+        const auto & t = batch_inp.tokens[0];
+        if (t.id != LLAMA_TOKEN_NULL && !t.has_embd && !t.has_state && t.embd_row < 0 && t.state_row < 0 &&
+            t.seq_ids.size() == 1) {
+            const char * why = nullptr;
+            early.seq = *t.seq_ids.begin();
+            early.pos = t.pos[0];
+            early.tok = t.id;
+            const int32_t * h = nullptr;
+            const uint32_t  n = soc_engine->history(early.seq, &h);
+            early.saved.assign(h, h + (h ? n : 0));
+            if (soc_engine->token_begin(early.seq, early.pos, early.tok, nullptr, &why) == 0) {
+                early.active       = true;
+                soc_engine_pending = true;
+                soc_engine->allow_prefetch(); // #119: a generated token: its successor's job may start when it finishes
+            } // else the usual path below reports why
+        }
+    }
+    LPROF_MARK(EARLY);
+
     if (!memory) {
         LLAMA_LOG_DEBUG("%s: cannot decode batches with this context (calling encode() instead)\n", __func__);
         return encode(batch_inp);
@@ -2541,7 +2580,13 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                 return -3;
             }
             LPROF_MARK(APPLY);
-            if (!soc_engine_run(ubatch, logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr, false)) {
+            if (early.active) {
+                // #119: the token whose job started on entry; it only needs its logits' destination now
+                GGML_ASSERT(ubatch.n_tokens == 1 && ubatch.token && ubatch.token[0] == early.tok && ubatch.pos[0] == early.pos &&
+                            ubatch.n_seq_id[0] == 1 && ubatch.seq_id[0][0] == early.seq);
+                soc_engine->set_out(ubatch.output[0] && logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr);
+                early.active = false;
+            } else if (!soc_engine_run(ubatch, logits.data ? logits.data + n_outputs_prev*n_vocab : nullptr, false)) {
                 return -3; // the context's own KV cache was never filled, so the CPU cannot take over
             }
             LPROF_MARK(ENGINE);
