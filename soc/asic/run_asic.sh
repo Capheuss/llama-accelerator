@@ -1,21 +1,27 @@
 #!/bin/bash
-# The ASIC estimate of one v3 design (#27): area, timing and power at 45 nm, and 28 nm by scaling.
+# The ASIC estimate of one design (#27): area, timing and power at 45 nm, and 28 nm by scaling.
 #
-#   soc/asic/run_asic.sh A16Q4|A16Q8 [--fg]
+#   soc/asic/run_asic.sh A16Q4|A16Q8|v4_A16Q4_kv8|v4_A16Q4_kv8_wq<N> [--fg]
+#
+# A16Q4 and A16Q8 are v3's (soc/hls/gemv_v3/<design>/); v4_A16Q4_kv8 is #125's v4 A16Q4 with the A8 KV cache
+# (soc/hls/gemv_v4/A16Q4/ built with HLS_CFLAGS=-DSOC_GEMV_KV8=1; #128), its weight FIFO at the default depth
+# (SOC_GEMV_WQ_DEPTH, 1,024 beats); v4_A16Q4_kv8_wq<N> sets the depth. Iteration 9's submitted design is
+# v4_A16Q4_kv8_wq1024 (the default depth, named for it; soc/asic/summary_v4_A16Q4_kv8_wq1024.md).
 #
 # Runs in the background with a log (logs/asic-<design>-<time>.log; follow it with tail -f), or in the
 # foreground with --fg. Steps, all output under ASIC_OUT (default soc/work/asic-<design>):
-#   1. the design's HLS project (HLS_PROJ, default soc/work/hls-gemv-v3-<design>): its
-#      exported Verilog and synthesis reports; built with soc/hls/gemv_v3/<design>/run_hls.tcl (csynth, export)
+#   1. the design's HLS project (HLS_PROJ, default soc/work/hls-gemv-v3-<design>, or hls-gemv-v4-<design>): its
+#      exported Verilog and synthesis reports; built with soc/hls/<version>/<core>/run_hls.tcl (csynth, export)
 #      if it is not there
 #   2. NanGate45 (the NanGate Open Cell Library on FreePDK45, typical corner), fetched from OpenROAD-flow-scripts
 #      at a pinned commit and checked by SHA-256 (its license does not let us commit it)
 #   3. CACTI, built from the soc/asic/cacti submodule in a scratch copy (it builds inside its source tree)
 #   4. activity (#33, in the background, ASIC_POWER=1): ASIC_TOKENS (2) whole tokens of ASIC_RUN through the RTL
-#      with ASIC_MODEL (soc/hls/gemv_v3/engine/run_cosim.tcl, from this tree's source: keep it the HLS project's),
+#      with ASIC_MODEL (soc/hls/<version>/engine/run_cosim.tcl, from this tree's source: keep it the HLS project's),
 #      then every signal's switching activity as a SAIF (saif.tcl, on a snapshot elaborated with -debug typical)
 #   5. Genus: each ROM synthesized as logic (rom2case.py, rom.tcl), in the background
-#   6. CACTI on every memory (mem_cacti.py), at 45 and 32 nm, the AXI master's burst buffers included (axi_mem.py)
+#   6. CACTI on every memory (mem_cacti.py), at 45 and 32 nm, the RAM-based stream FIFOs and every AXI master's
+#      burst buffers included (axi_mem.py)
 #   7. Genus: the logic (syn.tcl), memories as black boxes, with clock gating; with the SAIF read onto the
 #      elaborated design, its power over the tokens; then the memories' power (mem_power.py: CACTI's energies x the
 #      SAIF's access counts, and leakage)
@@ -24,10 +30,18 @@
 #      (ASIC_PYTHON, default the venv in soc/work/venv-asic)
 # Environment: GENUS, VITIS_HLS, XSIM, ASIC_CLOCK_NS (4), ASIC_OUT, HLS_PROJ, ASIC_PYTHON, ASIC_PNG (the PNGs'
 # prefix), ASIC_POWER (1; 0 skips the activity and the power), ASIC_MODEL, ASIC_RUN (one of #104's <model>/<prompt> directories),
-# ASIC_TOKENS. The model and run default to accel-lm-5M (QAT Q4_0 for A16Q4, Q8_0 for A16Q8) and HellaSwag.
+# ASIC_TOKENS. The model and run default to accel-lm-5M (QAT Q4_0 for A16Q4, Q8_0 for A16Q8) and HellaSwag; for
+# v4_A16Q4_kv8 to gen-L2nm-ow8 (the model it is submitted with) and soc/work/runs-long/long (#104's three prompts'
+# tokens back to back, as #125's board runs; a run.txt of tokens).
 set -euo pipefail
 design=${1:-}
-case "$design" in A16Q4|A16Q8) ;; *) echo "usage: $0 A16Q4|A16Q8 [--fg]" >&2; exit 2 ;; esac
+case "$design" in
+    A16Q4|A16Q8)  ver=gemv_v3; core=$design; cflags= ;;
+    v4_A16Q4_kv8) ver=gemv_v4; core=A16Q4; cflags=-DSOC_GEMV_KV8=1 ;;
+    v4_A16Q4_kv8_wq[0-9]*)  # the same with a weight FIFO of N beats (SOC_GEMV_WQ_DEPTH; #128's area sweep)
+        ver=gemv_v4; core=A16Q4; cflags="-DSOC_GEMV_KV8=1 -DSOC_GEMV_WQ_DEPTH=${design##*_wq}" ;;
+    *) echo "usage: $0 A16Q4|A16Q8|v4_A16Q4_kv8|v4_A16Q4_kv8_wq<N> [--fg]" >&2; exit 2 ;;
+esac
 here=${ASIC_HERE:-$(cd "$(dirname "$0")" && pwd)}  # soc/asic (set when running from the snapshot below)
 repo=$(cd "$here/../.." && pwd)
 scratch=$repo/soc/work  # every build tree, git-ignored
@@ -35,7 +49,7 @@ GENUS=${GENUS:-/usr/local/packages/cadence_2022/GENUS211/bin/genus}
 VITIS_HLS=${VITIS_HLS:-/usr/local/packages/Xilinx_2022.2/Vitis_HLS/2022.2/bin/vitis_hls}
 CLOCK=${ASIC_CLOCK_NS:-4}
 OUT=${ASIC_OUT:-$scratch/asic-$design}
-HLS_PROJ=${HLS_PROJ:-$scratch/hls-gemv-v3-$design}
+HLS_PROJ=${HLS_PROJ:-$scratch/hls-${ver//_/-}-$design}
 PY=${ASIC_PYTHON:-$scratch/venv-asic/bin/python}
 PNG=${ASIC_PNG:-$here/area_breakdown_$design}
 NG_COMMIT=6c6fc7e21b2d0b5b88b1a52d0a5860ea4d88e9e5
@@ -44,9 +58,13 @@ NG_DIR=$scratch/tools/nangate45
 NG_LIB=NangateOpenCellLibrary_typical.lib
 XSIM=${XSIM:-/usr/local/packages/Xilinx_2022.2/Vivado/2022.2/bin/xsim}
 POWER=${ASIC_POWER:-1}
-case "$design" in A16Q4) m=accel-lm-5M-QAT-Q4_0 ;; A16Q8) m=accel-lm-5M-Q8_0 ;; esac
+case "$design" in A16Q4) m=accel-lm-5M-QAT-Q4_0 ;; A16Q8) m=accel-lm-5M-Q8_0 ;; v4_A16Q4_kv8*) m=gen-L2nm-ow8-QAT-Q4_0 ;; esac
 MODEL=${ASIC_MODEL:-$scratch/models/$m.gguf}
-RUNDIR=${ASIC_RUN:-$repo/soc/golden/vectors/$m/hellaswag}  # #104's vectors (git-ignored)
+if [ "$ver" = gemv_v4 ]; then
+    RUNDIR=${ASIC_RUN:-$scratch/runs-long/long}  # #125's 512-token run (git-ignored)
+else
+    RUNDIR=${ASIC_RUN:-$repo/soc/golden/vectors/$m/hellaswag}  # #104's vectors (git-ignored)
+fi
 TOKENS=${ASIC_TOKENS:-2}
 
 if [ "${2:-}" != --fg ]; then
@@ -62,12 +80,12 @@ fi
 
 step() { echo; echo "== $(date -u +%FT%TZ) $*"; }
 mkdir -p "$OUT"
-step "design $design, clock $CLOCK ns, repo $(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet || echo ' (dirty)'), out $OUT"
+step "design $design ($ver/$core${cflags:+ $cflags}), clock $CLOCK ns, repo $(git -C "$repo" rev-parse --short HEAD)$(git -C "$repo" diff --quiet || echo ' (dirty)'), out $OUT"
 
 step "1. HLS project $HLS_PROJ"
 V=$HLS_PROJ/soc_gemv/solution1/impl/verilog
 if [ ! -f "$V/soc_gemv.v" ]; then
-    HLS_STEPS="csynth export" HLS_OUT=$HLS_PROJ "$VITIS_HLS" -f "$repo/soc/hls/gemv_v3/$design/run_hls.tcl"
+    HLS_STEPS="csynth export" HLS_OUT=$HLS_PROJ HLS_CFLAGS="$cflags" "$VITIS_HLS" -f "$repo/soc/hls/$ver/$core/run_hls.tcl"
 fi
 [ -f "$V/soc_gemv.v" ] || { echo "run_asic: no exported Verilog in $V"; exit 1; }
 echo "$(ls "$V"/*.v | wc -l) Verilog files"
@@ -94,8 +112,8 @@ activity() {
     local C=$OUT/cosim S x
     # forwarded to this log too, each line marked with its step (also in its own file)
     echo "Starting co-simulation: $TOKENS tokens through the RTL ($OUT/cosim.log)..."
-    ENG_DESIGN=$design ENG_MODEL=$MODEL ENG_RUN=$RUNDIR ENG_N=$TOKENS HLS_OUT=$C \
-        "$VITIS_HLS" -f "$repo/soc/hls/gemv_v3/engine/run_cosim.tcl" 2>&1 | tee "$OUT/cosim.log" | sed -u 's/^/[cosim] /' || return 1
+    ENG_DESIGN=$core ENG_MODEL=$MODEL ENG_RUN=$RUNDIR ENG_N=$TOKENS HLS_OUT=$C HLS_CFLAGS="$cflags" \
+        "$VITIS_HLS" -f "$repo/soc/hls/$ver/engine/run_cosim.tcl" 2>&1 | tee "$OUT/cosim.log" | sed -u 's/^/[cosim] /' || return 1
     grep -q 'co-simulation finished: PASS' "$OUT/cosim.log" || { echo "run_asic: the co-simulation did not pass"; return 1; }
     S=$C/engine_cosim/solution1/sim/verilog
     # the co-simulation's own snapshot has no trace information, which a SAIF needs: elaborate another one

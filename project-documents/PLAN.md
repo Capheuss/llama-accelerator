@@ -330,13 +330,15 @@ only summarises them, and where the two disagree the spec wins.
   model: 852 us, about 1,150).
 - **v4 A16Q4 (#125, `soc/hls/gemv_v4/A16Q4/` and `engine/`), measured [M, 2026-12-01]:** v3's A16Q4 core with a
   v4 engine that overlaps the weight stream with the element work: a weight reader on a second AXI master
-  (`m_axi_gmemw`, HP1; the rest on HP0) fills a 4,096-beat FIFO ahead of the GEMVs, and each GEMV's results go
+  (`m_axi_gmemw`, HP1; the rest on HP0) fills a FIFO ahead of the GEMVs (4,096 beats; 1,024 since #128), and each GEMV's results go
   straight into the next step (q/k/v, residual adds with RMSNorm's sum of squares, V's block maxima, SwiGLU).
   `-DSOC_GEMV_KV8=1` builds the KV cache in A8 (`HW_CAPS.KV8`, INTERFACE.md 11.7). With gen-L2nm-ow8 in MRD mode
   (`benchmark.py`, mean of 3): **1,331.0 tok/s** (A16; 54,527 LUTs, 128 DSPs, WNS +0.025 ns after re-placement)
   and **1,377.9 tok/s** (A8 KV; 55,891 LUTs, 192 DSPs, WNS +0.003 ns, `soc/overlay/llama_accel_v4_A16Q4_kv8`),
   against v3's 1,220.73; a token takes 564.7 (A16) or 563.3 (A8 KV) us + 0.729 or 0.397 us x position, bit exact.
-  `submission.json` points at the A8 KV bitstream (iteration 9). Details in `soc/hls/gemv_v4/engine/README.md`.
+  `submission.json` points at the A8 KV build with a 1,024-beat weight FIFO (iteration 9, #128:
+  `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024`, **1,366.8 tok/s**, 571.6 + 0.393 us x position), the depth at which
+  the ASIC estimate fits 0.5 mm² (0.480 mm² at 28 nm, 50.9 mW). Details in `soc/hls/gemv_v4/engine/README.md`.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
   ggml's CPU path it matches within the bound of spec section 8, `2 x (nb + 6) x 2^-24 x S`.

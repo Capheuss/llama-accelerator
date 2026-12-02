@@ -1,0 +1,12 @@
+name:        llama_accel_v4_A16Q4_kv8_wq1024
+built:       2026-12-01T23:09:12Z on koopa.ece.utexas.edu, Vivado 2022.2
+commit:      c58f7a25bea19d6a85be498e325b6232f05d05b9
+ip:          ece382m:soc:soc_gemv:4.0
+ip_repo:     /misc/scratch/crodolph/soc-design-finalproject/soc/work/hls-gemv-v4-A16Q4-kv8-wq1024/soc_gemv/solution1/impl/ip
+hls_clock:   4 ns (clk_period in the IP's component.xml)
+pl_clk0:     requested 250 MHz, actual 250.000000 MHz
+register:    0xA0000000, 64K
+masters:     m_axi_gmem -> S_AXI_HP0_FPD, m_axi_gmemw -> S_AXI_HP1_FPD (direct, no SmartConnect)
+timing:      WNS 0.083253 ns, WHS 0.009367 ns, TPWS 0.000000 ns: met
+bit sha256:  fbc931ee4fb3186e3904d995b404e6fa0b8f8f74afa4d2017640ca9c07f53847
+hwh sha256:  ddb07f0ae43931ae67de4fdbbe4c54d01c8031d4b98861e157ae504f075e31c7

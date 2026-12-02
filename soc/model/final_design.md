@@ -1,9 +1,18 @@
-# The final design: A16Q4 (#36, #34, #37)
+# The final design: v4 A16Q4 (iteration 9), after v3 A16Q4 (#36, #34, #37, #125, #128)
 
-The record #37, #27/#33/#34 and the presentation (#40) work from. The final design is the **v3 A16Q4 core with the
-whole-model engine**, 2 AXI reads in flight, running a Q4_0 model through #31's HAL. **The report discusses this
-design**, and its speed and accuracy can be quoted with any model it has run: gen-L2nm-ow8 (graded, iteration 8),
-tiny-lm-8M (graded, iteration 7) or accel-lm-5M (board), all below. The area and power are the design's.
+**Iteration 9 (submitted 2026-12-01, grade pending; #125, #128):** v4 A16Q4 with the A8 KV cache and a 1,024-beat
+weight FIFO, `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024.bit` (`fbc931ee…`, `.hwh` `ddb07f0a…`), gen-L2nm-ow8 and
+#119's host side (PR #124). On the board in MRD mode with the exact files: `benchmark.py` **1,366.8 tok/s** (mean of
+3), **score 32.9**, a token 571.6 us + 0.393 us x position, bit exact with the golden A8 model at positions 0 to 511.
+Its ASIC estimate: **0.480 mm² and 50.9 mW at 28 nm** (`soc/asic/summary_v4_A16Q4_kv8_wq1024.md`). The MRD table
+below has a column for it. **Iteration 9's build is the one to quote from now on** (`soc/overlay/README.md`, #125,
+#128); the sections after the MRD table describe v3 A16Q4, the design of iterations 7 and 8, and **their area and
+power are v3's, not the submitted build's**.
+
+The record #37, #27/#33/#34 and the presentation (#40) work from. Iterations 7 and 8's design is the **v3 A16Q4 core
+with the whole-model engine**, 2 AXI reads in flight, running a Q4_0 model through #31's HAL; iteration 9's v4 engine
+replaces it (above). Its speed and accuracy can be quoted with any model it has run: gen-L2nm-ow8 (graded, iteration 8),
+tiny-lm-8M (graded, iteration 7) or accel-lm-5M (board), all below. The area and power in the v3 sections are v3's.
 
 **Graded, iteration 8 (#119, #122): 851.48 tok/s, score 31.7**, master `02433362`, the same hardware with #119's host
 side (grouped SSE chunks, an asynchronous token job overlapping the server's work, a paced poll, the norm-weight rescale)
@@ -61,6 +70,21 @@ vector a job; the engine for width 288, FFN 768, 6 heads, up to 6 layers, contex
 Every engine run above is bit exact with the golden engine in every logit and KV record.
 
 ## MRD compliance (#34)
+
+Iteration 9's design, v4 A16Q4 with the A8 KV cache and a 1,024-beat weight FIFO (#128):
+
+| Metric | Target | v4 A16Q4, A8 KV, 1,024-beat FIFO | Measurement or estimate | Method | Margin |
+| --- | --- | --- | --- | --- | --- |
+| Decode speed | ≥ 0.5 tok/s | **1,366.8 tok/s** with gen-L2nm-ow8 (board, MRD, mean of 3; iteration 9's grade pending) | measurement (board) | `benchmark.py` in MRD mode | about 2,700x |
+| Accuracy | > 20.0 | **32.9** with gen-L2nm-ow8 (board) | measurement (board) | the course benchmark's score | +12.9 |
+| Accelerator area | ≤ 0.5 mm² | **0.480 mm²** at 28 nm (1.230 mm² at 45 nm); 0.589 mm² with #125's 4,096-beat FIFO | estimate | Genus on NanGate45, CACTI for the memories and RAM-based FIFOs, 28 nm by ideal scaling (`soc/asic/`) | 4% under |
+| Additional power | < 100 mW | **50.9 mW** at 28 nm (88.5 mW at 45 nm); energy per token about **30.7 uJ** at 28 nm, at the benchmark's mean position (603.8 us on the board) [E] | estimate | Genus with the SAIF of 2 real tokens of gen-L2nm-ow8 and clock gating; CACTI energies x access counts | 49% under at 28 nm |
+
+The area margin is small: with a real node's density gain instead of ideal scaling it is 0.578 mm², and with the
+logic placed at 70% utilization about 0.59 mm² [E]; v3's 0.368 had room for both. The v3 column below is from
+#27's earlier flow and is a high-level comparison only (#128).
+
+Iterations 7 and 8's design, v3 A16Q4:
 
 | Metric | Target | A16Q4 | Measurement or estimate | Method | Margin |
 | --- | --- | --- | --- | --- | --- |
