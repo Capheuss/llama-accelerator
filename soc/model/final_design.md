@@ -9,10 +9,10 @@ below has a column for it. **Iteration 9's build is the one to quote from now on
 #128); the sections after the MRD table describe v3 A16Q4, the design of iterations 7 and 8, and **their area and
 power are v3's, not the submitted build's**.
 
-**Iteration 10 (#125, PR #132), not yet graded:** iteration 9's bitstream, module and model, with the HAL finding the
+**Iteration 10 (#125, PR #132), graded 32.9 at 1,362.00 tok/s**, master `94ba05a3`, [`results/group-2/94ba05a31fa8.json`](https://github.com/ECE382M-20/results/blob/main/results/group-2/94ba05a31fa8.json): iteration 9's bitstream, module and model, with the HAL finding the
 greedy token while it converts the engine's logits to F32, instead of scanning them again before it starts the
 prefetched job for the next token. On the board in MRD mode (2026-12-07), 5 pairs alternating it on and off: `benchmark.py`
-mean 1,406.9 against 1,337.4 tok/s (+5.2%), median +7.4%, score 32.9, validate 0 bad tokens [M]. The hardware is
+mean 1,406.9 against 1,337.4 tok/s (+5.2%), median +7.4%, score 32.9, validate 0 bad tokens [M]. The grade is 0.5% below iteration 9's and inside the fused runs' board range (1,307 to 1,456), so the gain was not seen in one graded run [M]. The hardware is
 unchanged, so the area and power below are iteration 9's.
 
 The record #37, #27/#33/#34 and the presentation (#40) work from. Iterations 7 and 8's design is the **v3 A16Q4 core
