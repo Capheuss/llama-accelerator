@@ -118,4 +118,5 @@ files (`llama-server` cross-built from `3d62b332c`): `accel_test --engine` on po
 golden A8 model, validate 0 bad tokens, `benchmark.py` 1,373.56, 1,357.68 and 1,369.18 tok/s (mean 1,366.8; the
 4,096-beat build 1,380.3 in the same session), score 32.9. A token takes **571.6 us + 0.393 us x position**.
 **`submission.json` points at it** (iteration 9, with #119's host side of PR #124 and gen-L2nm-ow8): **graded 32.9 at
-1,368.44 tok/s** (master `b0650782`).
+1,368.44 tok/s** (master `b0650782`). Iteration 10 submits the same files with PR #132's HAL, which finds the greedy
+token while it converts the logits (board, MRD: 1,406.9 against 1,337.4 tok/s with it off, mean of 5 pairs, score 32.9).
