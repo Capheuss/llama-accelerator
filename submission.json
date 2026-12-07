@@ -7,8 +7,8 @@
     "hwh_sha256": "ddb07f0ae43931ae67de4fdbbe4c54d01c8031d4b98861e157ae504f075e31c7"
   },
   "model": {
-    "url": "https://huggingface.co/Tractorman/accel-gen-9M-GGUF/resolve/cd22ef44c9cd395bdc0f2af673420798638c65f7/gen-L2nm-ow8-QAT-Q4_0.gguf",
-    "sha256": "a3a555312ebc5ba47606de2c8b71393b6687ee53a583313fed97565b08f955fd"
+    "url": "https://huggingface.co/Tractorman/accel-gen-9M-GGUF/resolve/6fa638c6ad720f56219436295f33f702f46eb61f/gen-L1nm-ow8-QAT-Q4_0.gguf",
+    "sha256": "05b4f846e8c813c7f0c8f97a8943c75576ef31af4efd2eb599190c10afea0ffd"
   },
   "kernel": {
     "module_path": "soc/driver/soc_accel.ko",
