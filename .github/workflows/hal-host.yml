@@ -1,14 +1,14 @@
 name: HAL host tests
 
 # Builds the SoC accelerator HAL (model backend) on x86 and runs its host tests (#13).
-# Only for changes that can affect it, so most PRs spend no Actions minutes.
+# Only for changes that can affect it, so most PRs spend no Actions minutes. PRs into master come
+# from dev, where it already ran, so it runs on PRs to dev only.
 
 on:
   workflow_dispatch:
   pull_request:
     branches:
       - dev
-      - master
     paths:
       - 'ggml/**'
       - 'soc/golden/**'
