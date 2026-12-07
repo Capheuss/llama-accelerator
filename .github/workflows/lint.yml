@@ -1,7 +1,8 @@
 name: Lint
 
 # Runs the same script contributors run before each commit (scripts/lint.sh).
-# Pull requests into master are releases, so they get two more checks.
+# Pull requests into master are releases from dev, which lint already checked, so they get the
+# release checks instead.
 
 on:
   workflow_dispatch:
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   lint:
     name: lint
-    if: github.repository == 'Capheuss/llama-accelerator'
+    if: github.repository == 'Capheuss/llama-accelerator' && github.base_ref != 'master'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -64,7 +64,8 @@ int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out);
 // #119: the same job in two halves. _start returns while the engine runs (finishing any job still outstanding
 // first); _finish waits for it and converts the logits into the out given to _start (0 if none is outstanding).
 int soc_accel_dev_engine_token_start(uint32_t token, uint32_t pos, float * out);
-int soc_accel_dev_engine_token_finish(void);
+// If requested, return the first maximum of the converted logits, or -1 when no logits were converted.
+int soc_accel_dev_engine_token_finish(int32_t * greedy);
 // #119: the outstanding (or last finished, not yet converted) job's logits go to out; see soc_accel_driver.c.
 int soc_accel_dev_engine_set_out(float * out);
 bool soc_accel_dev_engine_pending(void);

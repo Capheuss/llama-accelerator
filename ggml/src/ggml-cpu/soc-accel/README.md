@@ -30,6 +30,8 @@ On a core with the engine, a `llama_context` whose model is exactly the engine's
 
 `SOC_ACCEL_BACKEND=model` runs the same path with the golden `soc_eng_forward` on the same image, so the engine runs on LRC before any board time. The design comes from the model's format. `SOC_ACCEL=validate` also runs the graph and compares each output token's logits. A token counts as bad when the relative RMS between the two exceeds 0.1: against exact, ggml's logits are off by 2.8e-2 to 2.9e-2 and the engine's by 1.7e-4, and broken engines start at 0.19 (`soc/hls/gemv_v3/engine/README.md`). The engine's logits are the ones used. Each bad token gets one line with its sequence, position, relative RMS, the CPU logits' RMS, the largest difference, and each side's top token with its margin. Top-1 disagreements are counted separately: the engine is the more exact side, so they are near-ties that the CPU's error flips. `SOC_ACCEL_TIMERS=1` adds the token job's rows (register writes, poll, logit `DC CIVAC`, conversion, total), as means per token job. At exit the HAL prints the token jobs, replays and replayed tokens, and in validate mode the validated and bad tokens.
 
+`SOC_ACCEL_FUSED_ARGMAX=0` restores a separate greedy scan for device prefetch. By default the HAL finds the greedy token while converting the logits, with the first index winning ties between equal F32 values.
+
 ## Host verification
 
 Build `test-soc-accel`, `test-soc-driver`, `test-soc-driver-init`, `llama-cli` and `llama-server` with `GGML_SOC_ACCEL=ON`. Set `GGML_LLAMAFILE=OFF` and `GGML_CPU_TILED_MM=0` when testing the HAL on x86, so optimized host kernels do not bypass it.
