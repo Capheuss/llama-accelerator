@@ -14,6 +14,7 @@ static int calls;
 static int complete;
 static int emulate;
 static int preempt; /* the job finishes while the poller is descheduled past its deadline */
+static const int32_t * token_logits;
 static void * address(uint32_t bus) {
     for (unsigned i = 0; i < n_buffers; i++) {
         if (bus >= buffers[i].bus && (uint64_t) bus < (uint64_t) buffers[i].bus + buffers[i].size) {
@@ -40,7 +41,7 @@ static int fake_clock(clockid_t id, struct timespec * ts) {
     if (complete && calls > 1) {
         if (emulate && rd(SOC_ACCEL_AP_CTRL) == SOC_ACCEL_AP_START && rd(SOC_ACCEL_FLAGS) == SOC_V3_FLAG_TOKEN) {
             int32_t * v = address(rd(SOC_ACCEL_RES_ADDR));
-            for (uint32_t i = 0; i < SOC_V3_VOCAB; i++) { v[i] = fake_logit(i); }
+            for (uint32_t i = 0; i < eng_vocab; i++) { v[i] = token_logits ? token_logits[i] : fake_logit(i); }
         } else if (emulate && rd(SOC_ACCEL_AP_CTRL) == SOC_ACCEL_AP_START) {
             soc_gemv_hw_job(rd(SOC_ACCEL_ROWS), rd(SOC_ACCEL_COLS), rd(SOC_ACCEL_VECS), address(rd(SOC_ACCEL_W_ADDR)),
                             address(rd(SOC_ACCEL_ACT_ADDR)), address(rd(SOC_ACCEL_RES_ADDR)));
@@ -232,9 +233,26 @@ int main(int argc, char ** argv) {
     logits[0] = -1;
     calls = 0;
     assert(soc_accel_dev_engine_token(18, 6, NULL) == 0 && eng_jobs == 2 && logits[0] == -1); /* no output: no conversion */
+
+    int32_t greedy;
+    int32_t cases[] = { INT32_MIN, -12, 17825792, 12, 17825793, 20, -55, -7, 17825793 };
+    eng_vocab = sizeof(cases) / sizeof(cases[0]);
+    token_logits = cases;
+    for (int pass = 0; pass < 2; pass++) {
+        calls = 0;
+        assert(soc_accel_dev_engine_token_start(19, 7, logits) == 0);
+        assert(soc_accel_dev_engine_token_finish(&greedy) == 0);
+        assert(greedy == (pass == 0 ? 2 : 8));
+        for (uint32_t i = 0; i < eng_vocab; i++) {
+            const float want = soc_v3_logit_to_f32(cases[i]);
+            assert(memcmp(&logits[i], &want, sizeof(want)) == 0);
+        }
+        cases[8] = INT32_MAX;
+    }
+    assert(soc_accel_dev_engine_token_finish(&greedy) == 0 && greedy == -1);
     memory[SOC_ACCEL_AP_RETURN / 4] = SOC_ACCEL_ERR_MODEL;
     calls = 0;
-    assert(soc_accel_dev_engine_token(1, 0, logits) == -1 && failed && eng_jobs == 2);
+    assert(soc_accel_dev_engine_token(1, 0, logits) == -1 && failed && eng_jobs == 4);
     assert(soc_accel_dev_engine_token(1, 0, logits) == -1); /* the device stays disabled */
     for (unsigned i = 0; i < 3; i++) { free(buffers[i].cpu); }
     puts("driver polling: success, hardware error, timeout, finished while descheduled PASS");

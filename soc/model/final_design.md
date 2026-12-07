@@ -9,6 +9,12 @@ below has a column for it. **Iteration 9's build is the one to quote from now on
 #128); the sections after the MRD table describe v3 A16Q4, the design of iterations 7 and 8, and **their area and
 power are v3's, not the submitted build's**.
 
+**Iteration 10 (#125, PR #132), not yet graded:** iteration 9's bitstream, module and model, with the HAL finding the
+greedy token while it converts the engine's logits to F32, instead of scanning them again before it starts the
+prefetched job for the next token. On the board in MRD mode (2026-12-07), 5 pairs alternating it on and off: `benchmark.py`
+mean 1,406.9 against 1,337.4 tok/s (+5.2%), median +7.4%, score 32.9, validate 0 bad tokens [M]. The hardware is
+unchanged, so the area and power below are iteration 9's.
+
 The record #37, #27/#33/#34 and the presentation (#40) work from. Iterations 7 and 8's design is the **v3 A16Q4 core
 with the whole-model engine**, 2 AXI reads in flight, running a Q4_0 model through #31's HAL; iteration 9's v4 engine
 replaces it (above). Its speed and accuracy can be quoted with any model it has run: gen-L2nm-ow8 (graded, iteration 8),
