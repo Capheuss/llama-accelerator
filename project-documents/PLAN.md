@@ -337,7 +337,7 @@ only summarises them, and where the two disagree the spec wins.
   and **1,377.9 tok/s** (A8 KV; 55,891 LUTs, 192 DSPs, WNS +0.003 ns, `soc/overlay/llama_accel_v4_A16Q4_kv8`),
   against v3's 1,220.73; a token takes 564.7 (A16) or 563.3 (A8 KV) us + 0.729 or 0.397 us x position, bit exact.
   `submission.json` points at the A8 KV build with a 1,024-beat weight FIFO (iteration 9, #128:
-  `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024`, **graded 1,368.44 tok/s, score 32.9**, 571.6 + 0.393 us x position; iteration 10 keeps it with PR #132's HAL, graded 1,362.00 tok/s, score 32.9, and re-graded unchanged as iteration 11 at 1,455.21 tok/s), the depth at which
+  `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024`, **graded 1,368.44 tok/s, score 32.9**, 571.6 + 0.393 us x position; iteration 10 keeps it with PR #132's HAL, graded 1,362.00 tok/s, score 32.9, and re-graded unchanged as iteration 11 at 1,455.21 tok/s; iteration 12 runs the one-layer gen-L1nm-ow8 on it, graded 1,832.10 tok/s, score 23.0), the depth at which
   the ASIC estimate fits 0.5 mm² (0.480 mm² at 28 nm, 50.9 mW). Details in `soc/hls/gemv_v4/engine/README.md`.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
