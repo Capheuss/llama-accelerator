@@ -29,7 +29,7 @@ graded speed).
 
 ### The final design's layout (ASIC estimate, #27, #33)
 
-The submitted design (iteration 9, and iteration 10 with PR #132's HAL) is **v4 A16Q4 with the A8 KV cache and a 1,024-beat weight FIFO**
+The submitted design (iteration 9, and iterations 10 and 11 with PR #132's HAL; iteration 11 graded 32.9 at 1,455.21 tok/s) is **v4 A16Q4 with the A8 KV cache and a 1,024-beat weight FIFO**
 (`soc/model/final_design.md`); iterations 7 and 8 were v3 A16Q4. [asic/](asic/)'s `run_asic.sh` synthesizes a design's logic
 with Genus in NanGate45 (FreePDK45), models its memories with CACTI, measures power over real token jobs, and scales to
 28 nm. The diagram draws the design as a square to scale, each IP block's parts as rectangles of their area, and the
