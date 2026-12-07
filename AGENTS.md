@@ -21,13 +21,14 @@ There are two long-lived branches:
   repository (`ECE382M-20/ece382m-20-fa26-project-group-2`).
 
 GitHub enforces most of these rules with repository rulesets (Settings -> Rules -> Rulesets),
-with no bypass for anyone, admins included:
+with no bypass on `master` for anyone, admins included. On `dev`, repository admins may bypass
+them when merging a pull request:
 
 - `dev` and `master`: no direct pushes, force pushes or deletion. Changes arrive by PR only.
 - `dev`: the `lint` check must pass and the branch must be up to date with `dev`. A PR that
   touches a shared path needs approval from another teammate, through [CODEOWNERS](CODEOWNERS).
-- `master`: one approval from another teammate, re-approved after any new push. The `lint` and
-  `release checks` checks must pass. Merge commits only, so `master` keeps the `dev` history.
+- `master`: one approval from another teammate, re-approved after any new push. The `release checks`
+  check must pass (`lint` already passed on `dev`). Merge commits only, so `master` keeps the `dev` history.
 
 The rest (scoped PRs, issue references, verification, team agreement before a submission) is
 up to the team. Follow all of it exactly.
@@ -121,8 +122,9 @@ For everyone:
 - Do not silence a check to get a commit through. If a rule is wrong for a file, change the
   configuration in its own reviewed PR and say why.
 - The `Lint` workflow (`.github/workflows/lint.yml`) runs on every PR to `dev` and `master`.
-  Its `lint` job is a required check, so GitHub blocks the merge until it is green. The
-  `release checks` job is also required on PRs into `master`. Renaming either job breaks the
+  Its `lint` job runs on PRs to `dev` and is a required check there, so GitHub blocks the merge
+  until it is green. PRs into `master` come from `dev`, which lint already checked, so they run
+  only the required `release checks` job. Renaming either job breaks the
   rulesets: update them in the same PR.
 - After a formatter or lint fix, re-run tests if code changed. Comment or whitespace-only fixes
   do not need a re-run.
