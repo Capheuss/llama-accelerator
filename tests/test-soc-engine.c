@@ -6,6 +6,7 @@
 
 static struct { uint32_t tok, pos; bool out; } calls[64];
 static int n_calls;
+static int32_t stub_greedy = -1;
 enum ggml_soc_accel_mode ggml_soc_accel_get_mode(void) { return GGML_SOC_ACCEL_VALIDATE; }
 bool ggml_soc_accel_on_device(void) { return true; }
 bool ggml_soc_accel_on_model(void) { return false; }
@@ -17,6 +18,17 @@ int soc_accel_dev_engine_token(uint32_t tok, uint32_t pos, float * out) {
     calls[n_calls].tok = tok, calls[n_calls].pos = pos, calls[n_calls].out = out != NULL;
     n_calls++;
     if (out) { out[0] = (float) tok; }
+    return 0;
+}
+int soc_accel_dev_engine_token_start(uint32_t tok, uint32_t pos, float * out) {
+    return soc_accel_dev_engine_token(tok, pos, out);
+}
+int soc_accel_dev_engine_token_finish(int32_t * greedy) {
+    if (greedy) { *greedy = stub_greedy; }
+    return 0;
+}
+int soc_accel_dev_engine_set_out(float * out) {
+    if (out) { out[0] = (float) calls[n_calls - 1].tok; }
     return 0;
 }
 
@@ -89,6 +101,17 @@ int main(void) {
     assert(v_tokens == 2 && v_bad == 1 && v_top == 1 && last_seq == 2 && last_pos == 0);
     compare(d, b, 4);
     assert(v_bad == 2);
+    float logits[256] = { 0 };
+    const char * why = NULL;
+    n_calls = 0;
+    fused_argmax = true;
+    stub_greedy = 7;
+    assert(token_begin(2, 1, 'B', logits, &why) == 0);
+    allow_prefetch();
+    assert(finish_token(&why) == 0);
+    assert(n_calls == 2 && calls[1].pos == 2 && calls[1].tok == 7 && !calls[1].out);
+    assert(logits[0] == (float) 'B' && spec.active);
+    free(hist);
     puts("engine bookkeeping: shared prefix kept, replay, rewind, unknown prefix refused, seq_rm/cp/keep/forget, restore, owner, validate PASS");
     return 0;
 }

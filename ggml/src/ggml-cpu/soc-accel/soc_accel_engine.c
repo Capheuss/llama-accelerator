@@ -49,7 +49,7 @@ static uint64_t n_tokens, n_replays, n_replayed;
 // new prompt starts it over (token()).
 #define PF_MISS_LIMIT 4
 #define PF_REPROBE    64
-static bool     prefetch_on = true, prefetch_armed;
+static bool     prefetch_on = true, prefetch_armed, fused_argmax;
 static uint32_t pf_miss_run, pf_skipped;
 static uint64_t n_prefetch_backoff;
 static float *  cur_out; // the outstanding job's logits destination (NULL: not known yet)
@@ -60,15 +60,16 @@ static int32_t  last_seq, last_pos; // the token compare() is called for
 static uint64_t v_tokens, v_bad, v_top;
 static double   v_max_rel;
 
-static int finish(void); // #119: below
+static int finish(int32_t * greedy);
 static bool model_unconverted;
 
 static void print_stats(void) {
-    (void) finish();
+    (void) finish(NULL);
     fprintf(stderr, "soc_accel: engine backend=%s design=%u token_jobs=%" PRIu64 " replays=%" PRIu64 " replayed_tokens=%" PRIu64
-            " norm_rescaled=%u prefetch=%s prefetched=%" PRIu64 " hits=%" PRIu64 " misses=%" PRIu64 " backed_off=%" PRIu64 "\n",
+            " norm_rescaled=%u prefetch=%s prefetched=%" PRIu64 " hits=%" PRIu64 " misses=%" PRIu64 " backed_off=%" PRIu64
+            " fused_argmax=%s\n",
             on_device ? "device" : "model", design, n_tokens, n_replays, n_replayed, n_norm_rescaled, prefetch_on ? "on" : "off",
-            n_prefetch, n_prefetch_hit, n_prefetch_miss, n_prefetch_backoff);
+            n_prefetch, n_prefetch_hit, n_prefetch_miss, n_prefetch_backoff, fused_argmax ? "on" : "off");
     if (ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_VALIDATE) {
         fprintf(stderr, "soc_accel: engine validated_tokens=%" PRIu64 " bad_tokens=%" PRIu64 " top1_differs=%" PRIu64 " max_rel_rms=%.3g\n",
                 v_tokens, v_bad, v_top, v_max_rel);
@@ -112,6 +113,8 @@ static int load(const void * mem, const struct ggml_soc_accel_engine_tensor * t,
     const char * pf = getenv("SOC_ACCEL_PREFETCH");
     on_device = ggml_soc_accel_on_device();
     prefetch_on = pf && *pf ? strcmp(pf, "0") != 0 : on_device;
+    const char * fused = getenv("SOC_ACCEL_FUSED_ARGMAX");
+    fused_argmax = on_device && (!fused || strcmp(fused, "0") != 0);
     // #125: SOC_ACCEL_KV_BITS=8 runs the model backend's golden engine with an A8 KV cache (the v4 engine's, HW_CAPS
     // KV8); the device's engine has its own KV records, and the HAL never reads them (INTERFACE.md 11.7)
     const char * kvb = getenv("SOC_ACCEL_KV_BITS");
@@ -188,8 +191,8 @@ static bool validate(void) { return ggml_soc_accel_get_mode() == GGML_SOC_ACCEL_
 // #119: the device's token job is asynchronous: run_async starts it and returns; finish() waits for it. Every entry
 // point below that reads or changes the engine's state finishes an outstanding job first.
 // Finishes the outstanding job; a prefetched one is dropped.
-static int finish(void) {
-    const int rc = on_device ? soc_accel_dev_engine_token_finish() : 0;
+static int finish(int32_t * greedy) {
+    const int rc = on_device ? soc_accel_dev_engine_token_finish(greedy) : 0;
     if (spec.active) {
         spec.active = false;
         n_prefetch_miss++;
@@ -270,7 +273,7 @@ static int token_impl(int32_t seq, int32_t pos, int32_t tok, float * out, const 
         last_seq = seq, last_pos = pos;
         return 0;
     }
-    if (finish() != 0) { *why = "token job failed"; return -1; }
+    if (finish(NULL) != 0) { *why = "token job failed"; return -1; }
     if (seq < 0 || seq >= ENG_MAX_SEQ || pos < 0 || pos >= (int32_t) SOC_V3_CTX || tok < 0 || (uint32_t) tok >= vocab) {
         *why = "sequence, position (512 at most) or token outside the engine";
         return -1;
@@ -322,13 +325,14 @@ static void set_out(float * out) {
 }
 
 static int finish_token(const char ** why) {
-    const bool armed = prefetch_armed;
     float * const out = cur_out;
-    if (finish() != 0) { *why = "token job failed"; return -1; }
+    const bool prefetch = prefetch_armed && prefetch_on && out && last_pos + 1 < (int32_t) SOC_V3_CTX &&
+                          held_seq == last_seq && held_n == (uint32_t) last_pos + 1 && prefetch_backoff_allows();
+    int32_t next = -1;
+    if (finish(prefetch && fused_argmax ? &next : NULL) != 0) { *why = "token job failed"; return -1; }
     // #119: the next token's job, while the server samples this one
-    if (armed && prefetch_on && out && last_pos + 1 < (int32_t) SOC_V3_CTX && held_seq == last_seq &&
-        held_n == (uint32_t) last_pos + 1 && prefetch_backoff_allows()) {
-        const int32_t next = argmax_first(out, vocab);
+    if (prefetch) {
+        if (next < 0) { next = argmax_first(out, vocab); }
         int rc;
         if (on_device) {
             rc = soc_accel_dev_engine_token_start((uint32_t) next, (uint32_t) last_pos + 1, NULL);
@@ -383,7 +387,7 @@ static void truncate_seq(int32_t s, uint32_t n) {
 
 static void seq_rm(const void * mem, int32_t seq, int32_t p0, int32_t p1) {
     if (!mine(mem)) { return; }
-    (void) finish();
+    (void) finish(NULL);
     // Tokens from p0 on are gone or no longer contiguous; a later job past p0 needs them and fails loudly.
     const uint32_t from = p0 < 0 ? 0 : (uint32_t) p0;
     (void) p1;
@@ -394,7 +398,7 @@ static void seq_rm(const void * mem, int32_t seq, int32_t p0, int32_t p1) {
 
 static void set_history(int32_t seq, const int32_t * t, uint32_t n) {
     if (!hist || seq < 0 || seq >= ENG_MAX_SEQ) { return; }
-    (void) finish();
+    (void) finish(NULL);
     if (n > SOC_V3_CTX) { n = 0; } // longer than the engine runs: unknown
     if (seq == held_seq) {
         uint32_t same = 0;
@@ -407,7 +411,7 @@ static void set_history(int32_t seq, const int32_t * t, uint32_t n) {
 
 static void seq_cp(const void * mem, int32_t src, int32_t dst, int32_t p0, int32_t p1) {
     if (!mine(mem) || src < 0 || src >= ENG_MAX_SEQ || dst < 0 || dst >= ENG_MAX_SEQ || src == dst) { return; }
-    (void) finish();
+    (void) finish(NULL);
     if (p0 <= 0 && p1 < 0) {
         set_history(dst, hist[src], hist_n[src]);
     } else {
@@ -417,7 +421,7 @@ static void seq_cp(const void * mem, int32_t src, int32_t dst, int32_t p0, int32
 
 static void seq_keep(const void * mem, int32_t seq) {
     if (!mine(mem)) { return; }
-    (void) finish();
+    (void) finish(NULL);
     for (int32_t s = 0; s < ENG_MAX_SEQ; s++) {
         if (s != seq) { truncate_seq(s, 0); }
     }

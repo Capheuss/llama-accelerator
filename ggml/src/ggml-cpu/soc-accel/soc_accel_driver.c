@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <math.h>
 #include <poll.h>
 #include <sched.h>
 #include <stdio.h>
@@ -539,7 +540,7 @@ int soc_accel_dev_engine_load(const void * image, uint32_t bytes, uint32_t layer
 // until it is done and converts the logits into the out given to _start. A _start with a job outstanding finishes it
 // first. soc_accel_dev_engine_token is both.
 int soc_accel_dev_engine_token_start(uint32_t token, uint32_t pos, float * out) {
-    if (eng_job.pending && soc_accel_dev_engine_token_finish() != 0) { return -1; }
+    if (eng_job.pending && soc_accel_dev_engine_token_finish(NULL) != 0) { return -1; }
     if (!eng_image || failed) { return -1; }
     eng_job.unconverted = false;
     eng_job.start = timing ? counter() : 0;
@@ -551,26 +552,54 @@ int soc_accel_dev_engine_token_start(uint32_t token, uint32_t pos, float * out) 
 }
 bool soc_accel_dev_engine_pending(void) { return eng_job.pending; }
 int soc_accel_dev_engine_token(uint32_t token, uint32_t pos, float * out) {
-    return soc_accel_dev_engine_token_start(token, pos, out) != 0 ? -1 : soc_accel_dev_engine_token_finish();
+    return soc_accel_dev_engine_token_start(token, pos, out) != 0 ? -1 : soc_accel_dev_engine_token_finish(NULL);
 }
 
 // #119: the finished job's logits from eng_logits into out as F32, once, bit for bit soc_v3_logit_to_f32.
-static void eng_convert_logits(float * out) {
+static void eng_convert_logits(float * out, int32_t * greedy) {
     uint64_t since = timing ? counter() : 0;
     // Drop the clean lines of the logits fetched before or during the job (INTERFACE.md 6.3, 11.8).
     soc_accel_civac(eng_logits->cpu, (uint64_t) eng_vocab * 4u);
     T_MARK(T_ENG_CIVAC, since);
     const int32_t * v = (const int32_t *) (const void *) eng_logits->cpu;
     uint32_t i = 0;
+    int32_t best = -1;
+    float best_value = -INFINITY;
 #if defined(__aarch64__)
     // scvtf with 19 fraction bits rounds v x 2^-19 once, to nearest: soc_v3_logit_to_f32 bit for bit, 4 at a time
-    for (; i + 4 <= eng_vocab; i += 4) { vst1q_f32(out + i, vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC)); }
+    if (greedy && eng_vocab >= 4) {
+        const uint32x4_t lanes = { 0, 1, 2, 3 };
+        uint32x4_t indices = lanes;
+        uint32x4_t winners = lanes;
+        float32x4_t maxima = vdupq_n_f32(-INFINITY);
+        for (; i + 4 <= eng_vocab; i += 4) {
+            const float32x4_t values = vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC);
+            vst1q_f32(out + i, values);
+            winners = vbslq_u32(vcgtq_f32(values, maxima), indices, winners);
+            maxima = vmaxq_f32(values, maxima);
+            indices = vaddq_u32(indices, vdupq_n_u32(4));
+        }
+        // Compare after rounding, then take the first index among tied lanes.
+        best_value = vmaxvq_f32(maxima);
+        best = (int32_t) vminvq_u32(vbslq_u32(vceqq_f32(maxima, vdupq_n_f32(best_value)), winners, vdupq_n_u32(UINT32_MAX)));
+    } else {
+        for (; i + 4 <= eng_vocab; i += 4) { vst1q_f32(out + i, vcvtq_n_f32_s32(vld1q_s32(v + i), SOC_V3_LOGIT_FRAC)); }
+    }
 #endif
-    for (; i < eng_vocab; i++) { out[i] = soc_v3_logit_to_f32(v[i]); }
+    if (greedy) {
+        for (; i < eng_vocab; i++) {
+            out[i] = soc_v3_logit_to_f32(v[i]);
+            if (out[i] > best_value) { best = (int32_t) i; best_value = out[i]; }
+        }
+        *greedy = best;
+    } else {
+        for (; i < eng_vocab; i++) { out[i] = soc_v3_logit_to_f32(v[i]); }
+    }
     T_MARK(T_ENG_CONVERT, since);
 }
 
-int soc_accel_dev_engine_token_finish(void) {
+int soc_accel_dev_engine_token_finish(int32_t * greedy) {
+    if (greedy) { *greedy = -1; }
     if (!eng_job.pending) { return 0; }
     eng_job.pending     = false;
     float * const out   = eng_job.out;
@@ -578,7 +607,7 @@ int soc_accel_dev_engine_token_finish(void) {
     if (job_wait()) { return -1; }
     eng_jobs++;
     eng_job.unconverted = out == NULL;
-    if (out) { eng_convert_logits(out); }
+    if (out) { eng_convert_logits(out, greedy); }
     if (timing) { t_ticks[T_ENG_TOTAL] += counter() - start; }
     return 0;
 }
@@ -590,7 +619,7 @@ int soc_accel_dev_engine_set_out(float * out) {
     if (eng_job.pending) { eng_job.out = out; return 0; }
     if (!eng_job.unconverted || !out) { return 0; }
     eng_job.unconverted = false;
-    eng_convert_logits(out);
+    eng_convert_logits(out, NULL);
     return 0;
 }
 #else
@@ -607,7 +636,7 @@ uint32_t soc_accel_dev_v3_design(void) { return 0; }
 int soc_accel_dev_engine_load(const void * i, uint32_t b, uint32_t l, uint32_t v) { (void) i; (void) b; (void) l; (void) v; return -1; }
 int soc_accel_dev_engine_token(uint32_t t, uint32_t p, float * o) { (void) t; (void) p; (void) o; return -1; }
 int soc_accel_dev_engine_token_start(uint32_t t, uint32_t p, float * o) { (void) t; (void) p; (void) o; return -1; }
-int soc_accel_dev_engine_token_finish(void) { return 0; }
+int soc_accel_dev_engine_token_finish(int32_t * greedy) { if (greedy) { *greedy = -1; } return 0; }
 int soc_accel_dev_engine_set_out(float * o) { (void) o; return 0; }
 bool soc_accel_dev_engine_pending(void) { return false; }
 #endif
