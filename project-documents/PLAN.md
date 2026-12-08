@@ -2,6 +2,8 @@
 
 ECE382M.20 Fall 2026, Team 2. Due **2026-12-08**. Status: draft for team review, written 2026-11-10, revised the same day with the answers recorded in section 13.
 
+> **Final status (2026-12-07).** This is the plan as written, with results added where they were measured. What was built: the whole model runs in the PL (the v4 A16Q4 engine with the A8 KV cache, `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024`), driven by the HAL in `ggml/src/ggml-cpu/soc-accel/` through `soc_accel.ko`, with our own small Q4_0 models instead of Qwen2.5-0.5B (section 4's starting point). The final submission is iteration 12, master `049589a8`: gen-L1nm-ow8, **graded 23.0 at 1,832.10 tok/s**; iteration 11 (gen-L2nm-ow8, the same hardware) graded 32.9 at 1,455.21 tok/s [M]. The record of the final design is `soc/model/final_design.md`, every submission is in `soc/model/models.md`, and the build and run steps are in `soc/README.md`. Where a section below states an intention that changed, those files are authoritative.
+
 This plan covers what we build, why, in what order, and how we check it. Paths are relative
 to this repo (`FinalProj/`); `../` is the lab repo. Every number is tagged:
 
@@ -337,7 +339,7 @@ only summarises them, and where the two disagree the spec wins.
   and **1,377.9 tok/s** (A8 KV; 55,891 LUTs, 192 DSPs, WNS +0.003 ns, `soc/overlay/llama_accel_v4_A16Q4_kv8`),
   against v3's 1,220.73; a token takes 564.7 (A16) or 563.3 (A8 KV) us + 0.729 or 0.397 us x position, bit exact.
   `submission.json` points at the A8 KV build with a 1,024-beat weight FIFO (iteration 9, #128:
-  `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024`, **graded 1,368.44 tok/s, score 32.9**, 571.6 + 0.393 us x position; iteration 10 keeps it with PR #132's HAL, graded 1,362.00 tok/s, score 32.9, and re-graded unchanged as iteration 11 at 1,455.21 tok/s), the depth at which
+  `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024`, **graded 1,368.44 tok/s, score 32.9**, 571.6 + 0.393 us x position; iteration 10 keeps it with PR #132's HAL, graded 1,362.00 tok/s, score 32.9, and re-graded unchanged as iteration 11 at 1,455.21 tok/s; iteration 12 runs the one-layer gen-L1nm-ow8 on it, graded 1,832.10 tok/s, score 23.0), the depth at which
   the ASIC estimate fits 0.5 mm² (0.480 mm² at 28 nm, 50.9 mW). Details in `soc/hls/gemv_v4/engine/README.md`.
 - **Results** are FP32 per row, one array per vector. Summation uses a fixed order with
   `SOC_ACCEL_NACC` = 8 accumulators, so hardware is **bit-exact against the golden model** (#10). Against
@@ -527,7 +529,7 @@ soc/
   tests/      on-board unit tests, bandwidth test, scripts for MRD mode and full mode
   model/      performance, power and area model (Python), measurement logs as CSV
   asic/       DC scripts and reports
-submission.json            (when the schema is known)
+submission.json            names the bitstream, the module and the model the grader runs
 ggml/src/ggml-cpu/soc-accel/   the HAL
 ```
 

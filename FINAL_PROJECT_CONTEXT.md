@@ -6,7 +6,7 @@ checked out as the `FinalProj/` submodule of the course lab repo
 `Capheuss/ECE382M-SOC-DESIGN-2026` (private). All lab work lives in the parent,
 so `../` from here is the lab repo root.
 
-Last updated: 2026-11-10.
+Last updated: 2026-12-07 (final submission recorded).
 
 > Team rules for branches, pull requests, lint and verification are in [AGENTS.md](AGENTS.md).
 > Upstream's `CONTRIBUTING.md` governs contributions to ggml-org/llama.cpp and does not apply here.
@@ -64,11 +64,12 @@ and don't guess what it would contain.
     course copies do not have yet. Our `submission.schema.json`, `scripts/make_submission.py`
     (`--ko`, `--dtbo`, `--no-kernel`) and `scripts/check_submission.py` add it, so `cmp` against
     the course copies no longer matches, by design. Take the course's version when it is updated.
-  - **Model in `submission.json` (verified 2026-11-11):** Qwen2.5-0.5B-Instruct Q8_0, the
-    official file, pinned to Hugging Face commit `9217f5db` so a re-upload cannot change it.
-    An anonymous download is 675,710,816 bytes with SHA-256 `ca59ca7f…844e`, matching the
-    Hub's metadata. `scripts/check_submission.py --model` repeats that check. The `bitstream`
-    part stays a placeholder until `soc/overlay/llama_accel.bit` exists.
+  - **`submission.json` at the final submission (master `049589a8`, 2026-12-07):** the model is
+    gen-L1nm-ow8 Q4_0 (one layer, ours), pinned to Hugging Face commit `6fa638c6`, 1,984,768 bytes,
+    SHA-256 `05b4f846…0ffd`; the bitstream is `soc/overlay/llama_accel_v4_A16Q4_kv8_wq1024.{bit,hwh}`;
+    the kernel block names `soc/driver/soc_accel.{ko,dtbo}`. `scripts/check_submission.py --model`
+    downloads and verifies the model. Every earlier submission is in `soc/model/models.md`
+    (the first, iteration 0, was Qwen2.5-0.5B-Instruct Q8_0, CPU only).
   - The autograder runs the **Lab 1 benchmark scripts** on the **`main` branch** of the
     Classroom 50 repo, scoring speed and task accuracy against other teams. Push to any other
     branch to skip grading. A run must finish within **1 hour**, not counting download and build
@@ -274,6 +275,11 @@ at a 1,000,000 ns sync quantum. The accelerator sits at `0xa1000000`.
 
 ## This repo's state
 
+- **Final submission (2026-12-07): iteration 12, master `049589a8`, graded 23.0 at 1,832.10 tok/s**
+  (gen-L1nm-ow8 on the v4 A16Q4 engine); iteration 11, the same hardware with gen-L2nm-ow8, graded
+  32.9 at 1,455.21 tok/s. Both are on the course leaderboard's frontier. The design is recorded in
+  `soc/model/final_design.md`, the submissions in `soc/model/models.md`, the build and run steps in
+  `soc/README.md`. The notes below are from the project's start.
 - Created 2026-11-10 from the latest ggml-org master (`aa75ff323`) merged with our
   `ultra96_toolchain.cmake` commit. No fork link and no upstream remote. Bring in upstream fixes only by
   deliberate cherry-pick.
